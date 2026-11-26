@@ -17,14 +17,14 @@
 // failures from server-owned at-rest parse failures (e.g., an outbound
 // SQL adapter calling time.Parse on a stored timestamp column, or
 // json.Unmarshal on a stored JSON column). Without origin tagging,
-// at-rest data corruption would be misclassified as HTTP 400 (blaming
-// the caller) and the raw err.Error() — including the stored value and
-// internal layout string — would be echoed to the client (#2897).
+// at-rest data corruption would be misclassified as HTTP 400, blaming
+// the caller (#2897).
 //
 // So in hand-written code too: wrap every parse failure of data the server
 // owns (stored values, configuration, a dependency's response) with
-// [WrapServerData], or it is answered as the caller's 400 and its message,
-// parsed value included, is sent to the caller.
+// [WrapServerData], or it is answered as the caller's 400. The body of such a
+// 400 is a fixed message (see [Write]), but the status still blames the caller
+// for the server's fault and hides it from 5xx monitoring.
 //
 // WrapServerData tags an error as originating from server-owned data so
 // isClientDecodeError skips it and the error flows to the standard
@@ -193,13 +193,18 @@ func Record(w http.ResponseWriter, err error) {
 // word Go token strings; domain / port-layer errors emit their own
 // message verbatim.
 //
-// The client can read more than the sentinel's message in two cases. Text
-// appended after a categorized sentinel is sent
+// Text appended after a categorized sentinel is sent to the client
 // (fmt.Errorf("%w: %v", sentinel, rawErr) publishes rawErr; see
-// [errcat.DetailedMessage]). And a *strconv.NumError, a *time.ParseError or
-// a "json: unknown field" error anywhere in the chain is answered 400 with
-// the whole err.Error(), wrap prefixes and parsed value included; tag a
-// parse failure of server-owned data with [WrapServerData].
+// [errcat.DetailedMessage]).
+//
+// A *strconv.NumError, a *time.ParseError or a "json: unknown field" error
+// anywhere in the chain is answered 400 with a fixed message ("invalid number
+// in request", "invalid boolean in request", "invalid date or time in
+// request" or "unknown field in request body"): no wrap prefix, parsed value
+// or field name is sent, whatever category the chain also carries. To tell the
+// caller which input was wrong, return a categorized sentinel of your own
+// instead of the parse error. An untagged parse failure is still classified
+// 400, so tag a parse failure of server-owned data with [WrapServerData].
 func Write(w http.ResponseWriter, err error) {
 	Record(w, err)
 	w.Header().Set("Content-Type", "application/json")
@@ -268,12 +273,12 @@ func friendlyMessage(err error) string {
 	if errors.As(err, &utype) {
 		return "type mismatch in request body"
 	}
-	// Client decode errors (e.g. `json: unknown field "x"`) are
-	// uncategorised but their message is actionable and names a
-	// client-supplied field, not server internals — let it pass through
-	// before the Internal-category flatten below.
-	if isClientDecodeError(err) {
-		return err.Error()
+	// The remaining client decode errors are answered with a fixed message:
+	// their own text carries the parsed value, and the chain above them
+	// whatever the wrapping code added (#5866). Checked before the category
+	// flatten below because Status answers them 400 whatever the category.
+	if msg, ok := parseFailureMessage(err); ok {
+		return msg
 	}
 	// Context sentinels carry no errcat category (CategoryOf returns
 	// errcat.Internal for them), so they would fall through to the
@@ -313,6 +318,38 @@ func friendlyMessage(err error) string {
 	// rather than silently leak raw err.Error() (which can include
 	// DSN/transport detail per #1680/#2870/#3096/#3861) to the client.
 	panic("httperr: unreachable — CategoryOf/errors.As contract diverged")
+}
+
+// parseFailureMessage returns the fixed client message for a
+// *strconv.NumError, a *time.ParseError or a "json: unknown field" error in
+// err's graph, and false when it holds none.
+func parseFailureMessage(err error) (string, bool) {
+	var numErr *strconv.NumError
+	if errors.As(err, &numErr) {
+		if numErr.Func == "ParseBool" {
+			return "invalid boolean in request", true
+		}
+		return "invalid number in request", true
+	}
+	var timeErr *time.ParseError
+	if errors.As(err, &timeErr) {
+		return "invalid date or time in request", true
+	}
+	if hasUnknownField(err) {
+		return "unknown field in request body", true
+	}
+	return "", false
+}
+
+// hasUnknownField reports whether any node of err's graph is the error
+// json.Decoder.DisallowUnknownFields rejects with: a bare fmt.Errorf
+// ("json: unknown field %q") with no typed sentinel in the standard library,
+// so the stable prefix is matched. Single-wrap chains and errors.Join trees are
+// both walked, as errors.As walks them (#2006, #2795).
+func hasUnknownField(err error) bool {
+	return walkErrors(err, func(e error) bool {
+		return strings.HasPrefix(e.Error(), "json: unknown field ")
+	})
 }
 
 // categorizedMessage returns the client-safe message for an error carrying a
@@ -369,19 +406,8 @@ func isClientDecodeError(err error) bool {
 	if isBodyEOF(err) {
 		return true
 	}
-	// json.Decoder.DisallowUnknownFields rejects with a bare fmt.Errorf
-	// ("json: unknown field %q, …") — no typed sentinel in stdlib, so
-	// string-match the stable prefix. Client error: the request named a
-	// field the server doesn't know about.
-	//
-	// Walk the full wrap graph — both single-wrap chains (Unwrap() error)
-	// and multi-error joins (Unwrap() []error, as errors.Join produces) —
-	// so that any node in the tree with the prefix is caught. Matches the
-	// behaviour of errors.As (used in the cases above) which also traverses
-	// the full graph (#2006, #2795).
-	return walkErrors(err, func(e error) bool {
-		return strings.HasPrefix(e.Error(), "json: unknown field ")
-	})
+	// Client error: the request named a field the server doesn't know about.
+	return hasUnknownField(err)
 }
 
 // walkErrors performs a depth-first traversal of the error graph, calling

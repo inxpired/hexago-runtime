@@ -213,16 +213,16 @@ func (s *authenticatedServerStream) Context() context.Context {
 //
 // # Transport security
 //
-// [credentials.PerRPCCredentials.RequireTransportSecurity] returns
-// false in v1 — operators may run over insecure for local development
-// without tripping gRPC's "PerRPCCredentials over insecure transport"
-// reject. **Production deployments MUST pair this with
-// [grpc.WithTransportCredentials] + TLS** to prevent token capture
-// via an MITM on the inter-service hop. Returning false at the
-// per-RPC-creds layer trusts operators to wire TLS at the dial layer;
-// returning true here would block local dev without giving production
-// any additional protection (a malicious operator can already wrap
-// the dial in clear-text TCP).
+// These credentials do NOT require transport security: their
+// RequireTransportSecurity method returns false, so gRPC attaches the bearer
+// token to calls over an insecure (plaintext) connection too. Anyone who can
+// read that traffic can replay the token against the same callee until it
+// expires, with the tenant and owner claims it carries. Over any network you do
+// not fully trust, either pair them with
+// [grpc.WithTransportCredentials] + TLS or, better, use
+// [SecurePerRPCCredentials], which makes gRPC refuse an insecure connection.
+// The default stays permissive so that local development over insecure
+// connections keeps working.
 func PerRPCCredentials(signer Signer, caller string, calleeFn func(method string) string) credentials.PerRPCCredentials {
 	return &signerCreds{
 		signer:   signer,
@@ -231,12 +231,41 @@ func PerRPCCredentials(signer Signer, caller string, calleeFn func(method string
 	}
 }
 
+// SecurePerRPCCredentials is [PerRPCCredentials] for deployments that must
+// never send the token in clear text: the returned credentials mint the same
+// tokens, but their RequireTransportSecurity method returns true. gRPC then
+// refuses to use them without transport security. With
+// [grpc.WithPerRPCCredentials], [grpc.NewClient] returns an error for a
+// connection built with insecure transport credentials; with the
+// [grpc.PerRPCCredentials] call option, the RPC fails with
+// [codes.Unauthenticated] before anything is sent.
+//
+//	creds := intersvcauth.SecurePerRPCCredentials(signer, "orders",
+//	    func(method string) string { return "billing" })
+//	conn, err := grpc.NewClient(target,
+//	    grpc.WithTransportCredentials(credentials.NewTLS(&tls.Config{...})),
+//	    grpc.WithPerRPCCredentials(creds),
+//	)
+//
+// The requirement is only that the connection has transport security. Whether
+// the peer's certificate is verified is decided by the transport credentials
+// you configure.
+func SecurePerRPCCredentials(signer Signer, caller string, calleeFn func(method string) string) credentials.PerRPCCredentials {
+	return &signerCreds{
+		signer:     signer,
+		caller:     caller,
+		calleeFn:   calleeFn,
+		requireTLS: true,
+	}
+}
+
 // signerCreds is the v1 [credentials.PerRPCCredentials] impl backing
-// [PerRPCCredentials].
+// [PerRPCCredentials] and [SecurePerRPCCredentials].
 type signerCreds struct {
-	signer   Signer
-	caller   string
-	calleeFn func(method string) string
+	signer     Signer
+	caller     string
+	calleeFn   func(method string) string
+	requireTLS bool
 }
 
 // GetRequestMetadata satisfies [credentials.PerRPCCredentials]. The
@@ -310,9 +339,9 @@ func (s *signerCreds) GetRequestMetadata(ctx context.Context, uri ...string) (ma
 	}, nil
 }
 
-// RequireTransportSecurity satisfies [credentials.PerRPCCredentials].
-// Returns false in v1 to allow local-dev usage over insecure dials
-// — see the [PerRPCCredentials] doc for the production caveat.
+// RequireTransportSecurity satisfies [credentials.PerRPCCredentials]. It
+// returns false for [PerRPCCredentials], which allows insecure connections
+// (see its doc for the risk), and true for [SecurePerRPCCredentials].
 func (s *signerCreds) RequireTransportSecurity() bool {
-	return false
+	return s.requireTLS
 }

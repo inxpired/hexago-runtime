@@ -7,7 +7,7 @@ The generator itself is not part of this repository. The packages here are ordin
 ## Install
 
 ```sh
-go get github.com/inxpired/hexago-runtime@v0.1.0
+go get github.com/inxpired/hexago-runtime@v0.1.1
 ```
 
 Requires Go 1.26 or later. The module is at version 0: an API may change between minor releases.
@@ -90,6 +90,23 @@ All import paths start with `github.com/inxpired/hexago-runtime/`.
 | `encryptor` | Field encryption with blind indexes |
 | `writeguard` | An application write guard consulted inside a write transaction |
 | `uploads` | Image upload handler with content-addressed storage |
+
+#### Inter-service tokens over insecure connections
+
+`intersvcauth.PerRPCCredentials` does not require transport security: gRPC attaches its bearer token to calls over a plaintext connection too, and `intersvcauth.Transport` likewise sends the token to an `http://` URL. Anyone who can read that traffic can replay the token against the same callee until it expires, with the tenant and owner claims it carries. The default stays permissive for local development. Over a network you do not fully trust, use TLS, and for gRPC use `intersvcauth.SecurePerRPCCredentials`, which makes gRPC refuse a connection without transport security:
+
+```go
+creds := intersvcauth.SecurePerRPCCredentials(signer, "orders",
+	func(string) string { return "billing" })
+conn, err := grpc.NewClient(target,
+	grpc.WithTransportCredentials(credentials.NewTLS(tlsConfig)),
+	grpc.WithPerRPCCredentials(creds),
+)
+```
+
+#### Errors the transports send
+
+`httperr` and `grpcerr` read the category an `errcat` sentinel carries. The credential and token sentinels of `auth` are `Unauthorized` (401), `auth.ErrPasswordTooLong` is `BadRequest` (400), and `auth.ErrInsecureSecret` and `auth.ErrInvalidTTL` stay internal (500). `httperr` answers a `strconv`, time-parse or JSON unknown-field error with 400 and a fixed message that carries no wrap prefix, value or field name.
 
 ### Data and messaging
 

@@ -33,6 +33,8 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 	"golang.org/x/crypto/argon2"
+
+	"github.com/inxpired/hexago-runtime/errcat"
 )
 
 // Argon2id PHC parameters — OWASP 2024 minimums. Tuning higher (more
@@ -75,28 +77,39 @@ const RefreshTokenRawBytes = 32
 // runs, bounding DoS exposure from over-long inputs.
 const MaxPasswordLen = 1024
 
-// Sentinel errors. The Token-* sentinels are distinct so callers can
-// log discriminating reasons (debug aid) but should NOT be exposed to
-// HTTP clients with different status codes — answer all of them with 401.
+// Sentinel errors. Each credential and token sentinel carries an errcat
+// category, so httperr and grpcerr translate it without further wiring:
+// [ErrInvalidCredentials], [ErrInvalidToken], [ErrExpiredToken] and
+// [ErrMissingSubject] are errcat.Unauthorized (401 / codes.Unauthenticated),
+// and [ErrPasswordTooLong] is errcat.BadRequest (400 /
+// codes.InvalidArgument). The message of the sentinel is what the client reads.
 //
-// These are plain errors with no errcat category, so httperr.Write answers
-// them 500 and grpcerr maps them to Internal. The caller must map them:
-// wrap one in a categorized sentinel (errcat.New with
-// errcat.Unauthorized for a bad credential or token, errcat.BadRequest for
-// an over-long password) before handing it to those helpers.
+// [ErrInsecureSecret] and [ErrInvalidTTL] report a configuration mistake of the
+// server. They carry no category, so they stay 500 / codes.Internal with a
+// fixed message.
+//
+// The token sentinels are distinct so callers can log which check failed; the
+// three of them answer with the same status.
+//
+// Text you append after a categorized sentinel is sent to the client (see
+// errcat.DetailedMessage): to keep a cause server-side use
+// errors.Join(sentinel, cause).
 var (
 	// ErrInvalidCredentials is returned by VerifyPassword when the plaintext does not match the stored hash.
-	ErrInvalidCredentials = errors.New("invalid credentials")
+	ErrInvalidCredentials = errcat.New("invalid credentials", errcat.Unauthorized)
 	// ErrPasswordTooLong is returned by HashPassword when the plaintext exceeds MaxPasswordLen bytes.
 	// VerifyPassword returns ErrInvalidCredentials on the same condition (same observable behaviour
 	// to the caller — an over-long candidate can never match a bounded-length hash).
-	ErrPasswordTooLong = errors.New("password exceeds maximum length")
+	ErrPasswordTooLong = errcat.New("password exceeds maximum length", errcat.BadRequest)
 	// ErrInvalidToken is returned by ParseToken when the token signature is invalid or malformed.
-	ErrInvalidToken = errors.New("invalid token")
+	ErrInvalidToken = errcat.New("invalid token", errcat.Unauthorized)
 	// ErrExpiredToken is returned by ParseToken when the token's exp claim is in the past.
-	ErrExpiredToken = errors.New("token expired")
-	// ErrMissingSubject is returned by ParseToken when the sub claim is absent or empty.
-	ErrMissingSubject = errors.New("token missing subject claim")
+	ErrExpiredToken = errcat.New("token expired", errcat.Unauthorized)
+	// ErrMissingSubject is returned by ParseToken when the sub claim is absent or empty,
+	// and by SignToken for an empty userID. A caller that can reach SignToken with an
+	// empty userID through its own fault should check for it first, or the mistake is
+	// answered as 401.
+	ErrMissingSubject = errcat.New("token missing subject claim", errcat.Unauthorized)
 	// ErrInsecureSecret is returned by SignToken and ParseToken when the HMAC secret is shorter than 32 bytes.
 	ErrInsecureSecret = errors.New("jwt signing secret must be at least 32 bytes")
 	// ErrInvalidTTL is returned by SignToken and IssueRefreshToken when ttl is negative.

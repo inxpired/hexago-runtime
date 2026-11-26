@@ -326,12 +326,12 @@ func TestWrite_UnmarshalTypeErrorBodyIsGeneric(t *testing.T) {
 	}
 }
 
-func TestWrite_UnknownFieldBodyPassesThrough(t *testing.T) {
+func TestWrite_UnknownFieldBodyIsGeneric(t *testing.T) {
 	rec := httptest.NewRecorder()
 	httperr.Write(rec, errors.New(`json: unknown field "stray_field"`))
 	body := rec.Body.String()
-	if !strings.Contains(body, `unknown field`) || !strings.Contains(body, `stray_field`) {
-		t.Errorf("unknown-field body should preserve the field name: %q", body)
+	if !strings.Contains(body, `unknown field in request body`) || strings.Contains(body, `stray_field`) {
+		t.Errorf("unknown-field body must be the fixed message, without the field name: %q", body)
 	}
 	if rec.Code != http.StatusBadRequest {
 		t.Errorf("unknown-field should be 400, got %d", rec.Code)
