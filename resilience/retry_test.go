@@ -473,33 +473,87 @@ func TestRetry_NilFnRejected(t *testing.T) {
 	}
 }
 
-// TestRetry_DeadlineCapsBackoff asserts that when ctx has a deadline
-// inside the next backoff window, Do still attempts the call once
-// more (with a truncated sleep) before giving up — the operator
-// shouldn't lose an attempt to a sleep that overshoots the deadline.
-func TestRetry_DeadlineCapsBackoff(t *testing.T) {
+// TestRetry_BackoffPastDeadlineReturnsAtOnce_5632: when the deadline leaves
+// no more time than the next backoff, no attempt can follow the sleep, so Do
+// returns the last error without sleeping.
+func TestRetry_BackoffPastDeadlineReturnsAtOnce_5632(t *testing.T) {
 	r, sleeps := newTestRetry(t, RetryConfig{
-		MaxAttempts:   3,
-		BaseBackoff:   100 * time.Millisecond,
-		BackoffFactor: 2.0,
-		BackoffCap:    1 * time.Second,
+		MaxAttempts: 3,
+		BaseBackoff: time.Hour,
+		BackoffCap:  time.Hour,
 	})
-	r.jitter = func() float64 { return 0.999999 } // sleep tries to hit ~base
 
-	ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(50*time.Millisecond))
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 
+	var calls int
 	wantErr := errors.New("transient")
-	_ = r.Do(ctx, func(ctx context.Context) error {
+	err := r.Do(ctx, func(context.Context) error {
+		calls++
 		return wantErr
 	})
+	if !errors.Is(err, wantErr) {
+		t.Errorf("Do err = %v, want %v", err, wantErr)
+	}
+	if calls != 1 || len(*sleeps) != 0 {
+		t.Errorf("calls = %d, sleeps = %v; want 1 call and no sleep", calls, *sleeps)
+	}
+}
 
-	// 3 attempts → up to 2 sleeps. Every sleep duration must be
-	// bounded by the remaining deadline budget (~50ms-ish).
-	for i, s := range *sleeps {
-		if s > 60*time.Millisecond {
-			t.Errorf("sleep[%d] = %v, want capped near deadline", i, s)
+// movingDeadlineCtx reports whatever deadline *dl holds and never reports an
+// error: a context whose deadline instant has passed while its timer has not
+// fired yet.
+type movingDeadlineCtx struct {
+	context.Context
+	dl *time.Time
+}
+
+func (c movingDeadlineCtx) Deadline() (time.Time, bool) { return *c.dl, true }
+
+// TestRetry_NoRetryAfterDeadlinePassed_5632: the backoff wakes after the
+// deadline with ctx.Err() still nil. No further attempt runs, and the error
+// that reached the peer is returned.
+func TestRetry_NoRetryAfterDeadlinePassed_5632(t *testing.T) {
+	r, _ := newTestRetry(t, RetryConfig{MaxAttempts: 3, BaseBackoff: time.Millisecond, BackoffCap: time.Millisecond})
+	dl := time.Now().Add(time.Hour)
+	var sleeps int
+	r.sleep = func(context.Context, time.Duration) error {
+		sleeps++
+		dl = time.Now().Add(-time.Millisecond)
+		return nil
+	}
+
+	var calls int
+	first := errors.New("first: the peer's answer")
+	err := r.Do(movingDeadlineCtx{Context: context.Background(), dl: &dl}, func(context.Context) error {
+		calls++
+		if calls == 1 {
+			return first
 		}
+		return errors.New("later: reached no peer")
+	})
+	if calls != 1 || sleeps != 1 {
+		t.Errorf("calls = %d, sleeps = %d; want 1 and 1", calls, sleeps)
+	}
+	if !errors.Is(err, first) {
+		t.Errorf("Do err = %v, want the first attempt's error", err)
+	}
+}
+
+// TestRetry_FirstAttemptRunsOnPassedDeadline_5632: the guard covers retries
+// only; the first attempt runs whenever ctx.Err() is nil, as before.
+func TestRetry_FirstAttemptRunsOnPassedDeadline_5632(t *testing.T) {
+	r, sleeps := newTestRetry(t, RetryConfig{MaxAttempts: 3})
+	dl := time.Now().Add(-time.Second)
+
+	var calls int
+	wantErr := errors.New("transient")
+	err := r.Do(movingDeadlineCtx{Context: context.Background(), dl: &dl}, func(context.Context) error {
+		calls++
+		return wantErr
+	})
+	if calls != 1 || len(*sleeps) != 0 || !errors.Is(err, wantErr) {
+		t.Errorf("calls = %d, sleeps = %v, err = %v; want 1 call, no sleep, the call's error", calls, *sleeps, err)
 	}
 }
 

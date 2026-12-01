@@ -150,8 +150,9 @@ type signingTransport struct {
 
 // RoundTrip satisfies [http.RoundTripper]. Mints a token, attaches it
 // as `Authorization: Bearer <token>`, then delegates to base. If Sign
-// fails, the request is NOT sent — the error is returned directly so
-// http.Client surfaces it to the caller.
+// fails, the request is NOT sent — the request body is closed and the
+// error is returned directly so http.Client surfaces it to the caller.
+// After delegation, base owns the body.
 //
 // The request is cloned before adding the header (per RoundTripper
 // contract — implementations must not modify the supplied *Request).
@@ -187,6 +188,11 @@ func (t *signingTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 		token, err = t.signer.Sign(req.Context(), t.caller, callee)
 	}
 	if err != nil {
+		// base is never reached, so the RoundTripper contract (close the
+		// request body, errors included) falls on this transport (#5935).
+		if req.Body != nil {
+			_ = req.Body.Close()
+		}
 		return nil, err
 	}
 	// Clone the request so we don't mutate the caller's *Request.

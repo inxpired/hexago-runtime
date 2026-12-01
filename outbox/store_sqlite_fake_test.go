@@ -71,8 +71,12 @@ type fakeSQLite struct {
 	forbidOrigin        bool
 
 	schemaExecs int
-	txExecs     int // INSERTs applied through an open *sql.Tx
-	poolExecs   int // INSERTs applied outside any transaction
+	txExecs     int // INSERTs run through an open *sql.Tx
+	poolExecs   int // INSERTs run outside any transaction
+
+	// upsertErrAfterRow makes the INSERT … RETURNING result fail after its
+	// row, as a statement that cannot commit does.
+	upsertErrAfterRow bool
 
 	failExecContains  string // ExecContext on a query containing this errors
 	failQueryContains string // QueryContext on a query containing this errors
@@ -120,8 +124,8 @@ func (f *fakeSQLite) openDB(t *testing.T) *sql.DB {
 	return db
 }
 
-// applyInsert executes the upsert semantics of the store's INSERT.
-func (f *fakeSQLite) applyInsert(args []driver.NamedValue) {
+// fakeRowFromArgs builds the row the store's INSERT writes.
+func fakeRowFromArgs(args []driver.NamedValue) *fakeRow {
 	r := &fakeRow{
 		id:           args[0].Value.(string),
 		subject:      args[1].Value.(string),
@@ -137,14 +141,40 @@ func (f *fakeSQLite) applyInsert(args []driver.NamedValue) {
 	if len(args) > 6 {
 		r.origin = args[6].Value.(string) // the scoped INSERT's seventh arg
 	}
-	if existing, ok := f.rows[r.id]; ok {
-		// ON CONFLICT(id) DO UPDATE: replace the record fields, keep the
-		// lease AND the origin (the update list never names it).
-		r.leasedUntil = existing.leasedUntil
-		r.leaseToken = existing.leaseToken
-		r.origin = existing.origin
+	return r
+}
+
+// applyInsert commits the store's INSERT: an existing row is left as it is
+// (the ON CONFLICT update changes no value).
+func (f *fakeSQLite) applyInsert(args []driver.NamedValue) {
+	r := fakeRowFromArgs(args)
+	if _, ok := f.rows[r.id]; !ok {
+		f.rows[r.id] = r
 	}
-	f.rows[r.id] = r
+}
+
+// upsert runs the store's INSERT … RETURNING on c and returns the row the
+// statement hands back: the one already committed or buffered in c's
+// transaction under the ID, else the new one. Caller holds f.mu.
+func (c *fakeConn) upsert(args []driver.NamedValue) *fakeRow {
+	f := c.f
+	r := fakeRowFromArgs(args)
+	if c.tx == nil {
+		f.poolExecs++
+		f.applyInsert(args)
+		return f.rows[r.id]
+	}
+	f.txExecs++
+	if have, ok := f.rows[r.id]; ok {
+		return have
+	}
+	for _, buffered := range c.tx.inserts {
+		if buffered[0].Value.(string) == r.id {
+			return fakeRowFromArgs(buffered)
+		}
+	}
+	c.tx.inserts = append(c.tx.inserts, args)
+	return r
 }
 
 // errNoLeaseToken is what a real engine answers to a statement naming the
@@ -244,15 +274,6 @@ func (c *fakeConn) ExecContext(_ context.Context, query string, args []driver.Na
 			r.leaseToken = "" // the column DEFAULT
 		}
 		return driver.RowsAffected(0), nil
-	case strings.HasPrefix(query, "INSERT INTO outbox"):
-		if c.tx != nil {
-			c.tx.inserts = append(c.tx.inserts, args)
-			f.txExecs++
-			return driver.RowsAffected(1), nil
-		}
-		f.applyInsert(args)
-		f.poolExecs++
-		return driver.RowsAffected(1), nil
 	case strings.HasPrefix(query, "DELETE FROM outbox WHERE lease_token = ? AND id IN"):
 		if !f.hasLeaseToken {
 			return nil, errNoLeaseToken
@@ -327,6 +348,17 @@ func (c *fakeConn) QueryContext(_ context.Context, query string, args []driver.N
 	}
 	if err := f.checkOrigin(query); err != nil {
 		return nil, err
+	}
+	if strings.HasPrefix(query, "INSERT INTO outbox") {
+		if !strings.HasSuffix(query, "ON CONFLICT(id) DO UPDATE SET subject = outbox.subject\nRETURNING subject, payload, headers") {
+			return nil, errors.New("fake sqlite: unexpected insert: " + query)
+		}
+		r := c.upsert(args)
+		return &fakeRows{
+			cols:          []string{"subject", "payload", "headers"},
+			data:          [][]driver.Value{{r.subject, r.payload, r.headers}},
+			errAfterFirst: f.upsertErrAfterRow,
+		}, nil
 	}
 	if query == "SELECT COUNT(*) FROM pragma_table_info('outbox') WHERE name = 'origin'" {
 		var n int64
@@ -519,6 +551,8 @@ func (h *sqliteFakeHarness) newScopedStores(t *testing.T, ttl time.Duration, par
 // rather than the pool.
 func TestSQLiteStore_ContractAgainstFakeDriver(t *testing.T) {
 	h := &sqliteFakeHarness{dbs: map[outbox.Store]*sql.DB{}}
+	// A second database, for the #5916 ownership teeth.
+	foreign := newFakeSQLite().openDB(t)
 	outboxtest.Run(t, outboxtest.Harness{
 		NewStore: func(t *testing.T, ttl time.Duration) outbox.Store {
 			return h.newStore(t, ttl)
@@ -534,6 +568,9 @@ func TestSQLiteStore_ContractAgainstFakeDriver(t *testing.T) {
 		},
 		NewScopedStores: h.newScopedStores,
 		RequireScoped:   true,
+		WithForeignTx: func(ctx context.Context, _ outbox.Store, fn func(ctx context.Context) error) error {
+			return txmanager.NewSQLiteTxManager(foreign).WithTransaction(ctx, fn)
+		},
 	})
 }
 
@@ -630,7 +667,7 @@ func TestSQLiteStore_ErrorPathsWrapAndSurface(t *testing.T) {
 	})
 	t.Run("Enqueue", func(t *testing.T) {
 		f, s := newStore(t)
-		f.failExecContains = "INSERT INTO outbox"
+		f.failQueryContains = "INSERT INTO outbox"
 		err := s.Enqueue(ctx, outbox.Record{ID: "r1", CreatedAt: time.Now()})
 		if !errors.Is(err, errFakeInjected) || !strings.Contains(err.Error(), "enqueue r1") {
 			t.Fatalf("Enqueue error = %v", err)

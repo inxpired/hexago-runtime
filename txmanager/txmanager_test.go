@@ -8,7 +8,6 @@ import (
 	"io"
 	"sync"
 	"testing"
-	"time"
 )
 
 // ---------------------------------------------------------------------------
@@ -275,75 +274,6 @@ func TestSQLTxManager_PreCancelledContextShortCircuits(t *testing.T) {
 	begun, _, _ := p.snapshot()
 	if begun != 0 {
 		t.Fatalf("no transaction must be opened on a pre-cancelled context, begun=%d", begun)
-	}
-}
-
-// TestSQLTxManager_BeginTxAcquireDoesNotObserveCallerCancellation_3905 pins
-// the acquire-phase consequence documented on WithTransaction (#3905):
-// because BeginTx is called with context.Background() for the WHOLE call
-// (forced by database/sql — Commit/Rollback take no ctx of their own, so
-// there is no way to detach just the commit the way pgx's independent
-// Begin(ctx)/Commit(ctx) calls allow), the pool's connection-wait cannot
-// observe the CALLER's ctx cancellation either. This differs from the pgx
-// path (postgresTxManager.WithTransaction), whose Begin call DOES honor
-// the caller's live ctx during acquire.
-//
-// Design property under test: with the pool exhausted (MaxOpenConns=1,
-// the sole connection held open by a concurrent in-flight transaction), a
-// second WithTransaction call whose ctx is cancelled WHILE it is waiting
-// for a connection must NOT return promptly — it stays blocked until the
-// pool connection is actually released, proving the wait is not watching
-// the cancelled ctx.
-func TestSQLTxManager_BeginTxAcquireDoesNotObserveCallerCancellation_3905(t *testing.T) {
-	db, _ := newProbeDB(t)
-	db.SetMaxOpenConns(1)
-	m := NewSQLTxManager(db)
-
-	// Occupy the sole pool connection so the second call below must wait.
-	firstStarted := make(chan struct{})
-	holdRelease := make(chan struct{})
-	firstDone := make(chan struct{})
-	go func() {
-		_ = m.WithTransaction(context.Background(), func(context.Context) error {
-			close(firstStarted)
-			<-holdRelease
-			return nil
-		})
-		close(firstDone)
-	}()
-	<-firstStarted
-
-	ctx, cancel := context.WithCancel(context.Background())
-	secondDone := make(chan error, 1)
-	go func() {
-		secondDone <- m.WithTransaction(ctx, func(context.Context) error { return nil })
-	}()
-
-	// Give the second call time to reach BeginTx's connection-acquire wait,
-	// then cancel its context. If the acquire phase observed the caller's
-	// ctx (the bug this test guards against reintroducing), the second call
-	// would return context.Canceled promptly here.
-	time.Sleep(50 * time.Millisecond)
-	cancel()
-
-	select {
-	case err := <-secondDone:
-		t.Fatalf("#3905: WithTransaction returned (%v) shortly after ctx cancellation while the pool was exhausted — the acquire phase must NOT observe caller cancellation (it should still be blocked waiting for a connection)", err)
-	case <-time.After(150 * time.Millisecond):
-		// Still blocked, as documented — release the first tx and expect
-		// the second to complete once a connection frees up.
-	}
-
-	close(holdRelease)
-	<-firstDone
-
-	select {
-	case err := <-secondDone:
-		if err != nil {
-			t.Fatalf("second WithTransaction (after the pool connection freed) returned error: %v", err)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("second WithTransaction never completed after the pool connection was released")
 	}
 }
 

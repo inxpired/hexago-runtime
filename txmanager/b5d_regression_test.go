@@ -138,13 +138,14 @@ type nilablePgxImpl struct{}
 func (*nilablePgxImpl) Commit(context.Context) error   { return nil }
 func (*nilablePgxImpl) Rollback(context.Context) error { return nil }
 
-// TestPgxTxFromContext_TypedNilYieldsFalse (#2052) stores a typed-nil *nilablePgxImpl
-// as PgxTx in context and verifies that PgxTxFromContext returns ok=false.
+// TestPgxTxFromContext_TypedNilYieldsFalse (#2052) stores a scope holding a
+// typed-nil *nilablePgxImpl as its PgxTx and verifies that PgxTxFromContext
+// returns ok=false.
 func TestPgxTxFromContext_TypedNilYieldsFalse(t *testing.T) {
 	// Store a typed nil as PgxTx — this is the value a buggy wire site
 	// might place in context, or what arises from a zero-valued pool field.
 	var typedNil *nilablePgxImpl // typed nil — NOT a nil interface
-	ctx := context.WithValue(context.Background(), pgxTxKey, PgxTx(typedNil))
+	ctx := context.WithValue(context.Background(), pgxTxKey, &pgxScope{tx: PgxTx(typedNil)})
 
 	tx, ok := PgxTxFromContext(ctx)
 	if ok {

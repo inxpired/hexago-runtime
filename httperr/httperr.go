@@ -38,7 +38,9 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"mime"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -446,36 +448,77 @@ func walkErrors(err error, fn func(error) bool) bool {
 // path that flows through Write — so the wrapper re-emits them as
 // `{"error":"not found"}` / `{"error":"method not allowed"}` with
 // Content-Type application/json. Handler-set headers (e.g. Allow on
-// 405) are preserved.
+// 405) are preserved, except those that describe the discarded body:
+// Content-Length, Content-Range, Content-Disposition, ETag and
+// Last-Modified are removed, and Content-Encoding returns to the value it
+// had when the request entered the wrapper, so an outer compressing
+// middleware keeps its own.
+//
+// A 404 or 405 whose Content-Type is a JSON media type (application/json or
+// a +json suffix, parameters ignored) is the handler's own answer and
+// passes through unchanged (#2972, #5934).
+//
+// The client sees the handler's status sequence: a 1xx response such as
+// 103 Early Hints is passed on at once, and the first final status wins
+// (#5933). The replacement body is written once, when the handler returns
+// or earlier if it flushes; whatever the handler writes for an intercepted
+// response is discarded.
 func JSONErrors(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		cw := &captureWriter{ResponseWriter: w}
+		cw := &captureWriter{
+			ResponseWriter: w,
+			entryEncoding:  slices.Clone(w.Header().Values("Content-Encoding")),
+		}
 		next.ServeHTTP(cw, r)
 		cw.finalize()
 	})
 }
 
+// captureWriter is undecided until a final status arrives (1xx responses
+// pass through without deciding it), and then either committed to the
+// underlying writer (wroteHdr) or intercepted: a replacement is pending
+// until settle writes it (replaced).
 type captureWriter struct {
 	http.ResponseWriter
-	status    int
+	status    int // the intercepted status
 	intercept bool
+	replaced  bool
 	wroteHdr  bool
+	// entryEncoding is the Content-Encoding already set on entry.
+	entryEncoding []string
+}
+
+// isJSONContentType reports whether v names a JSON media type:
+// application/json or any +json suffix, parameters ignored.
+func isJSONContentType(v string) bool {
+	// ParseMediaType still returns the type when only a parameter is
+	// malformed, and "" for every other error, so the error is not needed.
+	mediaType, _, _ := mime.ParseMediaType(v)
+	return mediaType == "application/json" || strings.HasSuffix(mediaType, "+json")
 }
 
 // WriteHeader intercepts 404 and 405 status codes emitted by the stdlib
 // ServeMux (no-route / method-not-allowed), so finalize() can rewrite them
-// as JSON. Interception is skipped when the handler has already set
-// Content-Type: application/json — that indicates the handler itself called
-// httperr.Write or wrote its own JSON response, and the message it chose must
-// be preserved (#2972). The stdlib mux never sets Content-Type before writing
-// its plain-text 404/405, so this check is safe.
+// as JSON. Interception is skipped when the handler has already set a JSON
+// Content-Type — that indicates the handler itself called httperr.Write or
+// wrote its own JSON response, and the message it chose must be preserved
+// (#2972, #5934). The stdlib mux answers through [http.Error], which sets a
+// text/plain Content-Type, so its 404/405 are still intercepted.
+//
+// A 1xx status other than 101 is forwarded without deciding the response.
+// Calls after the first final status, forwarded or intercepted, are
+// ignored.
 func (c *captureWriter) WriteHeader(code int) {
-	if c.wroteHdr {
+	if c.wroteHdr || c.intercept {
 		return
 	}
-	c.status = code
-	alreadyJSON := c.ResponseWriter.Header().Get("Content-Type") == "application/json"
+	if code >= 100 && code < 200 && code != http.StatusSwitchingProtocols {
+		c.ResponseWriter.WriteHeader(code)
+		return
+	}
+	alreadyJSON := isJSONContentType(c.ResponseWriter.Header().Get("Content-Type"))
 	if (code == http.StatusNotFound || code == http.StatusMethodNotAllowed) && !alreadyJSON {
+		c.status = code
 		c.intercept = true
 		return
 	}
@@ -505,11 +548,30 @@ func (c *captureWriter) Unwrap() http.ResponseWriter {
 // `mw(httperr.JSONErrors(restMux))` wiring silently lost streaming support.
 // Mirrors recoverWriter.Flush / statusWriter.Flush in middleware
 // (#2960), which fixed the identical class for the other two
-// http.ResponseWriter-wrapping types. Fixes #3997.
+// http.ResponseWriter-wrapping types. Fixes #3997. It is
+// [captureWriter.FlushError] with the error dropped: when no writer
+// underneath can flush nothing is flushed, though a pending 404 or 405
+// replacement is still written.
 func (c *captureWriter) Flush() {
-	if f, ok := c.ResponseWriter.(http.Flusher); ok {
-		f.Flush()
+	_ = c.FlushError()
+}
+
+// FlushError flushes the underlying writer through
+// [http.ResponseController] and returns its error ([http.ErrNotSupported]
+// when nothing underneath can flush), so a flush that did not happen is
+// never reported as success (#5931).
+//
+// net/http sends a 200 when an unwritten response is flushed. So a pending
+// replacement is written before the flush, and an undecided response counts
+// as committed once a flush succeeds (#5933). A flush that fails leaves it
+// undecided.
+func (c *captureWriter) FlushError() error {
+	c.settle()
+	err := http.NewResponseController(c.ResponseWriter).Flush()
+	if err == nil {
+		c.wroteHdr = true
 	}
+	return err
 }
 
 // Write discards body bytes when the response is being intercepted; otherwise delegates to the underlying ResponseWriter.
@@ -517,21 +579,37 @@ func (c *captureWriter) Write(b []byte) (int, error) {
 	if c.intercept {
 		return len(b), nil
 	}
-	if !c.wroteHdr {
-		c.wroteHdr = true
-	}
+	c.wroteHdr = true
 	return c.ResponseWriter.Write(b)
 }
 
+// finalize runs after the handler returns.
 func (c *captureWriter) finalize() {
-	if !c.intercept {
+	c.settle()
+}
+
+// settle writes the JSON replacement of an intercepted response, once. It
+// does nothing for any other response.
+func (c *captureWriter) settle() {
+	if !c.intercept || c.replaced {
 		return
 	}
+	c.replaced = true
 	msg := "not found"
 	if c.status == http.StatusMethodNotAllowed {
 		msg = "method not allowed"
 	}
-	c.ResponseWriter.Header().Set("Content-Type", "application/json")
+	h := c.Header()
+	// These describe the handler's body, which is discarded. No new length
+	// is computed: an outer writer may compress the replacement.
+	for _, name := range []string{"Content-Length", "Content-Range", "Content-Disposition", "ETag", "Last-Modified"} {
+		h.Del(name)
+	}
+	h.Del("Content-Encoding")
+	for _, v := range c.entryEncoding {
+		h.Add("Content-Encoding", v)
+	}
+	h.Set("Content-Type", "application/json")
 	c.ResponseWriter.WriteHeader(c.status)
 	_ = json.NewEncoder(c.ResponseWriter).Encode(map[string]string{"error": msg})
 }

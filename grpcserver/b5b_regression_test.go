@@ -2,6 +2,7 @@ package grpcserver
 
 import (
 	"context"
+	"errors"
 	"runtime"
 	"strings"
 	"testing"
@@ -232,8 +233,10 @@ func TestRun_TimeoutBranch_GracefulStopGoroutineJoined(t *testing.T) {
 	// waits for the GracefulStop goroutine.
 	select {
 	case err := <-runDone:
-		if err != nil {
-			t.Errorf("Run returned err %v; want nil on timeout branch", err)
+		// nil when GracefulStop beat the 1 ms grace period; a forced stop
+		// reports context.DeadlineExceeded (#5932).
+		if err != nil && !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("Run returned err %v; want nil or context.DeadlineExceeded on timeout branch", err)
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("Run did not return within 3 s; goroutine leak on timeout branch?")

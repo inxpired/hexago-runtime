@@ -87,6 +87,9 @@ type myFakeDB struct {
 	failBegin         bool
 	failCommit        bool
 	corruptCreatedAt  bool
+
+	// foldIDs models a case-insensitive collation on the id column.
+	foldIDs bool
 }
 
 // errMyNoOrigin is what MySQL answers to a statement naming the origin column
@@ -126,7 +129,8 @@ func (f *myFakeDB) openDB(t *testing.T) *sql.DB {
 	return db
 }
 
-func (f *myFakeDB) applyInsert(args []driver.NamedValue) {
+// myFakeRowFromArgs builds the row the store's INSERT writes.
+func myFakeRowFromArgs(args []driver.NamedValue) *myFakeRow {
 	r := &myFakeRow{
 		id:           args[0].Value.(string),
 		subject:      args[1].Value.(string),
@@ -142,14 +146,47 @@ func (f *myFakeDB) applyInsert(args []driver.NamedValue) {
 	if len(args) > 6 {
 		r.origin = args[6].Value.(string) // the scoped INSERT's seventh arg
 	}
-	if existing, ok := f.rows[r.id]; ok {
-		// ON DUPLICATE KEY UPDATE: replace the record fields, keep the lease
-		// AND the origin (the update list never names it).
-		r.leasedUntil = existing.leasedUntil
-		r.leaseToken = existing.leaseToken
-		r.origin = existing.origin
+	return r
+}
+
+// sameID compares two ids under the fake's collation.
+func (f *myFakeDB) sameID(a, b string) bool {
+	return a == b || (f.foldIDs && strings.EqualFold(a, b))
+}
+
+// committedLocked returns the committed row matching id. Caller holds f.mu.
+func (f *myFakeDB) committedLocked(id string) *myFakeRow {
+	for key, r := range f.rows {
+		if f.sameID(key, id) {
+			return r
+		}
 	}
-	f.rows[r.id] = r
+	return nil
+}
+
+// applyInsert commits the store's INSERT: ON DUPLICATE KEY UPDATE id = id
+// leaves an existing row as it is.
+func (f *myFakeDB) applyInsert(args []driver.NamedValue) {
+	r := myFakeRowFromArgs(args)
+	if f.committedLocked(r.id) == nil {
+		f.rows[r.id] = r
+	}
+}
+
+// readBack answers the enqueue's locking read: the committed row matching id,
+// else the one buffered in c's transaction. Caller holds f.mu.
+func (c *myFakeConn) readBack(id string) *myFakeRows {
+	out := &myFakeRows{cols: []string{"id", "subject", "payload", "headers"}}
+	r := c.f.committedLocked(id)
+	for _, buffered := range c.tx.inserts {
+		if r == nil && c.f.sameID(buffered[0].Value.(string), id) {
+			r = myFakeRowFromArgs(buffered)
+		}
+	}
+	if r != nil {
+		out.data = [][]driver.Value{{r.id, r.subject, r.payload, r.headers}}
+	}
+	return out
 }
 
 // errMyNoLeaseToken is what MySQL answers to a statement naming the
@@ -299,6 +336,9 @@ func (c *myFakeConn) ExecContext(_ context.Context, query string, args []driver.
 		}
 		return driver.RowsAffected(0), nil
 	case strings.HasPrefix(query, "INSERT INTO `outbox`"):
+		if !strings.HasSuffix(query, "ON DUPLICATE KEY UPDATE `id` = `id`") {
+			return nil, errors.New("fake mysql: unexpected insert: " + query)
+		}
 		if c.tx != nil {
 			c.tx.inserts = append(c.tx.inserts, args)
 			return driver.RowsAffected(1), nil
@@ -440,6 +480,12 @@ func (c *myFakeConn) QueryContext(_ context.Context, query string, args []driver
 			}
 		}
 		return &myFakeRows{cols: []string{"COUNT(*)"}, data: [][]driver.Value{{n}}}, nil
+	}
+	if query == "SELECT `id`, `subject`, `payload`, `headers` FROM `outbox`\nWHERE `id` = ?\nFOR UPDATE" {
+		if c.tx == nil {
+			return nil, errors.New("fake mysql: the enqueue read-back must run inside a transaction")
+		}
+		return c.readBack(args[0].Value.(string)), nil
 	}
 	scoped := strings.HasPrefix(query, "SELECT `id`, `subject`, `payload`, `headers`, `created_at`, `attempts`, `origin` FROM `outbox`")
 	if !scoped && !strings.HasPrefix(query, "SELECT `id`, `subject`, `payload`, `headers`, `created_at`, `attempts` FROM `outbox`") {
@@ -585,6 +631,8 @@ func (h *mysqlFakeHarness) newScopedStores(t *testing.T, ttl time.Duration, park
 // row-lock partitioning across simultaneous claim transactions.
 func TestMySQLStore_ContractAgainstFakeDriver(t *testing.T) {
 	h := &mysqlFakeHarness{dbs: map[outbox.Store]*sql.DB{}}
+	// A second database, for the #5916 ownership teeth.
+	foreign := newMyFakeDB().openDB(t)
 	outboxtest.Run(t, outboxtest.Harness{
 		NewStore: func(t *testing.T, ttl time.Duration) outbox.Store {
 			return h.newStore(t, ttl)
@@ -600,6 +648,9 @@ func TestMySQLStore_ContractAgainstFakeDriver(t *testing.T) {
 		},
 		NewScopedStores: h.newScopedStores,
 		RequireScoped:   true,
+		WithForeignTx: func(ctx context.Context, _ outbox.Store, fn func(ctx context.Context) error) error {
+			return txmanager.NewMySQLTxManager(foreign).WithTransaction(ctx, fn)
+		},
 	})
 }
 

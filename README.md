@@ -7,7 +7,7 @@ The generator itself is not part of this repository. The packages here are ordin
 ## Install
 
 ```sh
-go get github.com/inxpired/hexago-runtime@v0.1.1
+go get github.com/inxpired/hexago-runtime@v0.2.0
 ```
 
 Requires Go 1.26 or later. The module is at version 0: an API may change between minor releases.

@@ -45,6 +45,8 @@ package txmanager
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
+	"errors"
 	"fmt"
 	"reflect"
 )
@@ -67,20 +69,25 @@ import (
 // endpoint that composes several service calls inside an OUTER
 // WithTransaction must get ONE atomic transaction, not one per service
 // call (issue #1745). A driver-backed implementation therefore checks
-// whether ctx already carries this manager-kind's transaction (via the
-// package's FromContext accessor for its driver): if so it is a NESTED
-// call and runs fn(ctx) directly on the existing transaction — it does
-// NOT begin, commit, or roll back. The OUTERMOST call owns
+// whether ctx already carries a transaction it may join: if so it is a
+// NESTED call and runs fn on the existing transaction — it does NOT
+// begin, commit, or roll back. The OUTERMOST call owns
 // begin/commit/rollback; an inner participant's error (or panic)
 // propagates up unchanged, so the outermost call rolls the WHOLE
 // transaction back. There are NO savepoints — nesting is flat
 // participation, so an inner error aborts everything, not just the
-// inner unit. Cross-manager nesting does NOT join (e.g. a pgx-backed
-// inner call under a sql-backed outer call): the context keys differ,
-// so the inner manager sees no tx of its own kind and begins a fresh,
-// independent one — which is correct, since two different drivers
-// cannot share one transaction. NewNoop never carries a transaction, so
-// every Noop call is begin-new-shaped (still an honest no-op).
+// inner unit.
+//
+// Which transaction a manager may join depends on the driver. A
+// database/sql manager joins a transaction begun over its own *sql.DB
+// (#5457). A PostgreSQL manager joins a transaction it began itself, or,
+// when built with [NewPostgresTxManagerForPool], one begun by a manager
+// carrying the same pool key (#5917). A Mongo manager joins any ambient
+// Mongo transaction. Otherwise, and always across drivers, the inner
+// manager begins an independent transaction that commits or rolls back on
+// its own: an inner commit stays even when the outer transaction later
+// rolls back. NewNoop never carries a transaction, so every Noop call is
+// begin-new-shaped (still an honest no-op).
 type TxManager interface {
 	WithTransaction(ctx context.Context, fn func(ctx context.Context) error) error
 }
@@ -204,43 +211,30 @@ func NewSQLiteTxManager(db *sql.DB) TxManager { return NewSQLTxManager(db) }
 // is never leaked. Honors a pre-cancelled context by returning
 // ctx.Err() before opening the transaction.
 //
-// Commit context (#2568). BeginTx is called with context.Background()
-// rather than the caller's ctx to prevent the caller's lifetime from
-// aborting the commit phase after fn has already succeeded. If the
-// caller's ctx is cancelled after fn returns nil but before Commit()
-// finishes, database/sql checks the context that was passed to BeginTx:
-// with the caller's ctx that check would return ctx.Err() without
-// calling the driver — the caller then sees failure on a logically
-// successful operation and may retry, producing a duplicate write
-// (phantom write). A detached context for BeginTx isolates the commit
-// from the caller's lifecycle. Note: fn itself still receives the
-// caller's ctx, so context values and deadline propagation inside fn
-// are unaffected; mid-fn query cancellations still work because
-// generated adapters call ExecContext / QueryContext with the fn-
-// supplied ctx, not the transaction's internal context. Mirrors the
-// protection the pgx path has had since #2050.
+// Acquire (#5918). The pool's connection wait and any new-connection dial
+// run under the caller's ctx ([sql.DB.Conn]): when ctx ends first, fn
+// never runs and the returned error wraps ctx.Err(), so errors.Is finds
+// context.Canceled or context.DeadlineExceeded. A begin that fails with
+// driver.ErrBadConn (a pooled connection the server has dropped) is
+// retried on another connection while ctx is live, for at most max(3, n+2)
+// attempts in all, n being the idle connections pooled at the first failure.
 //
-// Acquire-phase tradeoff (#3905), NOT just a commit-phase one. Unlike the
-// pgx path below — whose Begin call uses the caller's LIVE ctx and only
-// detaches Commit — this database/sql path detaches the ENTIRE call,
-// acquire included. That asymmetry is forced by the stdlib API, not a
-// choice: *sql.Tx's Commit/Rollback take no context argument of their
-// own, so database/sql instead watches whatever ctx was passed to
-// BeginTx for the tx's whole lifetime (a background goroutine rolls the
-// tx back if that ctx is cancelled before Commit/Rollback runs) — there
-// is no separate "detach just the commit" knob the way pgx's independent
-// Begin(ctx)/Commit(ctx) calls allow. The consequence: the pool's
-// connection-wait and any new-connection dial also run under
-// context.Background(), so they cannot observe the caller's cancellation
-// either. A caller that has already given up when WithTransaction is
-// called does NOT fail fast here for MySQL/SQLite the way the equivalent
-// PostgreSQL call does (postgresTxManager.WithTransaction's Begin below
-// still honors the live ctx during acquire) — the goroutine instead
-// blocks for as long as the pool wait / OS TCP dial takes before fn even
-// runs. Bounding that wait, if desired, is an operator-side
-// database/sql.DB.SetConnMaxIdleTime / driver dial-timeout concern; this
-// package does not impose one, to avoid re-narrowing the #2568 window a
-// caller-derived timeout would reopen.
+// Commit context (#2568). BEGIN is sent with context.Background() rather
+// than the caller's ctx, to prevent the caller's lifetime from aborting the
+// commit phase after fn has already succeeded. *sql.Tx's Commit and
+// Rollback take no context of their own: database/sql watches the ctx that
+// was passed to BeginTx for the transaction's whole lifetime. With the
+// caller's ctx, a cancel after fn returned nil would make Commit() return
+// ctx.Err() without calling the driver — the caller then sees failure on a
+// logically successful operation and may retry, producing a duplicate
+// write (phantom write). fn still receives the caller's ctx, so context
+// values and deadline propagation inside fn are unaffected; mid-fn query
+// cancellations still work because generated adapters call ExecContext /
+// QueryContext with the fn-supplied ctx, not the transaction's internal
+// context. Mirrors the protection the pgx path has had since #2050. The
+// remaining gap: a BEGIN or COMMIT round trip that stalls does not observe
+// the caller's deadline; bound it with the driver's own I/O timeouts or a
+// server-side statement timeout.
 //
 // Nesting (participate-when-nested, #1745). If ctx already carries a
 // *sql.Tx scoped by a sqlTxManager over THIS manager's *sql.DB (a tx
@@ -269,25 +263,32 @@ func (m *sqlTxManager) WithTransaction(ctx context.Context, fn func(ctx context.
 		// to the tx matching the manager that was called.
 		return fn(context.WithValue(ctx, sqlTxKey, &sqlTxScope{db: outer.db, tx: outer.tx, parent: headSQLScope(ctx)}))
 	}
-	// Use context.Background() for BeginTx so the transaction's internal
-	// context is never cancelled by the caller's lifecycle — this prevents
-	// a cancelled caller ctx from aborting Commit() after fn has already
-	// returned nil (phantom write, #2568). fn still receives the caller's
-	// ctx below so context values and mid-fn query cancellations are
-	// unaffected.
-	tx, err := m.db.BeginTx(context.Background(), m.opts)
+	conn, tx, err := m.begin(ctx)
 	if err != nil {
 		return fmt.Errorf("txmanager: begin: %w", err)
 	}
-	committed := false
+	// The connection goes back to the pool only after the tx has let go of
+	// it: Close blocks until then. release therefore stays false when a
+	// driver panics inside Commit or Rollback, where Close would never
+	// return and the panic would never reach the caller. This defer is
+	// registered first so it runs after the rollback guard below.
+	release := false
+	defer func() {
+		if release {
+			_ = conn.Close()
+		}
+	}()
+	committed, committing := false, false
 	defer func() {
 		if p := recover(); p != nil {
 			_ = tx.Rollback()
+			release = !committing
 			panic(p)
 		}
 		if !committed {
 			_ = tx.Rollback()
 		}
+		release = true
 	}()
 	if ferr := fn(context.WithValue(ctx, sqlTxKey, &sqlTxScope{db: m.db, tx: tx, parent: headSQLScope(ctx)})); ferr != nil {
 		// The deferred guard above rolls back on any non-committed exit, so
@@ -295,11 +296,59 @@ func (m *sqlTxManager) WithTransaction(ctx context.Context, fn func(ctx context.
 		// double Rollback (#2051, mirrors the pgx path).
 		return ferr
 	}
-	if cerr := tx.Commit(); cerr != nil {
+	committing = true
+	cerr := tx.Commit()
+	committing = false
+	if cerr != nil {
 		return fmt.Errorf("txmanager: commit: %w", cerr)
 	}
 	committed = true
 	return nil
+}
+
+// sqlBeginMinAttempts is the least number of connections begin tries before
+// it gives up on driver.ErrBadConn.
+const sqlBeginMinAttempts = 3
+
+// begin takes a connection from the pool under the caller's ctx (#5918) and
+// opens a transaction on it with a detached context (#2568). On success the
+// caller owns both and must close the connection only after the tx has
+// ended: Close blocks while the tx holds it. On failure nothing is held.
+//
+// [sql.DB.BeginTx] retries driver.ErrBadConn across acquire and begin, and
+// [sql.Conn.BeginTx] cannot, so the retry lives here. A caller cannot ask
+// the pool for a new connection, so the bound covers every connection that
+// was idle (and so possibly stale) at the first failure, plus a new one.
+func (m *sqlTxManager) begin(ctx context.Context) (*sql.Conn, *sql.Tx, error) {
+	limit := 0
+	for attempt := 1; ; attempt++ {
+		conn, err := m.db.Conn(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		// ctx may have ended just as the wait did: open nothing for a caller
+		// that has given up.
+		if cerr := ctx.Err(); cerr != nil {
+			_ = conn.Close()
+			return nil, nil, cerr
+		}
+		tx, err := conn.BeginTx(context.Background(), m.opts)
+		if err == nil {
+			return conn, tx, nil
+		}
+		// A bad connection has already been discarded by database/sql, so
+		// this Close is then a no-op.
+		_ = conn.Close()
+		if !errors.Is(err, driver.ErrBadConn) {
+			return nil, nil, err
+		}
+		if limit == 0 {
+			limit = max(sqlBeginMinAttempts, m.db.Stats().Idle+2)
+		}
+		if attempt >= limit {
+			return nil, nil, err
+		}
+	}
 }
 
 // SQLTx returns the database/sql transaction scoped into ctx by a
@@ -316,10 +365,30 @@ func (m *sqlTxManager) WithTransaction(ctx context.Context, fn func(ctx context.
 //
 // With managers over several databases composed in one call chain
 // (#5457), SQLTx returns the tx of the innermost manager whose
-// WithTransaction scope fn is running in.
+// WithTransaction scope fn is running in, whichever database that is. A
+// caller that holds the *sql.DB it writes to uses [SQLTxFor] instead, so a
+// write never lands on another database's tx (#5916).
 func SQLTx(ctx context.Context) (*sql.Tx, bool) {
 	sc, ok := ctx.Value(sqlTxKey).(*sqlTxScope)
 	if !ok || sc == nil || sc.tx == nil {
+		return nil, false
+	}
+	return sc.tx, true
+}
+
+// SQLTxFor returns the database/sql transaction ctx carries for db: the
+// innermost live tx begun by a sqlTxManager over that same *sql.DB value,
+// even when a manager over another database opened a scope inside it. It
+// returns (nil, false) for a nil db and when ctx carries no tx of db's,
+// including when it carries only another database's tx; [SQLTx] tells those
+// two cases apart. Ownership is pointer identity, so two handles opened on
+// one physical database count as two databases (#5916).
+func SQLTxFor(ctx context.Context, db *sql.DB) (*sql.Tx, bool) {
+	if db == nil {
+		return nil, false
+	}
+	sc := findSQLScope(ctx, db)
+	if sc == nil {
 		return nil, false
 	}
 	return sc.tx, true
@@ -388,6 +457,10 @@ type PgxBeginFunc func(ctx context.Context) (PgxTx, error)
 // closure that calls the concrete *pgxpool.Pool.
 type postgresTxManager struct {
 	begin PgxBeginFunc
+	// owner tags the transactions this manager begins and selects the ones it
+	// joins: the manager itself, or the pool key of
+	// NewPostgresTxManagerForPool (#5917). Always a comparable value.
+	owner any
 }
 
 // NewPostgresTxManager returns a TxManager backed by a pgx pool. The
@@ -397,11 +470,47 @@ type postgresTxManager struct {
 // pgx.Tx in ctx → run fn(ctx) → Commit on nil → Rollback on error or
 // panic (re-panicking after rollback). Panics with an actionable
 // message when begin is nil.
+//
+// The returned manager owns the transactions it begins: a nested call on
+// THIS manager value joins them, every other manager begins its own
+// (#5917). Two managers over one pool therefore do not share a
+// transaction; build both with [NewPostgresTxManagerForPool] when they
+// should.
 func NewPostgresTxManager(begin PgxBeginFunc) TxManager {
 	if begin == nil {
 		panic("txmanager: NewPostgresTxManager requires a non-nil begin func")
 	}
-	return &postgresTxManager{begin: begin}
+	m := &postgresTxManager{begin: begin}
+	m.owner = m
+	return m
+}
+
+// NewPostgresTxManagerForPool is [NewPostgresTxManager] for managers that
+// share one pool: every manager built with an equal (==) pool key joins the
+// others' transactions, so a call on one nested in a call on another is one
+// atomic transaction (#5917). Pass the *pgxpool.Pool the begin func opens
+// its transactions on:
+//
+//	txmanager.NewPostgresTxManagerForPool(pool, func(ctx context.Context) (txmanager.PgxTx, error) {
+//		return pool.Begin(ctx)
+//	})
+//
+// The key is trusted, not checked: PgxBeginFunc values cannot be compared,
+// so managers given one key over different pools would run each other's
+// writes on the wrong database. Only the outermost manager's begin func
+// runs, so its transaction options apply to the whole nested call chain. A
+// manager built with [NewPostgresTxManager] shares with none of them.
+// Panics with an actionable message when begin is nil, or when pool is nil
+// (a nil pointer included) or not comparable.
+func NewPostgresTxManagerForPool(pool any, begin PgxBeginFunc) TxManager {
+	if begin == nil {
+		panic("txmanager: NewPostgresTxManagerForPool requires a non-nil begin func")
+	}
+	v := reflect.ValueOf(pool)
+	if !v.IsValid() || !v.Comparable() || (v.Kind() == reflect.Pointer && v.IsNil()) {
+		panic("txmanager: NewPostgresTxManagerForPool requires a non-nil, comparable pool key (pass the *pgxpool.Pool)")
+	}
+	return &postgresTxManager{begin: begin, owner: pool}
 }
 
 // WithTransaction begins a pgx.Tx, scopes it into ctx, runs fn, and
@@ -425,22 +534,40 @@ func NewPostgresTxManager(begin PgxBeginFunc) TxManager {
 // preferred — at the cost of reintroducing the phantom-write window this guards.
 //
 // Nesting (participate-when-nested, #1745). If ctx already carries a
-// pgx.Tx scoped by a postgresTxManager (detected via PgxTxFromContext),
-// this is a NESTED call: it runs fn(ctx) directly on the existing
-// transaction and returns fn's error unchanged — it does NOT begin,
-// commit, or roll back. The outermost call owns begin/commit/rollback,
-// so an inner participant's error (or panic) propagates up and rolls
-// the WHOLE transaction back; there are no savepoints. This is what
-// makes a hand-written endpoint composing several generated service
-// calls (each of which wraps its body in WithTransaction) atomic.
+// pgx.Tx this manager may join (one it began itself, or one begun under
+// the same pool key, see [NewPostgresTxManagerForPool]), this is a NESTED
+// call: it runs fn on the existing transaction and returns fn's error
+// unchanged — it does NOT begin, commit, or roll back. The outermost call
+// owns begin/commit/rollback, so an inner participant's error (or panic)
+// propagates up and rolls the WHOLE transaction back; there are no
+// savepoints. This is what makes a hand-written endpoint composing several
+// generated service calls (each of which wraps its body in
+// WithTransaction) atomic.
+//
+// Another owner's transaction on ctx is NOT joined (#5917): this manager
+// begins its own, which commits or rolls back by itself, so its commit
+// stays even when the outer transaction later rolls back. The inner begin
+// takes a second connection while the outer transaction holds its first,
+// and a write inside it can block on rows the outer transaction has
+// locked. [PgxTxFromContext] resolves to the innermost scope's transaction
+// whichever pool it is on, so code that writes to one pool must run in
+// that pool's own manager scope, not inside another pool's nested call.
 func (m *postgresTxManager) WithTransaction(ctx context.Context, fn func(ctx context.Context) error) (err error) {
 	if cerr := ctx.Err(); cerr != nil {
 		return cerr
 	}
-	// Nested: a tx of this manager's kind is already in flight on ctx.
-	// Participate in it rather than begin a second, independent tx.
-	if _, ok := PgxTxFromContext(ctx); ok {
-		return fn(ctx)
+	// Nested: a tx of this manager's owner is already in flight on ctx.
+	// Participate in it rather than begin a second one. A tx of another
+	// owner does not count (#5917): joining it would run this pool's writes
+	// on the other pool's transaction.
+	if outer := findPgxScope(ctx, m.owner); outer != nil {
+		if headPgxScope(ctx) == outer {
+			return fn(ctx)
+		}
+		// Another owner's scope is the innermost one; re-expose this owner's
+		// tx as the innermost so PgxTxFromContext inside fn resolves to the
+		// tx matching the manager that was called.
+		return fn(context.WithValue(ctx, pgxTxKey, &pgxScope{owner: outer.owner, tx: outer.tx, parent: headPgxScope(ctx)}))
 	}
 	tx, err := m.begin(ctx)
 	if err != nil {
@@ -474,7 +601,7 @@ func (m *postgresTxManager) WithTransaction(ctx context.Context, fn func(ctx con
 			_ = tx.Rollback(context.Background())
 		}
 	}()
-	if ferr := fn(context.WithValue(ctx, pgxTxKey, tx)); ferr != nil {
+	if ferr := fn(context.WithValue(ctx, pgxTxKey, &pgxScope{owner: m.owner, tx: tx, parent: headPgxScope(ctx)})); ferr != nil {
 		// Do NOT call tx.Rollback here — the deferred guard above will
 		// roll back because committed==false.  A second Rollback call
 		// is a double round-trip and may surface a protocol error (#2051).
@@ -499,6 +626,11 @@ func (m *postgresTxManager) WithTransaction(ctx context.Context, fn func(ctx con
 // active tx; when ok is false they fall back to the bare *pgxpool.Pool
 // — so single-write paths are unchanged and byte-stable.
 //
+// With managers over several pools composed in one call chain, it returns
+// the tx of the innermost manager whose WithTransaction scope fn is running
+// in, whichever pool that is (#5917). There is no per-pool lookup (no pgx
+// counterpart of [SQLTxFor]).
+//
 // Typed-nil guard (#2052): a type assertion against an interface (PgxTx)
 // returns (non-nil-interface, true) when the stored value is a typed nil
 // (e.g. (*pgx.Tx)(nil) stored as PgxTx). Generated adapters that call this
@@ -510,16 +642,42 @@ func (m *postgresTxManager) WithTransaction(ctx context.Context, fn func(ctx con
 // use reflect to inspect the underlying pointer: if the concrete value is a
 // nil pointer, we return (nil, false) so adapters fall back to the bare pool.
 func PgxTxFromContext(ctx context.Context) (PgxTx, bool) {
-	tx, ok := ctx.Value(pgxTxKey).(PgxTx)
-	if !ok {
+	sc := headPgxScope(ctx)
+	if sc == nil || sc.tx == nil {
 		return nil, false
 	}
 	// Guard against a typed nil (interface with non-nil type but nil pointer).
-	v := reflect.ValueOf(tx)
+	v := reflect.ValueOf(sc.tx)
 	if v.Kind() == reflect.Pointer && v.IsNil() {
 		return nil, false
 	}
-	return tx, true
+	return sc.tx, true
+}
+
+// pgxScope is the value stored under pgxTxKey: a live tx tagged with its
+// owner, chained to the enclosing scope so a nested manager can tell "my
+// tx" from "another owner's tx" (#5917). It mirrors sqlTxScope.
+type pgxScope struct {
+	owner  any
+	tx     PgxTx
+	parent *pgxScope
+}
+
+func headPgxScope(ctx context.Context) *pgxScope {
+	sc, _ := ctx.Value(pgxTxKey).(*pgxScope)
+	return sc
+}
+
+// findPgxScope walks the scope chain on ctx for a live tx of owner. Every
+// stored owner is comparable (the constructors see to it), so == cannot
+// panic.
+func findPgxScope(ctx context.Context, owner any) *pgxScope {
+	for sc := headPgxScope(ctx); sc != nil; sc = sc.parent {
+		if sc.owner == owner && sc.tx != nil {
+			return sc
+		}
+	}
+	return nil
 }
 
 // MongoTxRunner runs fn inside a MongoDB multi-document transaction.

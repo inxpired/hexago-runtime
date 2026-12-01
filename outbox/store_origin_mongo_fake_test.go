@@ -8,6 +8,7 @@ package outbox_test
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"sync"
 	"testing"
@@ -64,15 +65,16 @@ func TestMongoStore_OriginFilterAndStampShapes(t *testing.T) {
 	if got := upd["$setOnInsert"].(map[string]any)["origin"]; got != "svc-a" {
 		t.Fatalf("$setOnInsert origin = %v, want svc-a (rec.Origin is output only)", got)
 	}
-	if _, inSet := upd["$set"].(map[string]any)["origin"]; inSet {
-		t.Fatal("origin is in $set: a re-enqueue would overwrite the first writer's origin")
+	if len(upd) != 1 {
+		t.Fatalf("enqueue update = %v, want $setOnInsert only: anything else would change an existing document", upd)
 	}
 
 	if _, err := scoped.Claim(ctx, 1); err != nil {
 		t.Fatalf("Claim: %v", err)
 	}
 	want := map[string]any{"$in": []any{"svc-a", "", nil}}
-	if got := rec.filters[1]["origin"]; !reflect.DeepEqual(got, want) {
+	// Operations 0 and 1 are the enqueue's upsert and read-back.
+	if got := rec.filters[2]["origin"]; !reflect.DeepEqual(got, want) {
 		t.Fatalf("claim origin term = %#v, want %#v", got, want)
 	}
 	if _, err := scoped.ParkedCount(ctx); err != nil {
@@ -99,14 +101,15 @@ func TestMongoStore_OriginFilterAndStampShapes(t *testing.T) {
 			t.Fatalf("unscoped operation %d sent an origin term: %v", i, f)
 		}
 	}
-	if soi, ok := rec2.updates[0]["$setOnInsert"].(map[string]any); !ok || len(soi) != 1 {
-		t.Fatalf("unscoped $setOnInsert = %v, want only the initial lease (documents byte-identical to a pre-origin runtime)", rec2.updates[0]["$setOnInsert"])
+	soi, ok := rec2.updates[0]["$setOnInsert"].(map[string]any)
+	if _, stamped := soi["origin"]; !ok || stamped || len(soi) != 6 {
+		t.Fatalf("unscoped $setOnInsert = %v, want the six record fields and no origin (documents byte-identical to a pre-origin runtime)", rec2.updates[0]["$setOnInsert"])
 	}
 }
 
 // TestMongoStore_OriginStampedOnceAtInsert pins set-once: a re-enqueue of the
-// same id through another origin's store (or an unscoped one) replaces the
-// record but never the first writer's origin.
+// same id through another origin's store changes neither the record nor the
+// first writer's origin.
 func TestMongoStore_OriginStampedOnceAtInsert(t *testing.T) {
 	ctx := context.Background()
 	f := newMongoFake()
@@ -115,12 +118,15 @@ func TestMongoStore_OriginStampedOnceAtInsert(t *testing.T) {
 	if err := a.Enqueue(ctx, outbox.Record{ID: "r1", Subject: "e", CreatedAt: time.Now()}); err != nil {
 		t.Fatalf("A Enqueue: %v", err)
 	}
-	if err := b.Enqueue(ctx, outbox.Record{ID: "r1", Subject: "e2", CreatedAt: time.Now()}); err != nil {
-		t.Fatalf("B re-Enqueue: %v", err)
+	if err := b.Enqueue(ctx, outbox.Record{ID: "r1", Subject: "e", CreatedAt: time.Now()}); err != nil {
+		t.Fatalf("B identical re-Enqueue: %v", err)
+	}
+	if err := b.Enqueue(ctx, outbox.Record{ID: "r1", Subject: "e2", CreatedAt: time.Now()}); !errors.Is(err, outbox.ErrRecordConflict) {
+		t.Fatalf("B conflicting re-Enqueue = %v, want outbox.ErrRecordConflict", err)
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if d := f.docs["r1"]; d.Origin != "svc-a" || d.Subject != "e2" {
-		t.Fatalf("document = origin %q subject %q, want origin svc-a (first insert) and subject e2 (last write)", d.Origin, d.Subject)
+	if d := f.docs["r1"]; d.Origin != "svc-a" || d.Subject != "e" {
+		t.Fatalf("document = origin %q subject %q, want origin svc-a and subject e (the first insert)", d.Origin, d.Subject)
 	}
 }

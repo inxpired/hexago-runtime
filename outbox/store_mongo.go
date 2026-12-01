@@ -132,9 +132,10 @@ type MongoCollectionOps interface {
 	// FindOneAndUpdate atomically applies update to the FIRST document
 	// matching filter in ascending _id order and decodes the
 	// post-update document into out, reporting found=false (with a nil
-	// error) when nothing matches. The atomicity of this single
-	// find-and-modify round trip is the claim's no-double-serve
-	// mechanism.
+	// error) when nothing matches. It never upserts. The atomicity of this
+	// single find-and-modify round trip is the claim's no-double-serve
+	// mechanism; [MongoStore.Enqueue] also reads a stored document back
+	// through it, by _id.
 	FindOneAndUpdate(ctx context.Context, filter, update map[string]any, out *MongoRecordDoc) (bool, error)
 	// DeleteMany removes every document matching filter.
 	DeleteMany(ctx context.Context, filter map[string]any) error
@@ -267,33 +268,47 @@ func NewMongoStore(ops MongoCollectionOps, opts ...StoreOption) *MongoStore {
 	return s
 }
 
-// Enqueue persists rec as an upsert on the ambient session in ctx (see
-// the replica-set note on [MongoStore]) — a rolled-back business
-// transaction erases the document, a committed one leaves exactly one.
-// An existing document with the same ID is replaced, preserving its
-// lease state ($setOnInsert seeds leased_until only on first insert —
-// the MemStore reference semantics).
+// Enqueue persists rec on the ambient session in ctx (see the replica-set
+// note on [MongoStore]) — a rolled-back business transaction erases the
+// document, a committed one leaves exactly one. A pending document is
+// immutable (#5930, see [Store.Enqueue]): an upsert whose fields all sit
+// under $setOnInsert inserts it only when the ID is free, then a
+// FindOneAndUpdate by _id that increments attempts by 0 reads the stored
+// document back. Identical content changes nothing; different content returns
+// an error wrapping [ErrRecordConflict]. The comparison is made here, so the
+// order of header keys cannot matter. The cost is a second round trip.
+//
+// A read-back that finds nothing means the document was delivered and deleted
+// between the two round trips, which can happen only outside a transaction;
+// Enqueue then succeeds. On such a single-node deployment, a caller that
+// reuses a pending ID with different content inside exactly that window is
+// not told.
 func (s *MongoStore) Enqueue(ctx context.Context, rec Record) error {
 	filter := map[string]any{"_id": rec.ID}
-	update := map[string]any{
-		"$set": map[string]any{
-			"subject":    rec.Subject,
-			"payload":    rec.Payload,
-			"headers":    rec.Headers,
-			"created_at": rec.CreatedAt.UTC().UnixMicro(),
-			"attempts":   rec.Attempts,
-		},
-		"$setOnInsert": map[string]any{"leased_until": int64(0)},
+	insert := map[string]any{
+		"subject":      rec.Subject,
+		"payload":      rec.Payload,
+		"headers":      rec.Headers,
+		"created_at":   rec.CreatedAt.UTC().UnixMicro(),
+		"attempts":     rec.Attempts,
+		"leased_until": int64(0),
 	}
 	if s.origin != "" {
-		// Stamped at INSERT only ($setOnInsert, not $set): a re-enqueued id
-		// keeps the origin of its first insert. An unscoped store omits the
-		// field, so its documents are byte-identical to the pre-origin shape.
-		// rec.Origin is output only and ignored.
-		update["$setOnInsert"].(map[string]any)["origin"] = s.origin
+		// An unscoped store omits the field, so its documents are
+		// byte-identical to the pre-origin shape. rec.Origin is output only
+		// and ignored.
+		insert["origin"] = s.origin
 	}
-	if err := s.ops.UpdateOne(ctx, filter, update, true); err != nil {
+	if err := s.ops.UpdateOne(ctx, filter, map[string]any{"$setOnInsert": insert}, true); err != nil {
 		return fmt.Errorf("outbox: enqueue %s: %w", rec.ID, err)
+	}
+	var stored MongoRecordDoc
+	found, err := s.ops.FindOneAndUpdate(ctx, filter, map[string]any{"$inc": map[string]any{"attempts": 0}}, &stored)
+	if err != nil {
+		return fmt.Errorf("outbox: enqueue %s: read the stored record: %w", rec.ID, err)
+	}
+	if found && !sameContent(stored.record(), rec) {
+		return fmt.Errorf("outbox: enqueue %s: %w", rec.ID, ErrRecordConflict)
 	}
 	return nil
 }

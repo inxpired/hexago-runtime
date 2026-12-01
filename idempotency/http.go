@@ -181,6 +181,20 @@ const maxKeyLen = 255
 //     it (issue #1672).
 //   - Store error → 500 `{"error":"idempotency store error"}`.
 //
+// # Flush commits the status (#5931)
+//
+// A successful flush before any final status sends net/http's implicit
+// 200, so the middleware records 200: a 503 the handler writes afterwards
+// never reaches the client and does not release the key. The flushed
+// response completes the key and, being streamed, is not replayed (a
+// duplicate gets the 409 on a [TwoPhaseStore]; a legacy store answers 409
+// as always). A flush that fails records nothing. A panic still releases
+// the key, flushed or not. Success is what [http.ResponseController]
+// reports for the writer underneath: an outer wrapper of your own whose
+// Flush does nothing over a writer that cannot flush must also implement
+// FlushError (as the writers of this module's middleware and httperr
+// packages do), or the key is kept for a response that was never flushed.
+//
 // The behavior matrix matches the package-level documentation.
 //
 // Issue #350. Transient-failure fix: #975.
@@ -475,8 +489,8 @@ func releasesKey(status int) bool {
 // after a transient server-side failure.
 //
 // If the handler never calls WriteHeader, status defaults to 200 (the
-// same default http.ResponseWriter uses when Write is called without
-// an explicit header).
+// same default http.ResponseWriter uses when Write, or a successful
+// Flush, comes without an explicit header).
 //
 // On the [TwoPhaseStore] path (capture=true, #5430) it also records what
 // a replay needs: the allow-listed headers as they stood when the status
@@ -577,18 +591,32 @@ func (c *capturingResponseWriter) Unwrap() http.ResponseWriter {
 	return c.ResponseWriter
 }
 
-// Flush forwards to the embedded ResponseWriter when it implements
-// [http.Flusher]. Direct call-sites that type-assert http.Flusher (as
-// opposed to using http.ResponseController, which traverses Unwrap) get
-// working flush behavior too. No-op when the underlying writer is not a
-// Flusher.
+// Flush implements [http.Flusher] for direct call-sites that type-assert
+// it. It is [capturingResponseWriter.FlushError] with the error dropped,
+// so a no-op when no writer underneath can flush.
 func (c *capturingResponseWriter) Flush() {
+	_ = c.FlushError()
+}
+
+// FlushError flushes the underlying writer through
+// [http.ResponseController], which also reaches a writer that only
+// implements FlushError or only exposes Unwrap. It is the method
+// http.ResponseController calls on this wrapper, and it returns the
+// underlying error ([http.ErrNotSupported] when nothing can flush).
+//
+// A successful flush commits the response: when no final status was
+// written yet, net/http sends 200 at that moment, so 200 is latched here
+// too. A later WriteHeader(503) never reaches the client and must not
+// release the idempotency key. A failed flush latches nothing.
+func (c *capturingResponseWriter) FlushError() error {
 	// A flushed response is streamed: a replay could not reproduce its
 	// timing (SSE and friends), so it is recorded as not replayable.
 	c.streamed = true
-	if f, ok := c.ResponseWriter.(http.Flusher); ok {
-		f.Flush()
+	err := http.NewResponseController(c.ResponseWriter).Flush()
+	if err == nil && !c.wroteHeader {
+		c.commit(http.StatusOK)
 	}
+	return err
 }
 
 // Hijack forwards to the embedded ResponseWriter when it implements

@@ -940,6 +940,24 @@ func TestNATSBus_HealthCheck_DefaultNameIsNATS(t *testing.T) {
 	}
 }
 
+// TestNATSBus_HealthCheck_IsComparable pins that a caller can compare two
+// health checks and key a map by one: a field of an uncomparable type would
+// turn both into a runtime panic.
+func TestNATSBus_HealthCheck_IsComparable(t *testing.T) {
+	bus, other := &NATSBus{}, &NATSBus{}
+	seen := map[any]bool{bus.HealthCheck("x"): true}
+	if !seen[bus.HealthCheck("x")] {
+		t.Error("a second check of one bus under one name does not find the first")
+	}
+	first, second := bus.HealthCheck("x"), bus.HealthCheck("x")
+	if first != second {
+		t.Error("two checks of one bus under one name are not equal")
+	}
+	if first == bus.HealthCheck("y") || first == other.HealthCheck("x") {
+		t.Error("checks that differ in name or bus are equal")
+	}
+}
+
 // TestNATSBus_HealthCheck_CancelledContextReturnsError pins the
 // ctx.Err() propagation in natsHealthCheck.Probe — a cancelled context
 // must surface as an error even when the connection is healthy.

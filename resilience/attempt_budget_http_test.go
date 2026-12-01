@@ -296,11 +296,12 @@ func TestHTTPAttemptBudget_CallerCancelVersusLatch_5630(t *testing.T) {
 		h6Trip(t, b)
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
-		time.AfterFunc(20*time.Millisecond, cancel)
-		err := h6Do(HTTPTransport(b, nil, h6Stalled(causeOf5630), WithAttemptTimeout(5*time.Second)), h6HTTPReq(t, ctx, http.MethodGet))
+		w := &h6Wire{b: b, end: cancel}
+		err := h6Do(HTTPTransport(b, nil, w.stalled(causeOf5630), WithAttemptTimeout(5*time.Second)), h6HTTPReq(t, ctx, http.MethodGet))
 		if !errors.Is(err, context.Canceled) {
 			t.Fatalf("err=%v, want the caller's Canceled", err)
 		}
+		w.wantProbeOnWire(t)
 		h6WantNeutralProbe(t, b, "caller cancel before the budget")
 	})
 	t.Run("a caller cancel after the budget latched stays a failure", func(t *testing.T) {
@@ -354,16 +355,19 @@ func TestHTTPAttemptBudget_ForgedCauseIsNeutral_5630(t *testing.T) {
 		h6Trip(t, b)
 		ctx, cancel := context.WithCancelCause(context.Background())
 		defer cancel(nil)
-		time.AfterFunc(20*time.Millisecond, func() { cancel(forged) })
-		_ = h6Do(HTTPTransport(b, nil, h6Stalled(causeOf5630), WithAttemptTimeout(5*time.Second)), h6HTTPReq(t, ctx, http.MethodGet))
+		w := &h6Wire{b: b, end: func() { cancel(forged) }}
+		_ = h6Do(HTTPTransport(b, nil, w.stalled(causeOf5630), WithAttemptTimeout(5*time.Second)), h6HTTPReq(t, ctx, http.MethodGet))
+		w.wantProbeOnWire(t)
 		h6WantNeutralProbe(t, b, "a WithCancelCause caller with a forged cause")
 	})
 	t.Run("WithTimeoutCause", func(t *testing.T) {
 		b := h6Breaker(t, 1, 20*time.Millisecond)
 		h6Trip(t, b)
-		ctx, cancel := context.WithTimeoutCause(context.Background(), 30*time.Millisecond, forged)
-		defer cancel()
-		_ = h6Do(HTTPTransport(b, nil, h6Stalled(causeOf5630), WithAttemptTimeout(5*time.Second)), h6HTTPReq(t, ctx, http.MethodGet))
+		ctx, expire := h6NewExpiring(t, forged)
+		w := &h6Wire{b: b, end: expire}
+		// The budget is far longer than the caller's one-minute deadline.
+		_ = h6Do(HTTPTransport(b, nil, w.stalled(causeOf5630), WithAttemptTimeout(time.Hour)), h6HTTPReq(t, ctx, http.MethodGet))
+		w.wantProbeOnWire(t)
 		h6WantNeutralProbe(t, b, "a WithTimeoutCause caller with a forged cause")
 	})
 }

@@ -1,11 +1,12 @@
 package eventbus
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"log/slog"
 	"strconv"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -22,7 +23,12 @@ import (
 func withNATSInMemoryTracing(t *testing.T) *tracetest.SpanRecorder {
 	t.Helper()
 	recorder := tracetest.NewSpanRecorder()
-	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+	// AlwaysSample overrides OTEL_TRACES_SAMPLER, which the SDK would
+	// otherwise apply: these tests need recording spans (#5925).
+	tp := sdktrace.NewTracerProvider(
+		sdktrace.WithSpanProcessor(recorder),
+		sdktrace.WithSampler(sdktrace.AlwaysSample()),
+	)
 	prev := otel.GetTracerProvider()
 	otel.SetTracerProvider(tp)
 	t.Cleanup(func() {
@@ -32,15 +38,29 @@ func withNATSInMemoryTracing(t *testing.T) *tracetest.SpanRecorder {
 	return recorder
 }
 
+// waitForEndedSpan polls until recorder holds an ended span called name. A
+// consume span ends after its dispatch has logged the outcome, so both the
+// span status and that log line are final once the span is there (#5925).
+func waitForEndedSpan(t *testing.T, recorder *tracetest.SpanRecorder, name string) {
+	t.Helper()
+	waitForHits(t, 5*time.Second, "span "+name+" never ended", func() bool {
+		for _, s := range recorder.Ended() {
+			if s.Name() == name {
+				return true
+			}
+		}
+		return false
+	})
+}
+
 // TestCallNATSHandler_ErrorContextPreservesTraceID asserts that when a NATS
-// handler returns an error, the error is logged via slog.ErrorContext (not
-// slog.Error) so that the ctx's trace/request-id attributes are present in
-// the log output. Design property: error logs on the consumer side must be
-// correlatable with the trace that triggered the dispatch (#1682).
+// handler returns an error, callNATSHandler logs the failure. Design intent:
+// it logs through slog.ErrorContext so that a ctx-aware log handler can
+// correlate the line with the trace that triggered the dispatch (#1682).
 func TestCallNATSHandler_ErrorContextPreservesTraceID(t *testing.T) {
 	withNATSInMemoryTracing(t)
 
-	var logBuf bytes.Buffer
+	var logBuf lockedBuffer
 	logger := slog.New(slog.NewJSONHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelDebug}))
 
 	b := &NATSBus{
@@ -64,13 +84,11 @@ func TestCallNATSHandler_ErrorContextPreservesTraceID(t *testing.T) {
 		t.Fatal("expected callNATSHandler to return error from failing handler")
 	}
 
-	// The log output must contain the error. The key behavior assertion is
-	// that ErrorContext is used (not Error) — we verify indirectly by confirming
-	// output was written. The slog.ErrorContext call writes to our buf; slog.Error
-	// would too, but slog.ErrorContext also propagates the ctx attribute hook
-	// chain (custom handlers can extract trace IDs from ctx).
-	if logBuf.Len() == 0 {
-		t.Error("expected log output from callNATSHandler on handler failure; got none")
+	// The handler failure must be logged. The JSON handler used here adds no
+	// attribute from ctx, so this pins the log line, not which slog call wrote
+	// it.
+	if got := logBuf.String(); !strings.Contains(got, "eventbus: NATS handler failed") {
+		t.Errorf("expected the handler-failure log line from callNATSHandler; got %q", got)
 	}
 }
 
@@ -179,7 +197,7 @@ func TestMakeMsgHandler_SpanStatusErrorOnExpiredDeadline(t *testing.T) {
 	registry := NewLocalRegistry()
 	registry.Register("user.registered", func() DomainEvent { return natsRoundTripEvent{} })
 
-	var logBuf bytes.Buffer
+	var logBuf lockedBuffer
 	logger := slog.New(slog.NewJSONHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelDebug}))
 
 	sub, err := NewNATS(logger, NATSConfig{URL: url, FailFast: true}, registry)
@@ -192,9 +210,9 @@ func TestMakeMsgHandler_SpanStatusErrorOnExpiredDeadline(t *testing.T) {
 	// The handler should NOT be called; we close done in the handler to
 	// detect accidental invocation, but the expired-deadline guard fires
 	// BEFORE dispatch, so the handler must not run.
-	handlerCalled := false
+	var handlerCalled atomic.Bool
 	sub.Subscribe("user.registered", func(_ context.Context, _ DomainEvent) error {
-		handlerCalled = true
+		handlerCalled.Store(true)
 		done <- struct{}{}
 		return nil
 	})
@@ -232,12 +250,11 @@ func TestMakeMsgHandler_SpanStatusErrorOnExpiredDeadline(t *testing.T) {
 		// Expected: handler skipped due to expired deadline.
 	}
 
-	if handlerCalled {
+	if handlerCalled.Load() {
 		t.Skip("handler was called despite expired deadline — clock resolution too coarse on this runner; skipping span assertion")
 	}
 
-	// Allow spans to be ended and flushed.
-	time.Sleep(50 * time.Millisecond)
+	waitForEndedSpan(t, recorder, "eventbus.consume user.registered")
 
 	spans := recorder.Ended()
 	foundConsumerError := false
@@ -252,6 +269,10 @@ func TestMakeMsgHandler_SpanStatusErrorOnExpiredDeadline(t *testing.T) {
 			names = append(names, s.Name()+":"+s.Status().Code.String())
 		}
 		t.Errorf("issue #2790: consumer span not marked Error on expired-deadline skip; spans = %v", names)
+	}
+
+	if got := logBuf.String(); !strings.Contains(got, "deadline already expired on arrival") {
+		t.Errorf("expected the expired-deadline log line; got %q", got)
 	}
 }
 
@@ -272,7 +293,7 @@ func TestMakeMsgHandler_SpanStatusErrorOnDecodeFailure(t *testing.T) {
 	registry := NewLocalRegistry()
 	registry.Register("decode.fail.event", func() DomainEvent { return natsRoundTripEvent{} })
 
-	var logBuf bytes.Buffer
+	var logBuf lockedBuffer
 	logger := slog.New(slog.NewJSONHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelDebug}))
 
 	sub, err := NewNATS(logger, NATSConfig{URL: url, FailFast: true}, registry)
@@ -312,7 +333,7 @@ func TestMakeMsgHandler_SpanStatusErrorOnDecodeFailure(t *testing.T) {
 		// Expected: message discarded, handler not called.
 	}
 
-	time.Sleep(50 * time.Millisecond)
+	waitForEndedSpan(t, recorder, "eventbus.consume decode.fail.event")
 
 	spans := recorder.Ended()
 	foundConsumerError := false
@@ -330,8 +351,8 @@ func TestMakeMsgHandler_SpanStatusErrorOnDecodeFailure(t *testing.T) {
 	}
 
 	// Verify the error was logged.
-	if logBuf.Len() == 0 {
-		t.Error("expected error log output on decode failure; got none")
+	if got := logBuf.String(); !strings.Contains(got, "eventbus: NATS decode failed") {
+		t.Errorf("expected the decode-failure log line; got %q", got)
 	}
 }
 
@@ -349,7 +370,7 @@ func TestMakeMsgHandler_SpanStatusErrorOnDispatchFailure(t *testing.T) {
 	registry := NewLocalRegistry()
 	registry.Register("fail.event", func() DomainEvent { return testEvent{} })
 
-	var logBuf bytes.Buffer
+	var logBuf lockedBuffer
 	logger := slog.New(slog.NewJSONHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelDebug}))
 
 	pub, err := NewNATS(logger, NATSConfig{URL: url}, registry)
@@ -383,8 +404,8 @@ func TestMakeMsgHandler_SpanStatusErrorOnDispatchFailure(t *testing.T) {
 		t.Fatal("handler did not run within 2s")
 	}
 
-	// Small grace period for the span to be ended and recorded.
-	time.Sleep(50 * time.Millisecond)
+	// The handler has returned; the dispatch still has to log and end its span.
+	waitForEndedSpan(t, recorder, "eventbus.consume fail.event")
 
 	spans := recorder.Ended()
 	foundConsumerError := false
@@ -405,7 +426,7 @@ func TestMakeMsgHandler_SpanStatusErrorOnDispatchFailure(t *testing.T) {
 	}
 
 	// Verify the dispatch-failure log line was emitted.
-	if logBuf.Len() == 0 {
-		t.Error("expected log output on NATS dispatch failure; got none")
+	if got := logBuf.String(); !strings.Contains(got, "eventbus: NATS dispatch had failures") {
+		t.Errorf("expected the dispatch-failure log line; got %q", got)
 	}
 }

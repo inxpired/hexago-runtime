@@ -10,6 +10,8 @@ package eventbus
 
 import (
 	"context"
+	"fmt"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -54,7 +56,7 @@ func consumerInfo(t *testing.T, url, stream, durable string) *jetstream.Consumer
 	if err != nil {
 		t.Fatalf("jetstream.New: %v", err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	cons, err := js.Consumer(ctx, stream, durable)
 	if err != nil {
@@ -67,10 +69,112 @@ func consumerInfo(t *testing.T, url, stream, durable string) *jetstream.Consumer
 	return info
 }
 
+// slowRun is what one slow-handler scenario observed.
+type slowRun struct {
+	// calls is how many times the handler ran.
+	calls int32
+	// info is the durable's server-side state after it settled.
+	info *jetstream.ConsumerInfo
+	// stall is the longest time this process was seen not running its
+	// timers on schedule while the scenario ran.
+	stall time.Duration
+}
+
+// onceAndAcked reports whether the handler ran once, on one delivery that was
+// acked.
+func (r slowRun) onceAndAcked() bool {
+	return r.calls == 1 && r.info.Delivered.Consumer == 1 &&
+		r.info.NumAckPending == 0 && r.info.AckFloor.Consumer == 1
+}
+
+// watchStalls measures how late this process's timers fire until the returned
+// stop is called, which reports the worst disturbance (tickDisturbance). The broker, the consumer
+// and its heartbeat all run in this process, so a host that stops scheduling
+// it (#5939) shows here whatever the heartbeat does.
+func watchStalls() (stop func() time.Duration) {
+	const tick = 20 * time.Millisecond
+	done := make(chan struct{})
+	worst := make(chan time.Duration, 1)
+	go func() {
+		var longest time.Duration
+		last := time.Now()
+		for {
+			select {
+			case <-done:
+				worst <- longest
+				return
+			case <-time.After(tick):
+			}
+			now := time.Now()
+			if late := tickDisturbance(last, now, tick); late > longest {
+				longest = late
+			}
+			last = now
+		}
+	}()
+	return func() time.Duration {
+		close(done)
+		return <-worst
+	}
+}
+
+// tickDisturbance is how far one tick was off: how late the timer fired, or how
+// far the wall clock stepped away from the monotonic one in between, whichever is
+// larger. The broker judges AckWait on the wall clock, so a step redelivers a
+// running handler although every timer fired on time (#5939).
+func tickDisturbance(last, now time.Time, tick time.Duration) time.Duration {
+	elapsed := now.Sub(last)                // monotonic
+	wall := now.Round(0).Sub(last.Round(0)) // Round(0) drops the monotonic reading
+	return max(elapsed-tick, (wall - elapsed).Abs())
+}
+
+// TestTickDisturbance pins both sources of a disturbed tick.
+func TestTickDisturbance(t *testing.T) {
+	t.Parallel()
+	const tick = 20 * time.Millisecond
+	base := time.Now()
+	if got := tickDisturbance(base, base.Add(tick+time.Second), tick); got != time.Second {
+		t.Errorf("a timer one second late: got %v, want 1s", got)
+	}
+	// Times without a monotonic reading cannot show a step; the real values keep
+	// both readings, and Add moves them together.
+	if got := tickDisturbance(base, base.Add(tick), tick); got != 0 {
+		t.Errorf("a tick on time: got %v, want 0", got)
+	}
+}
+
+// runUntilJudgeable runs a scenario until its outcome says something about
+// the code: it passed, or it failed although the process never stalled for
+// tolerated or more. A failure during a longer stall proves nothing (the
+// heartbeat could not have been sent in time), so the scenario runs again, at
+// most attempts times; the last result is returned whatever it is, so a run
+// that never passes still fails the test.
+func runUntilJudgeable(t *testing.T, attempts int, tolerated time.Duration, run func(attempt int) slowRun) slowRun {
+	t.Helper()
+	for attempt := 1; ; attempt++ {
+		r := run(attempt)
+		if r.onceAndAcked() || r.stall < tolerated || attempt >= attempts {
+			return r
+		}
+		t.Logf("attempt %d: handler ran %d times while the process stalled for %v (tolerated %v), running again",
+			attempt, r.calls, r.stall, tolerated)
+	}
+}
+
+// runSlowHandler runs [runSlowHandlerOnce], again when the host stalled the
+// process for long enough to delay a heartbeat past the ack wait. Beats are
+// ackWait/2 apart, so one arrives in time unless it is late by about
+// ackWait/2; a stall of half that margin is already counted.
+func runSlowHandler(t *testing.T, stream string, ackWait, handlerTimeout, run time.Duration) slowRun {
+	t.Helper()
+	return runUntilJudgeable(t, 3, ackWait/4, func(attempt int) slowRun {
+		return runSlowHandlerOnce(t, fmt.Sprintf("%s_%d", stream, attempt), ackWait, handlerTimeout, run)
+	})
+}
+
 // runSlowHandlerOnce publishes one message to a bus whose handler sleeps
-// for run, waits for it to finish and settle, and returns how many times
-// the handler ran plus the durable's server-side state.
-func runSlowHandlerOnce(t *testing.T, stream string, ackWait, handlerTimeout, run time.Duration) (int32, *jetstream.ConsumerInfo) {
+// for run, waits for it to finish and settle, and returns what happened.
+func runSlowHandlerOnce(t *testing.T, stream string, ackWait, handlerTimeout, run time.Duration) slowRun {
 	t.Helper()
 	url, shutdown := startTestNATSJetStream(t)
 	t.Cleanup(shutdown)
@@ -88,30 +192,35 @@ func runSlowHandlerOnce(t *testing.T, stream string, ackWait, handlerTimeout, ru
 		finished <- struct{}{}
 		return nil
 	})
+	stopWatch := sync.OnceValue(watchStalls())
+	t.Cleanup(func() { stopWatch() })
 	if err := bus.PublishRaw(context.Background(), "user.registered", []byte(`{"user_id":"slow","email":"s@x.y"}`), nil); err != nil {
 		t.Fatalf("PublishRaw: %v", err)
 	}
 	select {
 	case <-finished:
-	case <-time.After(15 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatalf("slow handler never finished (calls=%d)", calls.Load())
 	}
 	// Leave the broker several AckWaits to (wrongly) redeliver.
 	time.Sleep(3 * ackWait)
-	return calls.Load(), consumerInfo(t, url, stream, jsDurableName("svc", "user.registered"))
+	info := consumerInfo(t, url, stream, jsDurableName("svc", "user.registered"))
+	return slowRun{calls: calls.Load(), info: info, stall: stopWatch()}
 }
 
 // TestNATSBus_JetStream_SlowHandlerIsNotRedeliveredMidFlight is the
 // acceptance test of #5553 (a handler running well past AckWait succeeds):
 // exactly one dispatch and one ack, no redelivery. The issue sketched
-// AckWait 300ms with a 1s handler; this runs the same shape at AckWait 1s
-// with a 2.5s handler, so a heartbeat (every 500ms) delayed by a loaded
-// -race CI runner still lands inside the ack wait. Before the fix the
-// broker redelivered this handler twice.
+// AckWait 300ms with a 1s handler; this runs the same shape at AckWait 2s
+// with a 5s handler, so a heartbeat (every 1s) delayed by a loaded -race CI
+// runner still lands inside the ack wait, and a host that stalls the process
+// for longer than that margin gets the scenario run again (#5939). Before
+// the #5553 fix the broker redelivered this handler.
 func TestNATSBus_JetStream_SlowHandlerIsNotRedeliveredMidFlight(t *testing.T) {
-	calls, info := runSlowHandlerOnce(t, "heartbeat_slow", time.Second, 0, 2500*time.Millisecond)
+	r := runSlowHandler(t, "heartbeat_slow", 2*time.Second, 0, 5*time.Second)
+	calls, info := r.calls, r.info
 	if calls != 1 {
-		t.Errorf("handler ran %d times, want 1: the broker redelivered a still-running handler", calls)
+		t.Errorf("handler ran %d times, want 1: the broker redelivered a still-running handler (process stalled %v)", calls, r.stall)
 	}
 	if info.Delivered.Consumer != 1 {
 		t.Errorf("consumer delivered %d times, want exactly one delivery", info.Delivered.Consumer)
@@ -126,9 +235,49 @@ func TestNATSBus_JetStream_SlowHandlerIsNotRedeliveredMidFlight(t *testing.T) {
 // a handler that runs past AckWait (within its own budget) is dispatched
 // once.
 func TestNATSBus_JetStream_HandlerTimeoutAboveAckWaitIsSafe(t *testing.T) {
-	calls, info := runSlowHandlerOnce(t, "heartbeat_budget", time.Second, time.Minute, 2200*time.Millisecond)
-	if calls != 1 || info.Delivered.Consumer != 1 {
-		t.Errorf("handler ran %d times (%d deliveries), want once", calls, info.Delivered.Consumer)
+	r := runSlowHandler(t, "heartbeat_budget", 2*time.Second, time.Minute, 4400*time.Millisecond)
+	if r.calls != 1 || r.info.Delivered.Consumer != 1 {
+		t.Errorf("handler ran %d times (%d deliveries), want once (process stalled %v)", r.calls, r.info.Delivered.Consumer, r.stall)
+	}
+}
+
+// TestRunUntilJudgeable pins when a slow-handler scenario runs again (#5939):
+// only after a failure during a stall, never on a failure alone, and never
+// past the attempt limit, so a broken heartbeat still fails.
+func TestRunUntilJudgeable(t *testing.T) {
+	t.Parallel()
+	const tolerated = 500 * time.Millisecond
+	info := func(deliveries uint64) *jetstream.ConsumerInfo {
+		return &jetstream.ConsumerInfo{
+			Delivered: jetstream.SequenceInfo{Consumer: deliveries},
+			AckFloor:  jetstream.SequenceInfo{Consumer: deliveries},
+		}
+	}
+	passed := slowRun{calls: 1, info: info(1)}
+	redelivered := slowRun{calls: 2, info: info(2)}
+	stalled := slowRun{calls: 2, info: info(2), stall: tolerated}
+	for _, tc := range []struct {
+		name     string
+		runs     []slowRun
+		wantRuns int
+		wantPass bool
+	}{
+		{"a pass is final", []slowRun{passed}, 1, true},
+		{"a failure without a stall is final", []slowRun{redelivered, passed}, 1, false},
+		{"a failure during a stall runs again", []slowRun{stalled, passed}, 2, true},
+		{"then fails without a stall", []slowRun{stalled, redelivered, passed}, 2, false},
+		{"stalling every time still fails", []slowRun{stalled, stalled, stalled, passed}, 3, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			runs := 0
+			got := runUntilJudgeable(t, 3, tolerated, func(attempt int) slowRun {
+				runs++
+				return tc.runs[attempt-1]
+			})
+			if runs != tc.wantRuns || got.onceAndAcked() != tc.wantPass {
+				t.Fatalf("ran %d times, passed %v; want %d, %v", runs, got.onceAndAcked(), tc.wantRuns, tc.wantPass)
+			}
+		})
 	}
 }
 

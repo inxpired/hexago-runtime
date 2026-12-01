@@ -51,6 +51,11 @@ func startTestNATSJetStream(t *testing.T) (url string, shutdown func()) {
 	}
 }
 
+// noReconcileTick keeps the periodic check from running during a test. Tests
+// replace a bus's JetStream handle, subjects or logger after [NewNATS] has
+// started that check, which reads them with no lock.
+const noReconcileTick = time.Hour
+
 // jsTestBus builds a NATSBus with JetStream configured for one stream
 // over the given subjects.
 func jsTestBus(t *testing.T, url, stream string, subjects []string) *NATSBus {
@@ -59,8 +64,9 @@ func jsTestBus(t *testing.T, url, stream string, subjects []string) *NATSBus {
 	bus, err := NewNATS(newSilentLogger(), NATSConfig{
 		URL: url,
 		JetStream: &JetStreamConfig{
-			Stream:   stream,
-			Subjects: subjects,
+			Stream:         stream,
+			Subjects:       subjects,
+			reconcileEvery: noReconcileTick,
 		},
 	}, registry)
 	if err != nil {

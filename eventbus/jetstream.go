@@ -35,6 +35,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 )
 
@@ -48,12 +49,17 @@ import (
 // own default duplicate window.
 const DefaultJetStreamDedupWindow = 2 * time.Minute
 
-// jsProvisionTimeout bounds the eager stream-provisioning call NewNATS
-// makes when the connection is already up at construction time. Kept
-// short: provisioning is one idempotent API round-trip, and a server
-// that cannot answer within this budget is treated as a boot-time
-// configuration problem.
+// jsProvisionTimeout bounds one stream-provisioning attempt, including the
+// eager one NewNATS makes when the connection is already up at construction
+// time. Kept short: provisioning is a few idempotent API round-trips, and a
+// server that cannot answer within this budget is treated as a boot-time
+// configuration problem (a wait for another instance's lease is not: see
+// errJSProvisionDeferred).
 const jsProvisionTimeout = 5 * time.Second
+
+// jsReconcileInterval is how often a JetStream bus checks that the stream
+// still captures every subject it owns (#5929).
+const jsReconcileInterval = 30 * time.Second
 
 // JetStreamConfig opts the NATS bus into JetStream-backed publishing
 // (`hexago init --delivery jetstream`; #4562 Phase 2). Set it on
@@ -78,6 +84,51 @@ const jsProvisionTimeout = 5 * time.Second
 // JetStream not enabled (`nats-server` without `-js`), or a conflicting
 // stream owning the same subjects — is a genuine configuration error and
 // fails NewNATS loudly.
+//
+// Changing an existing stream is a read followed by a full update, which the
+// broker does not guard against a concurrent writer, so it runs under a
+// short lease in the key-value bucket hexago_provision (the stream
+// KV_hexago_provision), created the first time a stream has to be changed or
+// an earlier runtime's durable has to be labelled (#5929). A boot that
+// spends its budget waiting on another instance's lease, or on a broker too
+// slow to finish the update, logs a warning and carries on; the next publish
+// or consumer bind retries. A stream that already
+// matches is not written, and takes no lease. An account restricted by
+// subject permissions needs, beside the rights on its own stream, publish
+// on `$JS.API.INFO`, `$JS.API.STREAM.INFO.KV_hexago_provision`,
+// `$JS.API.STREAM.CREATE.KV_hexago_provision`,
+// `$JS.API.DIRECT.GET.KV_hexago_provision.>` and `$KV.hexago_provision.>`.
+// When the bucket cannot be opened, created or written, the stream is
+// provisioned without the lease and a warning is logged once.
+//
+// Every 30 seconds the bus also checks that the stream still captures each of
+// Subjects and, if not (the stream was deleted, or a binary on an older
+// runtime rewrote its subject list), provisions it again, and that each
+// durable it consumes still exists and is still labelled as its own.
+//
+// A durable deleted while the bus consumes it, alone or with its stream, is
+// NOT created again: its subscriber receives nothing, the bus logs an Error
+// naming it and [NATSBus.HealthCheck] fails until the app is restarted. The
+// bus learns of the deletion from the broker's reply to its pending pull
+// request, which it acts on at once, or else from the periodic check, which
+// gives the durable up only when two answers in a row say it does not exist (one
+// changes nothing; a check that gets no answer does not reset the count). One that missed the reply and finds at a
+// check that another instance already created the consumer again carries on
+// with that one. At the restart the subscriber binds as at any boot; a
+// consumer created anew reads the retained history from the start. To stop a
+// subscriber, stop its process before deleting its consumer.
+//
+// Each durable consumer is labelled, in its metadata (nats-server 2.10 or
+// newer), with the queue group and event that own it. Durable names write
+// punctuation as '_', so two pairs can derive one name; the second claimant
+// is refused, receives nothing, logs an Error and fails
+// [NATSBus.HealthCheck] until its queue group (or the event) is renamed or
+// the consumer is deleted (#5928). Binding therefore also needs publish on
+// `$JS.API.CONSUMER.INFO.<stream>.*`; an account without it binds without
+// the check, with one warning, and learns of a deleted durable only from the
+// broker's reply to a pending pull request, which can be missed (the bus was
+// disconnected, or the whole stream was deleted): its health check then stays
+// green although the subscriber receives nothing.
 type JetStreamConfig struct {
 	// Stream is the JetStream stream name — required. Stream names must
 	// not contain whitespace, dots, wildcards, or path separators. The
@@ -148,6 +199,10 @@ type JetStreamConfig struct {
 	// the oldest messages (discard-old). Zero or negative means unlimited
 	// (the server default).
 	MaxBytes int64
+
+	// reconcileEvery overrides jsReconcileInterval in tests; zero means
+	// the default.
+	reconcileEvery time.Duration
 }
 
 // DefaultJetStreamMaxAge is the recommended stream retention, the value a
@@ -201,6 +256,11 @@ func (c *JetStreamConfig) withDefaults() *JetStreamConfig {
 		MaxDeliver:  c.MaxDeliver,
 		MaxAge:      c.MaxAge,
 		MaxBytes:    c.MaxBytes,
+
+		reconcileEvery: c.reconcileEvery,
+	}
+	if out.reconcileEvery <= 0 {
+		out.reconcileEvery = jsReconcileInterval
 	}
 	if out.DedupWindow <= 0 {
 		out.DedupWindow = DefaultJetStreamDedupWindow
@@ -362,8 +422,13 @@ func retryLaterNakDelay(err error) time.Duration {
 // as the operator or another binary left it. A subject is therefore
 // never removed by provisioning; drop one by hand (`nats stream edit`)
 // once nothing publishes it. The cached ready flag is cleared by
-// [NATSBus.resetJetStreamReady] when a publish or consumer bind proves
-// the stream has gone or no longer captures a subject this bus owns.
+// [NATSBus.resetJetStreamReady] when a publish, a consumer bind or the
+// periodic check ([NATSBus.reconcileJetStreamSubjects]) proves the stream
+// has gone or no longer captures a subject this bus owns.
+//
+// One attempt is bounded by jsProvisionTimeout even when ctx has no
+// deadline, and returns errJSProvisionDeferred when it spent that time
+// waiting on another instance's lease (#5929).
 func (b *NATSBus) ensureJetStream(ctx context.Context) error {
 	b.jsMu.Lock()
 	defer b.jsMu.Unlock()
@@ -381,25 +446,145 @@ func (b *NATSBus) ensureJetStream(ctx context.Context) error {
 }
 
 // provisionStream creates the stream when it does not exist, or updates
-// the existing one with the union of its subjects and this bus's. A
-// create that loses a race with another replica (name already in use)
-// falls through to the update path once. Caller holds jsMu.
+// the existing one with the union of its subjects and this bus's. Caller
+// holds jsMu.
+//
+// A create needs no lease: the broker refuses to create over a stream with a
+// different configuration, so a create that loses a race with another
+// instance (name already in use) falls through to the update path. An update
+// replaces the whole configuration, so two instances that read the same
+// stream would each drop the subjects the other added (#5929): it runs
+// under the stream's lease and reads the stream again while holding it. A
+// stream that already matches is not written at all, so an instance with
+// nothing to add cannot overwrite a newer configuration.
 func (b *NATSBus) provisionStream(ctx context.Context) error {
-	for attempt := 0; ; attempt++ {
-		s, err := b.js.Stream(ctx, b.jsCfg.Stream)
-		switch {
-		case errors.Is(err, jetstream.ErrStreamNotFound):
-			_, err = b.js.CreateStream(ctx, b.streamConfig(nil))
-			if errors.Is(err, jetstream.ErrStreamNameAlreadyInUse) && attempt == 0 {
-				continue // another replica created it first: merge into theirs
-			}
-			return err
-		case err != nil:
+	ctx, cancel := context.WithTimeout(ctx, jsProvisionTimeout)
+	defer cancel()
+	existing, found, err := b.lookupStream(ctx)
+	if err != nil {
+		return err
+	}
+	if !found {
+		_, err := b.js.CreateStream(ctx, b.streamConfig(nil))
+		if !errors.Is(err, jetstream.ErrStreamNameAlreadyInUse) {
 			return err
 		}
-		existing := s.CachedInfo().Config
-		_, err = b.js.UpdateStream(ctx, b.streamConfig(&existing))
+		// Another instance created it first: merge into theirs.
+	} else if streamUnchanged(existing, b.streamConfig(&existing)) {
+		return nil
+	}
+	return b.withJSLease(ctx, jsStreamLeaseKey(b.jsCfg.Stream), b.mergeStream)
+}
+
+// mergeStream reads the stream and writes the merged configuration if it
+// differs, creating the stream if it has gone. A create that finds the name
+// taken falls through to the merge once.
+func (b *NATSBus) mergeStream(ctx context.Context) error {
+	for attempt := 0; ; attempt++ {
+		existing, found, err := b.lookupStream(ctx)
+		if err != nil {
+			return err
+		}
+		if !found {
+			_, err = b.js.CreateStream(ctx, b.streamConfig(nil))
+			if errors.Is(err, jetstream.ErrStreamNameAlreadyInUse) && attempt == 0 {
+				continue
+			}
+			return err
+		}
+		want := b.streamConfig(&existing)
+		if streamUnchanged(existing, want) {
+			return nil
+		}
+		_, err = b.js.UpdateStream(ctx, want)
 		return err
+	}
+}
+
+// lookupStream returns the configured stream's current configuration; found
+// is false when the stream does not exist.
+func (b *NATSBus) lookupStream(ctx context.Context) (cfg jetstream.StreamConfig, found bool, err error) {
+	s, err := b.js.Stream(ctx, b.jsCfg.Stream)
+	switch {
+	case errors.Is(err, jetstream.ErrStreamNotFound):
+		return cfg, false, nil
+	case err != nil:
+		return cfg, false, err
+	}
+	return s.CachedInfo().Config, true, nil
+}
+
+// streamUnchanged reports whether want, built from existing by
+// [NATSBus.streamConfig], changes none of the settings this bus owns.
+func streamUnchanged(existing, want jetstream.StreamConfig) bool {
+	return slices.Equal(existing.Subjects, want.Subjects) &&
+		existing.Duplicates == want.Duplicates &&
+		existing.MaxAge == want.MaxAge &&
+		existing.MaxBytes == want.MaxBytes &&
+		existing.Discard == want.Discard
+}
+
+// reconcileJetStreamLoop runs [NATSBus.reconcileJetStream] every interval
+// until the bus closes or its connection is closed for good.
+func (b *NATSBus) reconcileJetStreamLoop(every time.Duration) {
+	ticker := time.NewTicker(every)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-b.jsDone:
+			return
+		case <-ticker.C:
+		}
+		if b.nc.IsClosed() {
+			return
+		}
+		b.reconcileJetStream()
+	}
+}
+
+// reconcileJetStream compares the broker with what this bus provisioned and
+// repairs the difference. It does nothing while the connection is down.
+func (b *NATSBus) reconcileJetStream() {
+	if b.nc.Status() != nats.CONNECTED {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), jsProvisionTimeout)
+	defer cancel()
+	b.reconcileJetStreamSubjects(ctx)
+	b.reconcileJetStreamConsumers()
+}
+
+// reconcileJetStreamSubjects provisions the stream again when it no longer
+// captures every subject this bus owns (#5929). A publish recovers only the
+// subject it publishes ([NATSBus.PublishRaw]), so without this a stripped
+// subject that this binary only subscribes to stayed uncaptured until a
+// restart. Only a missing subject triggers a write: retention settings that
+// differ between binaries are not fought over here.
+func (b *NATSBus) reconcileJetStreamSubjects(ctx context.Context) {
+	if len(b.jsCfg.Subjects) == 0 {
+		return
+	}
+	existing, found, err := b.lookupStream(ctx)
+	if err != nil {
+		b.logger.Debug("eventbus: JetStream stream check failed — will check again",
+			"stream", b.jsCfg.Stream,
+			"err", err,
+		)
+		return
+	}
+	if found && len(unionSubjects(existing.Subjects, b.jsCfg.Subjects)) == len(existing.Subjects) {
+		return
+	}
+	b.logger.Warn("eventbus: JetStream stream is missing or no longer captures every subject this service declares — provisioning it again",
+		"stream", b.jsCfg.Stream,
+		"stream_found", found,
+	)
+	b.resetJetStreamReady()
+	if err := b.ensureJetStream(ctx); err != nil {
+		b.logger.Warn("eventbus: JetStream stream could not be restored — will retry",
+			"stream", b.jsCfg.Stream,
+			"err", err,
+		)
 	}
 }
 
@@ -498,13 +683,17 @@ func (b *NATSBus) ownsSubject(subject string) bool {
 // [A-Za-z0-9_-] is replaced with '_'. The queue group is part of the
 // identity: distinct groups (e.g. two bounded contexts subscribing to
 // the same subject, per the #3451 per-context qualification) get
-// DISTINCT durables and therefore each receive every message, while
-// replicas sharing a group share one durable and load-balance —
-// exactly the core queue-group semantics, but with replay. With an
-// empty group the durable derives from the event name alone, which all
-// replicas share: under JetStream there is no per-replica broadcast
-// fan-out — set distinct NATS_QUEUE_GROUP values per replica if you
-// genuinely need every replica to observe every message.
+// distinct durables and therefore each receive every message — unless
+// their names differ only in what the replacement erases ("billing.eu"
+// and "billing_eu", or group "a" with event "b_c" and group "a_b" with
+// event "c"). Such a pair derives ONE name; the durable is labelled with
+// its owner and the second claimant is refused (#5928,
+// [NATSBus.claimJSConsumer]). Replicas sharing a group share one durable
+// and load-balance — exactly the core queue-group semantics, but with
+// replay. With an empty group the durable derives from the event name
+// alone, which all replicas share: under JetStream there is no per-replica
+// broadcast fan-out — set distinct NATS_QUEUE_GROUP values per replica if
+// you genuinely need every replica to observe every message.
 func jsDurableName(group, event string) string {
 	base := event
 	if group != "" {
@@ -533,11 +722,23 @@ func (b *NATSBus) bindJSConsumerLoop(eventName string) {
 		if err == nil {
 			return
 		}
-		b.logger.Warn("eventbus: JetStream consumer bind failed — will retry",
-			"event", eventName,
-			"retry_in", jsRebindInterval,
-			"err", err,
-		)
+		var clash *jsClashError
+		if errors.As(err, &clash) {
+			// Retried quietly: only an operator can resolve it, and the
+			// health check keeps reporting it (#5928).
+			b.mu.Lock()
+			changed := b.recordJSClashLocked(eventName, clash)
+			b.mu.Unlock()
+			if changed {
+				b.logJSClash(eventName, clash)
+			}
+		} else {
+			b.logger.Warn("eventbus: JetStream consumer bind failed — will retry",
+				"event", eventName,
+				"retry_in", jsRebindInterval,
+				"err", err,
+			)
+		}
 		select {
 		case <-b.jsDone:
 			return
@@ -547,34 +748,26 @@ func (b *NATSBus) bindJSConsumerLoop(eventName string) {
 }
 
 // bindJSConsumer performs one durable-consumer bind attempt for
-// eventName: ensure the stream exists, CreateOrUpdateConsumer
-// (idempotent — every replica of a queue group converges on the same
-// durable), then start consuming. On success the ConsumeContext is
-// recorded for Close to stop; if the bus closed while the bind was in
-// flight, the fresh consumer is stopped immediately instead.
+// eventName: ensure the stream exists, claim the durable
+// ([NATSBus.claimJSConsumer], idempotent — every replica of a queue group
+// converges on the same durable), then start consuming. On success the
+// ConsumeContext is recorded for Close to stop; if the bus closed while the
+// bind was in flight, the fresh consumer is stopped immediately instead. A
+// durable that was deleted while this bus consumed it is not bound again
+// ([NATSBus.loseJSConsumer]).
 func (b *NATSBus) bindJSConsumer(eventName string) error {
+	if b.isJSConsumerLost(eventName) {
+		return nil
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), jsProvisionTimeout)
 	defer cancel()
 	if err := b.ensureJetStream(ctx); err != nil {
 		return err
 	}
-	cons, err := b.js.CreateOrUpdateConsumer(ctx, b.jsCfg.Stream, jetstream.ConsumerConfig{
-		Durable:       jsDurableName(b.queueGroup, eventName),
-		FilterSubject: eventName,
-		AckPolicy:     jetstream.AckExplicitPolicy,
-		AckWait:       b.jsCfg.AckWait,
-		MaxDeliver:    b.jsCfg.MaxDeliver,
-		// DeliverAll: a durable created for the first time starts from
-		// the beginning of the stream, so events published before the
-		// consumer ever existed (e.g. during a deploy that added the
-		// subscriber) are replayed rather than skipped. An existing
-		// durable resumes from its ack floor regardless. The beginning
-		// is bounded by the stream's retention (JetStreamConfig.MaxAge,
-		// #5418): a NEW durable — a new subscribing context, a renamed
-		// NATS_QUEUE_GROUP — replays up to MaxAge of history, which is
-		// why MaxAge should stay within the idempotency TTL.
-		DeliverPolicy: jetstream.DeliverAllPolicy,
-	})
+	// Its own budget: provisioning may have waited on a lease.
+	claimCtx, cancelClaim := context.WithTimeout(context.Background(), jsProvisionTimeout)
+	defer cancelClaim()
+	cons, err := b.claimJSConsumer(claimCtx, eventName, false)
 	if err != nil {
 		if errors.Is(err, jetstream.ErrStreamNotFound) {
 			// The stream was deleted after this bus provisioned it: clear
@@ -594,7 +787,14 @@ func (b *NATSBus) bindJSConsumer(eventName string) error {
 	if ackWait <= 0 {
 		ackWait = natsServerAckWait
 	}
-	cc, err := cons.Consume(b.makeJSMsgHandler(eventName, ackWait))
+	// On this report the client stops the consume for good, so it would not
+	// read a consumer created again under the name either.
+	onConsumeError := jetstream.ConsumeErrHandler(func(_ jetstream.ConsumeContext, err error) {
+		if errors.Is(err, jetstream.ErrConsumerDeleted) {
+			b.loseJSConsumer(eventName)
+		}
+	})
+	cc, err := cons.Consume(b.makeJSMsgHandler(eventName, ackWait), onConsumeError)
 	if err != nil {
 		return fmt.Errorf("eventbus: start JetStream consume for %q: %w", eventName, err)
 	}
@@ -607,8 +807,17 @@ func (b *NATSBus) bindJSConsumer(eventName string) error {
 		return nil
 	default:
 	}
+	if b.jsLost[eventName] {
+		// Deleted before the bind was recorded.
+		b.mu.Unlock()
+		cc.Stop()
+		return nil
+	}
 	b.jsConsumers[eventName] = cc
 	delete(b.jsBinding, eventName)
+	delete(b.jsClashes, eventName)
+	delete(b.jsUnlabelledSince, eventName)
+	delete(b.jsMissed, eventName)
 	b.mu.Unlock()
 	return nil
 }

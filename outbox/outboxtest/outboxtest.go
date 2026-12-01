@@ -6,15 +6,19 @@
 // terminal + idempotent MarkDelivered, Requeue attempt-bumping,
 // lease ownership (a stale or empty lease token marks, requeues and
 // releases nothing, #5439), Requeue's next-attempt backoff (#5440),
-// Release without an attempt (#5442), duplicate-ID upsert (preserving
-// the lease token),
+// Release without an attempt (#5442), one immutable record per ID (an
+// identical re-enqueue changes nothing, a different one returns
+// [outbox.ErrRecordConflict], a delivered ID is accepted again, #5930),
 // header/payload round-trips, concurrent-claim
 // no-double-serve, and (when the harness supplies origin-scoped stores,
 // [Harness.NewScopedStores]) origin isolation — a scoped store claims only
 // its own binary's records plus unstamped legacy ones, never another
-// binary's (#5734) — so every per-store adapter (SQLite/MySQL/Postgres/
-// Mongo) proves the identical semantics, both against in-repo fakes and
-// against a live database in the store's e2e CI job.
+// binary's (#5734) — and (when the harness supplies a transaction on another
+// database, [Harness.WithForeignTx]) transaction ownership: an enqueue joins
+// only a transaction of the store's own database (#5916) — so every
+// per-store adapter (SQLite/MySQL/Postgres/Mongo) proves the identical
+// semantics, both against in-repo fakes and against a live database in the
+// store's e2e CI job.
 //
 // Like view/conformancetest, this package exists to be IMPORTED
 // by test code (including the e2e harness projects the generator
@@ -30,6 +34,7 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -79,6 +84,18 @@ type Harness struct {
 	// harness that forgets to inject the scoped stores (or a tooth that
 	// silently skips) can never pass as proof of isolation.
 	RequireScoped bool
+
+	// WithForeignTx is optional: when non-nil it runs fn inside ONE
+	// transaction on a database OTHER than the one s writes to — commit on
+	// nil, roll back on error — scoped into the ctx it is given the way the
+	// adapter's transaction manager scopes it, so it nests with
+	// [Harness.WithTx] in either order. The suite then adds the ownership
+	// teeth (#5916): under the foreign transaction alone Enqueue returns
+	// [outbox.ErrForeignTx] and writes nothing; a transaction of the store's
+	// own database is joined even below the foreign one, and survives the
+	// foreign one's rollback when it is the inner of the two. Nil skips them
+	// (for stores that do not check which database owns a transaction).
+	WithForeignTx func(ctx context.Context, s outbox.Store, fn func(ctx context.Context) error) error
 }
 
 // longTTL is the lease window for teeth that must observe a still-live
@@ -600,49 +617,7 @@ func Run(t *testing.T, h Harness) {
 		}
 	})
 
-	t.Run("EnqueueUpsertPreservesLeaseToken", func(t *testing.T) {
-		s := h.NewStore(t, longTTL)
-		if err := s.Enqueue(ctx, rec("otx-1501", "e", []byte("old"), nil)); err != nil {
-			t.Fatalf("Enqueue: %v", err)
-		}
-		claimed, err := s.Claim(ctx, 1)
-		if err != nil || len(claimed) != 1 {
-			t.Fatalf("Claim = (%v, %v), want the record", ids(claimed), err)
-		}
-		// A re-enqueue of a leased ID replaces the record but keeps the
-		// lease, token included: the claimer still owns the row.
-		want := rec("otx-1501", "e", []byte("new"), nil)
-		if err := s.Enqueue(ctx, want); err != nil {
-			t.Fatalf("re-Enqueue: %v", err)
-		}
-		if err := s.Requeue(ctx, claimed[0].LeaseToken, []string{"otx-1501"}, 0); err != nil {
-			t.Fatalf("Requeue: %v", err)
-		}
-		got, err := s.Claim(ctx, 1)
-		if err != nil || len(got) != 1 {
-			t.Fatalf("Claim after Requeue = (%v, %v), want the record: the upsert dropped the lease token", ids(got), err)
-		}
-		assertRecordEqual(t, got[0], want)
-	})
-
-	t.Run("EnqueueDuplicateIDReplaces", func(t *testing.T) {
-		s := h.NewStore(t, longTTL)
-		if err := s.Enqueue(ctx, rec("otx-0701", "e", []byte("old"), nil)); err != nil {
-			t.Fatalf("Enqueue old: %v", err)
-		}
-		want := rec("otx-0701", "e2", []byte("new"), map[string]string{"k": "v"})
-		if err := s.Enqueue(ctx, want); err != nil {
-			t.Fatalf("Enqueue replacement: %v", err)
-		}
-		got, err := s.Claim(ctx, 10)
-		if err != nil {
-			t.Fatalf("Claim: %v", err)
-		}
-		if len(got) != 1 {
-			t.Fatalf("duplicate-ID enqueue left %d rows, want 1 (upsert)", len(got))
-		}
-		assertRecordEqual(t, got[0], want)
-	})
+	runImmutableRecordTeeth(t, h)
 
 	t.Run("ConcurrentClaimNoDoubleServe", func(t *testing.T) {
 		s := h.NewStore(t, longTTL)
@@ -705,6 +680,7 @@ func Run(t *testing.T, h Harness) {
 		}
 	})
 
+	runForeignTxTeeth(t, h)
 	runOriginTeeth(t, h)
 
 	if h.NewParkingStore != nil {
@@ -810,6 +786,271 @@ func Run(t *testing.T, h Harness) {
 				t.Skip("store cannot count parked rows (outbox.ErrParkedCountUnsupported): Unpark verified through Claim only")
 			}
 		})
+	}
+}
+
+// runImmutableRecordTeeth runs the one-ID-one-message teeth (#5930): while a
+// record is pending, its ID accepts only the same subject, payload and
+// headers again.
+func runImmutableRecordTeeth(t *testing.T, h Harness) {
+	t.Helper()
+	ctx := context.Background()
+	base := func(id string) outbox.Record {
+		return rec(id, "e", []byte("v1"), map[string]string{"k": "v1"})
+	}
+	changed := func(r outbox.Record) outbox.Record {
+		r.Payload = []byte("v2")
+		return r
+	}
+	mustEnqueue := func(t *testing.T, ctx context.Context, s outbox.Store, r outbox.Record) {
+		t.Helper()
+		if err := s.Enqueue(ctx, r); err != nil {
+			t.Fatalf("Enqueue %s: %v", r.ID, err)
+		}
+	}
+	claimOne := func(t *testing.T, s outbox.Store) outbox.Record {
+		t.Helper()
+		got, err := s.Claim(ctx, 10)
+		if err != nil || len(got) != 1 {
+			t.Fatalf("Claim = (%v, %v), want exactly one record", ids(got), err)
+		}
+		return got[0]
+	}
+
+	t.Run("ConflictingReEnqueueKeepsClaimedRecord", func(t *testing.T) {
+		// Claim, re-enqueue, acknowledge: a store that replaced the record
+		// here would delete the second message unsent.
+		s := h.NewStore(t, longTTL)
+		first := base("otx-1501")
+		mustEnqueue(t, ctx, s, first)
+		claimed := claimOne(t, s)
+		if err := s.Enqueue(ctx, changed(first)); !errors.Is(err, outbox.ErrRecordConflict) {
+			t.Fatalf("re-Enqueue with a new payload = %v, want outbox.ErrRecordConflict", err)
+		}
+		// The refused write left the claimer's lease in force.
+		if err := s.Requeue(ctx, claimed.LeaseToken, []string{first.ID}, 0); err != nil {
+			t.Fatalf("Requeue: %v", err)
+		}
+		got := claimOne(t, s)
+		assertRecordEqual(t, got, first)
+		if err := s.MarkDelivered(ctx, got.LeaseToken, []string{first.ID}); err != nil {
+			t.Fatalf("MarkDelivered: %v", err)
+		}
+		wantClaimed(t, ctx, s)
+	})
+
+	t.Run("ReEnqueueConflictsOnEachField", func(t *testing.T) {
+		for name, change := range map[string]func(*outbox.Record){
+			"subject":         func(r *outbox.Record) { r.Subject = "e2" },
+			"payload":         func(r *outbox.Record) { r.Payload = []byte("v2") },
+			"header value":    func(r *outbox.Record) { r.Headers = map[string]string{"k": "v2"} },
+			"header added":    func(r *outbox.Record) { r.Headers = map[string]string{"k": "v1", "l": "v1"} },
+			"headers dropped": func(r *outbox.Record) { r.Headers = nil },
+		} {
+			t.Run(name, func(t *testing.T) {
+				s := h.NewStore(t, longTTL)
+				first := base("otx-1511")
+				mustEnqueue(t, ctx, s, first)
+				second := first
+				change(&second)
+				if err := s.Enqueue(ctx, second); !errors.Is(err, outbox.ErrRecordConflict) {
+					t.Fatalf("re-Enqueue = %v, want outbox.ErrRecordConflict", err)
+				}
+				assertRecordEqual(t, claimOne(t, s), first)
+			})
+		}
+	})
+
+	t.Run("IdenticalReEnqueueKeepsFirstRecordAndLease", func(t *testing.T) {
+		s := h.NewStore(t, longTTL)
+		first := base("otx-1521")
+		mustEnqueue(t, ctx, s, first)
+		claimed := claimOne(t, s)
+		retry := first
+		retry.CreatedAt = first.CreatedAt.Add(time.Hour)
+		retry.Attempts = 7
+		mustEnqueue(t, ctx, s, retry)
+		wantClaimed(t, ctx, s) // still leased
+		if err := s.Requeue(ctx, claimed.LeaseToken, []string{first.ID}, 0); err != nil {
+			t.Fatalf("Requeue: %v", err)
+		}
+		got := claimOne(t, s)
+		assertRecordEqual(t, got, first) // the first CreatedAt
+		if got.Attempts != 1 {
+			t.Fatalf("Attempts = %d, want 1: a retry must not overwrite the count", got.Attempts)
+		}
+	})
+
+	t.Run("IdenticalReEnqueueTreatsNilAndEmptyAlike", func(t *testing.T) {
+		s := h.NewStore(t, longTTL)
+		first := rec("otx-1531", "e", nil, nil)
+		mustEnqueue(t, ctx, s, first)
+		retry := first
+		retry.Payload, retry.Headers = []byte{}, map[string]string{}
+		mustEnqueue(t, ctx, s, retry)
+		claimOne(t, s)
+	})
+
+	t.Run("ConflictInTxRollsTheTransactionBack", func(t *testing.T) {
+		s := h.NewStore(t, longTTL)
+		first := base("otx-1541")
+		mustEnqueue(t, ctx, s, first)
+		err := h.WithTx(ctx, s, func(ctx context.Context) error {
+			if err := s.Enqueue(ctx, base("otx-1542")); err != nil {
+				return err
+			}
+			return s.Enqueue(ctx, changed(first))
+		})
+		if !errors.Is(err, outbox.ErrRecordConflict) {
+			t.Fatalf("WithTx = %v, want outbox.ErrRecordConflict", err)
+		}
+		assertRecordEqual(t, claimOne(t, s), first)
+	})
+
+	t.Run("ReEnqueueWithinOneTx", func(t *testing.T) {
+		s := h.NewStore(t, longTTL)
+		doomed := base("otx-1551")
+		err := h.WithTx(ctx, s, func(ctx context.Context) error {
+			if err := s.Enqueue(ctx, doomed); err != nil {
+				return err
+			}
+			return s.Enqueue(ctx, changed(doomed))
+		})
+		if !errors.Is(err, outbox.ErrRecordConflict) {
+			t.Fatalf("WithTx(two contents) = %v, want outbox.ErrRecordConflict", err)
+		}
+		wantClaimed(t, ctx, s)
+		kept := base("otx-1552")
+		if err := h.WithTx(ctx, s, func(ctx context.Context) error {
+			if err := s.Enqueue(ctx, kept); err != nil {
+				return err
+			}
+			return s.Enqueue(ctx, kept)
+		}); err != nil {
+			t.Fatalf("WithTx(identical twice): %v", err)
+		}
+		assertRecordEqual(t, claimOne(t, s), kept)
+	})
+
+	t.Run("EnqueueAfterDeliveryIsClaimable", func(t *testing.T) {
+		s := h.NewStore(t, longTTL)
+		first := base("otx-1561")
+		mustEnqueue(t, ctx, s, first)
+		claimed := claimOne(t, s)
+		if err := s.MarkDelivered(ctx, claimed.LeaseToken, []string{first.ID}); err != nil {
+			t.Fatalf("MarkDelivered: %v", err)
+		}
+		second := changed(first)
+		mustEnqueue(t, ctx, s, second)
+		got := claimOne(t, s)
+		assertRecordEqual(t, got, second)
+		if got.Attempts != 0 {
+			t.Fatalf("Attempts = %d, want 0 on a new record", got.Attempts)
+		}
+	})
+}
+
+// runForeignTxTeeth runs the transaction-ownership teeth (#5916) when
+// [Harness.WithForeignTx] is set.
+func runForeignTxTeeth(t *testing.T, h Harness) {
+	t.Helper()
+	if h.WithForeignTx == nil {
+		return
+	}
+	ctx := context.Background()
+
+	t.Run("ForeignTxOnlyEnqueueIsRefused", func(t *testing.T) {
+		s := h.NewStore(t, longTTL)
+		var enqueueErr error
+		// The foreign transaction COMMITS, so only the refusal can keep the
+		// record out.
+		if err := h.WithForeignTx(ctx, s, func(ctx context.Context) error {
+			enqueueErr = s.Enqueue(ctx, rec("otxf-0001", "e", []byte("p"), nil))
+			return nil
+		}); err != nil {
+			t.Fatalf("WithForeignTx: %v", err)
+		}
+		if !errors.Is(enqueueErr, outbox.ErrForeignTx) {
+			t.Fatalf("Enqueue under another database's tx = %v, want outbox.ErrForeignTx", enqueueErr)
+		}
+		wantClaimed(t, ctx, s)
+	})
+
+	t.Run("OwnTxBelowForeignTxIsJoined", func(t *testing.T) {
+		s := h.NewStore(t, longTTL)
+		// own(foreign(enqueue)): the record follows the OWN tx's outcome.
+		run := func(id string, outcome error) error {
+			return h.WithTx(ctx, s, func(ctx context.Context) error {
+				if err := h.WithForeignTx(ctx, s, func(ctx context.Context) error {
+					return s.Enqueue(ctx, rec(id, "e", []byte("p"), nil))
+				}); err != nil {
+					return err
+				}
+				return outcome
+			})
+		}
+		if err := run("otxf-0002", errRollback); !errors.Is(err, errRollback) {
+			t.Fatalf("rolled-back own tx = %v, want the forced rollback", err)
+		}
+		if err := run("otxf-0003", nil); err != nil {
+			t.Fatalf("committed own tx: %v", err)
+		}
+		wantClaimed(t, ctx, s, "otxf-0003")
+	})
+
+	t.Run("ForeignRollbackKeepsOwnTxRecord", func(t *testing.T) {
+		s := h.NewStore(t, longTTL)
+		// foreign(own(enqueue)): the own tx commits on its own.
+		err := h.WithForeignTx(ctx, s, func(ctx context.Context) error {
+			if err := h.WithTx(ctx, s, func(ctx context.Context) error {
+				return s.Enqueue(ctx, rec("otxf-0004", "e", []byte("p"), nil))
+			}); err != nil {
+				return err
+			}
+			return errRollback
+		})
+		if !errors.Is(err, errRollback) {
+			t.Fatalf("rolled-back foreign tx = %v, want the forced rollback", err)
+		}
+		wantClaimed(t, ctx, s, "otxf-0004")
+	})
+
+	t.Run("ReenteredOwnTxFollowsTheOuterOwnTx", func(t *testing.T) {
+		s := h.NewStore(t, longTTL)
+		// own(foreign(own(enqueue))): the inner own call participates in the
+		// outer own tx, so the record follows the outer outcome.
+		run := func(id string, outcome error) error {
+			return h.WithTx(ctx, s, func(ctx context.Context) error {
+				if err := h.WithForeignTx(ctx, s, func(ctx context.Context) error {
+					return h.WithTx(ctx, s, func(ctx context.Context) error {
+						return s.Enqueue(ctx, rec(id, "e", []byte("p"), nil))
+					})
+				}); err != nil {
+					return err
+				}
+				return outcome
+			})
+		}
+		if err := run("otxf-0005", errRollback); !errors.Is(err, errRollback) {
+			t.Fatalf("rolled-back outer own tx = %v, want the forced rollback", err)
+		}
+		if err := run("otxf-0006", nil); err != nil {
+			t.Fatalf("committed outer own tx: %v", err)
+		}
+		wantClaimed(t, ctx, s, "otxf-0006")
+	})
+}
+
+// wantClaimed claims up to ten records and fails unless their IDs are
+// exactly want.
+func wantClaimed(t *testing.T, ctx context.Context, s outbox.Store, want ...string) {
+	t.Helper()
+	got, err := s.Claim(ctx, 10)
+	if err != nil {
+		t.Fatalf("Claim: %v", err)
+	}
+	if !slices.Equal(ids(got), want) {
+		t.Fatalf("Claim = %v, want %v", ids(got), want)
 	}
 }
 
@@ -941,18 +1182,22 @@ func runOriginTeeth(t *testing.T, h Harness) {
 	t.Run("OriginReEnqueueKeepsFirstOrigin", func(t *testing.T) {
 		ran++
 		a, b, unscoped := h.NewScopedStores(t, longTTL, 0, originA, originB)
-		if err := a.Enqueue(ctx, rec("oren-0001", "e", []byte("first"), nil)); err != nil {
+		first := rec("oren-0001", "e", []byte("first"), nil)
+		if err := a.Enqueue(ctx, first); err != nil {
 			t.Fatalf("A Enqueue: %v", err)
 		}
-		// An unscoped re-enqueue and another scoped store's re-enqueue of the
-		// same id both replace the record but must not move it to another
-		// origin: origin is the writer identity, set once at insert.
-		if err := unscoped.Enqueue(ctx, rec("oren-0001", "e", []byte("second"), nil)); err != nil {
+		// An unscoped retry and another scoped store's retry of the same
+		// record are accepted but must not move it to another origin: origin
+		// is the writer identity, set once at insert. Different content is
+		// refused whichever store sends it (#5930).
+		if err := unscoped.Enqueue(ctx, first); err != nil {
 			t.Fatalf("unscoped re-Enqueue: %v", err)
 		}
-		last := rec("oren-0001", "e", []byte("third"), nil)
-		if err := b.Enqueue(ctx, last); err != nil {
+		if err := b.Enqueue(ctx, first); err != nil {
 			t.Fatalf("B re-Enqueue: %v", err)
+		}
+		if err := b.Enqueue(ctx, rec("oren-0001", "e", []byte("other"), nil)); !errors.Is(err, outbox.ErrRecordConflict) {
+			t.Fatalf("B re-Enqueue with other content = %v, want outbox.ErrRecordConflict", err)
 		}
 		if got, err := b.Claim(ctx, 10); err != nil || len(got) != 0 {
 			t.Fatalf("B Claim = (%v, %v), want nothing: a re-enqueue moved A's record to B's origin", ids(got), err)
@@ -964,7 +1209,7 @@ func runOriginTeeth(t *testing.T, h Harness) {
 		if len(got) != 1 || got[0].ID != "oren-0001" || got[0].Origin != originA {
 			t.Fatalf("A Claim = %v (origin %q), want oren-0001 still stamped %q", ids(got), originOf(got), originA)
 		}
-		assertRecordEqual(t, withoutOrigin(got[0]), last) // the last write's fields won
+		assertRecordEqual(t, withoutOrigin(got[0]), first) // the first write's fields stand
 	})
 
 	t.Run("OriginScopedEnqueueInTxStampsOrigin", func(t *testing.T) {

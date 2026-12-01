@@ -241,10 +241,10 @@ func TestDo_DeadlineAlreadyPassedBeforeBackoff(t *testing.T) {
 	})
 
 	// Either the pre-ctx-check fires and returns wantErr/ctx.Err(),
-	// or the remaining<=0 branch fires and returns wantErr without sleeping.
+	// or the deadline-inside-backoff branch returns wantErr without sleeping.
 	// In all cases sleep must not be called (the test's key assertion).
 	if sleepCalls > 0 {
-		t.Errorf("sleep called %d times, want 0 (remaining <= 0 branch must skip sleep)", sleepCalls)
+		t.Errorf("sleep called %d times, want 0 (a passed deadline must skip sleep)", sleepCalls)
 	}
 	// The returned error is either wantErr or ctx.Err() — both are valid
 	// outcomes depending on timing. Just assert it's one of them.

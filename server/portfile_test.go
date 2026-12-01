@@ -9,6 +9,22 @@ import (
 	"testing"
 )
 
+// addrListener stands in for a listener in the writePortFile tests. The
+// function reads only Addr, so no socket is opened and the tests also run
+// where socket creation is denied (#5925). The embedded Listener is nil: any
+// other call panics.
+type addrListener struct {
+	net.Listener
+	addr net.Addr
+}
+
+func (l addrListener) Addr() net.Addr { return l.addr }
+
+// tcpListener returns a listener reporting a loopback TCP address on port.
+func tcpListener(port int) net.Listener {
+	return addrListener{addr: &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port}}
+}
+
 // TestWritePortFile_NonTCPListener pins the contract that a listener
 // whose Addr() is not a *net.TCPAddr (e.g. a Unix socket) is a no-op
 // for port-file writing — the file must NOT appear, and the caller
@@ -20,17 +36,13 @@ import (
 func TestWritePortFile_NonTCPListener(t *testing.T) {
 	dir := t.TempDir()
 	sock := filepath.Join(dir, "s.sock")
-	l, err := net.Listen("unix", sock)
-	if err != nil {
-		t.Fatalf("unix listen: %v", err)
-	}
-	defer l.Close() // #nosec G307 -- test cleanup; close error not actionable.
+	l := addrListener{addr: &net.UnixAddr{Name: sock, Net: "unix"}}
 
 	pf := filepath.Join(dir, "out.port")
 	t.Setenv("HEXAGO_PORT_FILE_REST", pf)
 
 	// Direct call into the unexported helper exercises the non-TCP
-	// branch without needing to spin up RunHTTP behind a fake listener.
+	// branch without spinning up RunHTTP.
 	writePortFile(l, newTestLogger(), "rest")
 
 	if _, err := os.Stat(pf); !os.IsNotExist(err) {
@@ -52,15 +64,9 @@ func TestWritePortFile_WriteFails(t *testing.T) {
 	pf := filepath.Join(dir, "does-not-exist", "out.port")
 	t.Setenv("HEXAGO_PORT_FILE_REST", pf)
 
-	// Real TCP listener so the *net.TCPAddr assertion succeeds and we
+	// A TCP address, so the *net.TCPAddr assertion succeeds and we
 	// proceed to the write step (where we want the failure).
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("tcp listen: %v", err)
-	}
-	defer l.Close() // #nosec G307 -- test cleanup; close error not actionable.
-
-	writePortFile(l, newTestLogger(), "rest")
+	writePortFile(tcpListener(40001), newTestLogger(), "rest")
 
 	if _, err := os.Stat(pf); !os.IsNotExist(err) {
 		t.Fatalf("port file must not exist after write-failure; stat err: %v", err)
@@ -88,13 +94,7 @@ func TestWritePortFile_RenameFails(t *testing.T) {
 	}
 	t.Setenv("HEXAGO_PORT_FILE_REST", pf)
 
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("tcp listen: %v", err)
-	}
-	defer l.Close() // #nosec G307 -- test cleanup; close error not actionable.
-
-	writePortFile(l, newTestLogger(), "rest")
+	writePortFile(tcpListener(40001), newTestLogger(), "rest")
 
 	// pf must remain a directory (the rename never replaced it).
 	st, err := os.Stat(pf)
@@ -130,17 +130,7 @@ func TestWritePortFile_UniqueTempNames(t *testing.T) {
 	pf := filepath.Join(dir, "out.port")
 	t.Setenv("HEXAGO_PORT_FILE_REST", pf)
 
-	l1, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen l1: %v", err)
-	}
-	defer l1.Close() // #nosec G307 -- test cleanup.
-
-	l2, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen l2: %v", err)
-	}
-	defer l2.Close() // #nosec G307 -- test cleanup.
+	l1, l2 := tcpListener(40001), tcpListener(40002)
 
 	var wg sync.WaitGroup
 	wg.Add(2)

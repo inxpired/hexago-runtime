@@ -209,19 +209,19 @@ func TestH6_HTTP_MethodGateKeepsFailureAndHidesSentinel(t *testing.T) {
 
 // The only path with neither a response nor a wire error: attempt 2 starts
 // with budget left, its GetBody fails (closing attempt 1's 5xx body), and the
-// backoff then wakes past the deadline so attempt 3 hits the spent-budget
-// guard. The caller gets its ctx error, never the internal sentinel, and
-// attempt 1's failure verdict stands.
+// deadline then passes between Retry.Do's check and attempt 3's, so attempt 3
+// hits the spent-budget guard. The caller gets its ctx error, never the
+// internal sentinel, and attempt 1's failure verdict stands.
 func TestH6_HTTP_SpentBudgetAfterGetBodyFailureNeverLeaksSentinel(t *testing.T) {
 	b := h6Breaker(t, 1, 20*time.Millisecond)
 	h6Trip(t, b)
 	r := newRetry(t, 3)
-	dl := time.Now().Add(60 * time.Millisecond)
+	ctx := newH6WindowCtx()
 	var sleeps int
 	r.sleep = func(context.Context, time.Duration) error {
 		sleeps++
 		if sleeps == 2 {
-			time.Sleep(time.Until(dl) + time.Millisecond)
+			*ctx.reads = 2
 		}
 		return nil
 	}
@@ -230,7 +230,7 @@ func TestH6_HTTP_SpentBudgetAfterGetBodyFailureNeverLeaksSentinel(t *testing.T) 
 		calls.Add(1)
 		return new5xxResp("sick"), nil
 	}))
-	req := h6HTTPReq(t, h6LagCtx{Context: context.Background(), dl: dl}, http.MethodPut)
+	req := h6HTTPReq(t, ctx, http.MethodPut)
 	req.Body = io.NopCloser(strings.NewReader("payload"))
 	req.GetBody = func() (io.ReadCloser, error) { return nil, errors.New("cannot rewind") }
 	resp, err := rt.RoundTrip(req)
@@ -243,6 +243,9 @@ func TestH6_HTTP_SpentBudgetAfterGetBodyFailureNeverLeaksSentinel(t *testing.T) 
 	}
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("err=%v, want the caller's DeadlineExceeded", err)
+	}
+	if *ctx.reads != 0 {
+		t.Fatalf("reads left=%d: Retry.Do stopped the retry, the attempt guard never ran", *ctx.reads)
 	}
 	if calls.Load() != 1 || sleeps != 2 {
 		t.Fatalf("base calls=%d sleeps=%d, want 1 and 2 (attempt 2 failed in GetBody, attempt 3 hit the guard)", calls.Load(), sleeps)

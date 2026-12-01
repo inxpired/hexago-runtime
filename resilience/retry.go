@@ -215,9 +215,12 @@ func NewRetry(cfg RetryConfig) (*Retry, error) {
 }
 
 // Do executes fn with bounded retries + exponential backoff. ctx is
-// honored for cancellation between attempts; if ctx.Deadline has
-// passed before the next attempt would fire, returns the last error
-// immediately without sleeping further.
+// honored for cancellation between attempts. When ctx's deadline leaves no
+// more time than the next backoff, Do returns the last error immediately
+// without sleeping further; and no retry starts once the deadline has
+// passed, even in the window where ctx.Err() is still nil because the
+// context's timer has not fired yet (#5632). The first attempt runs
+// whenever ctx.Err() is nil.
 //
 // Backoff uses crypto/rand for jitter, NOT math/rand — global-seed
 // state is footgun-prone in tests + concurrent code. Each attempt's
@@ -247,6 +250,12 @@ func (r *Retry) Do(ctx context.Context, fn func(context.Context) error) error {
 			}
 			return lastErr
 		}
+		// #5632: a backoff can wake after the deadline instant while
+		// ctx.Err() is still nil. A retry started then can reach no peer,
+		// and its error would replace the one that did.
+		if attempt > 0 && deadlinePassed(ctx) {
+			return lastErr
+		}
 
 		err := fn(ctx)
 		if err == nil {
@@ -265,17 +274,10 @@ func (r *Retry) Do(ctx context.Context, fn func(context.Context) error) error {
 		backoff := r.computeBackoff(attempt)
 
 		// If ctx has a deadline that lands inside the upcoming
-		// sleep, return immediately rather than sleep-then-fail.
-		if dl, ok := ctx.Deadline(); ok {
-			remaining := time.Until(dl)
-			if remaining <= 0 {
-				return err
-			}
-			if remaining < backoff {
-				// Cap the sleep at the remaining budget so we
-				// at least get to make the call after waking.
-				backoff = remaining
-			}
+		// sleep, return immediately: no attempt can follow it, so the
+		// sleep would only delay this error (#5632).
+		if dl, ok := ctx.Deadline(); ok && time.Until(dl) <= backoff {
+			return err
 		}
 
 		// Sleep, ctx-aware. The injected sleep helper returns

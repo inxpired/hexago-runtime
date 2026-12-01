@@ -2,13 +2,24 @@
 // consumer's asset layout, plus the http.HandlerFunc that serves it
 // and the inline registration snippet the page uses to install it.
 //
-// Why generated, not embedded. The Service Worker's cache namespace
-// is keyed off Config.BuildVersion. Pass serveassets.BuildHash() into
-// BuildVersion and every deploy gets a fresh namespace — old caches
-// are deleted on the new SW's activate event, no manual cache-purge
-// flow needed. An embedded sw.js would mean the cache namespace is
-// frozen at hexago-build time rather than at consumer-deploy time,
-// which is the pathology that strands users on yesterday's bundle.
+// Why generated, not embedded. The Service Worker's cache names are
+// keyed off the registration scope and Config.BuildVersion. Pass
+// serveassets.BuildHash() into BuildVersion and every deploy gets fresh
+// names — the caches this registration made for earlier builds are
+// deleted on the new SW's activate event, no manual cache-purge flow
+// needed. An embedded sw.js would mean the cache namespace is frozen at
+// hexago-build time rather than at consumer-deploy time, which is the
+// pathology that strands users on yesterday's bundle.
+//
+// Cache ownership (#5919). Cache storage is shared by the whole origin,
+// so every name starts with "hexago-sw <registration scope> " and
+// activate deletes only names with that prefix. Caches the page made
+// itself and caches of an app registered under another scope are left
+// alone. So are the unprefixed html-<v> and assets-<v> caches that
+// earlier releases of this package made: their names do not say which
+// app owns them. The worker never reads them. An app on the same origin
+// that still runs such a release deletes every cache that does not end in
+// its own build version, these ones included, until it is upgraded.
 //
 // Caching strategy. Three tiers, picked by URL path against the
 // configured prefixes:
@@ -21,7 +32,11 @@
 //
 //   - HTMLPaths get stale-while-revalidate. Cached HTML serves
 //     immediately for an instant paint; the network request fires
-//     in the background and updates the cache for next time.
+//     in the background and updates the cache for next time, or
+//     removes the cached page when the server no longer serves it:
+//     401, 403, 404, 410, any redirect, or a 2xx marked private or
+//     no-store (#5922). A failed request, a 5xx and every other
+//     answer keep the cached page.
 //     Requests carrying an `HX-Request` request header (htmx XHR)
 //     bypass the SW entirely, since the same URL serves a fragment to
 //     htmx and a full page to direct nav, and conflating the two would
@@ -31,7 +46,8 @@
 //     generated pages permanently uncached, #5456). Only full 200
 //     responses are written (206 partials make cache.put reject).
 //     Responses carrying `Cache-Control: private` or `no-store` are
-//     never written to the cache (issue #2460): this backstop prevents
+//     never written to the cache (issue #2460), and an HTML response
+//     that followed a redirect is not either: this backstop prevents
 //     authenticated responses from being served to a different user on
 //     the same device, even if an operator misconfigures HTMLPaths to
 //     include an authenticated route.
@@ -72,10 +88,12 @@ import (
 	"github.com/inxpired/hexago-runtime/view"
 )
 
-// Config drives sw.js generation. BuildVersion is the cache-namespace
-// suffix — cache keys are `html-<BuildVersion>` and
-// `assets-<BuildVersion>`, so changing BuildVersion atomically
-// invalidates the previous deploy's caches when the new SW activates.
+// Config drives sw.js generation. BuildVersion is the cache-name
+// suffix — the caches are named
+// `hexago-sw <registration scope> html-<BuildVersion>` and
+// `hexago-sw <registration scope> assets-<BuildVersion>`, so changing
+// BuildVersion atomically invalidates the previous deploy's caches of the
+// same registration when the new SW activates.
 //
 // HTMLPaths/AssetPaths/ExcludePaths use the same prefix-or-exact
 // matching convention as serveassets.CacheControl: a path ending in
@@ -252,8 +270,8 @@ func RegisterScript(scriptURL string, scope string, enabled bool) view.Node {
 //
 // Caching strategy summary (full doc in package comment):
 //   - install: skipWaiting so a new SW takes over on the next nav
-//   - activate: claim clients + delete caches not matching the
-//     current BuildVersion suffix
+//   - activate: claim clients + delete this registration's caches that
+//     belong to another BuildVersion; no other cache is touched
 //   - fetch: GET only, same-origin only; exclude > asset > html >
 //     bypass.
 //
@@ -266,8 +284,12 @@ const BUILD_VERSION = '__BUILD_VERSION__';
 const HTML_PATHS = __HTML_PATHS__;
 const ASSET_PATHS = __ASSET_PATHS__;
 const EXCLUDE_PATHS = __EXCLUDE_PATHS__;
-const HTML_CACHE = 'html-' + BUILD_VERSION;
-const ASSET_CACHE = 'assets-' + BUILD_VERSION;
+// Cache storage is shared by the whole origin. The prefix names the owner of a
+// cache; a serialized URL holds no space, so one registration's prefix never
+// matches another's.
+const CACHE_PREFIX = 'hexago-sw ' + self.registration.scope + ' ';
+const HTML_CACHE = CACHE_PREFIX + 'html-' + BUILD_VERSION;
+const ASSET_CACHE = CACHE_PREFIX + 'assets-' + BUILD_VERSION;
 
 self.addEventListener('install', () => self.skipWaiting());
 
@@ -276,7 +298,7 @@ self.addEventListener('activate', (event) => {
     await self.clients.claim();
     const keys = await caches.keys();
     await Promise.all(keys
-      .filter((k) => !k.endsWith('-' + BUILD_VERSION))
+      .filter((k) => k.startsWith(CACHE_PREFIX) && k !== HTML_CACHE && k !== ASSET_CACHE)
       .map((k) => caches.delete(k)));
   })());
 });
@@ -341,6 +363,10 @@ function cacheFirst(req, cacheName) {
 // fetches once, serves that response, and caches a clone of the same
 // bytes; the warm path serves the cached copy and revalidates with a
 // single background fetch.
+//
+// The revalidation also removes a cached page the server has stopped serving
+// (#5922). The page already on screen is the stale copy; the next navigation
+// goes to the network.
 function htmlSWR(req, cacheName) {
   const cachePromise = caches.open(cacheName);
   const plan = cachePromise.then(async (cache) => {
@@ -365,9 +391,20 @@ function htmlSWR(req, cacheName) {
     // clone of the response already served, so the cached bytes are
     // exactly what the user received.
     const resp = p.revalidate ? await fetch(req).catch(() => null) : p.cacheable;
-    if (!resp || !resp.ok) return;
-    if (cacheControlPrivate(resp)) return;
-    // Partial (206) responses make cache.put reject; only cache full 200s.
+    // No answer or a server error is transient: keep the cached page, also
+    // when the error page says no-store.
+    if (!resp || resp.status >= 500) return;
+    // The server no longer serves this page to this client: it is gone or
+    // refused, it redirects (a navigation sees an opaqueredirect with status 0,
+    // any other request a followed response), or it may not be cached. Drop
+    // every cached variant.
+    const refused = resp.status === 401 || resp.status === 403 || resp.status === 404 || resp.status === 410;
+    const redirected = resp.type === 'opaqueredirect' || resp.redirected;
+    if (refused || redirected || (resp.ok && cacheControlPrivate(resp))) {
+      await p.cache.delete(req, {ignoreVary: true});
+      return;
+    }
+    // Only cache full 200s: partial (206) responses make cache.put reject.
     if (resp.status !== 200) return;
     await p.cache.put(req, resp);
   }).catch(() => {});

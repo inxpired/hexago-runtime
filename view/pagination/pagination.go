@@ -151,8 +151,10 @@ const (
 	// Nocturne ramp); the ellipsis, zinc-400, 4.9:1. A disabled Prev / Next
 	// keeps its zinc-400 label (4.9:1 in dark) and dims its border to
 	// zinc-700 so it still reads as disabled (WCAG exempts inactive
-	// controls from 1.4.11). The code generator's compiled
-	// Tailwind class list carries every token, so a non-vendored app's compiled CSS keeps them.
+	// controls from 1.4.11). In light mode the windowed link's border is
+	// zinc-500, the control pair the field inputs use (#4963): zinc-300 sat
+	// under 3:1. The code generator's compiled Tailwind class list carries
+	// every token, so a non-vendored app's compiled CSS keeps them.
 	defaultPaginationFlatLinkClass = "px-3 py-1 rounded-lg text-sm text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 transition-colors duration-150"
 	// Active page is the Nocturne TINT, not a flood: primary-800 text on the
 	// 55% primary-300 tint (light, 7.9:1 over the card, 7.5:1 over the
@@ -167,7 +169,7 @@ const (
 	defaultPaginationFlatActiveClass = "px-3 py-1 rounded-lg text-sm font-semibold bg-primary-300/[.55] text-primary-800 dark:bg-primary-900 dark:text-primary-300"
 	// flex-wrap allows the strip to wrap on narrow viewports (issue #2643).
 	defaultPaginationWindowedNavClass  = "inline-flex flex-wrap items-center gap-1"
-	defaultPaginationWindowedLinkClass = "px-3 py-1 rounded-lg border border-zinc-300 dark:border-zinc-400 text-sm text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 transition-colors duration-150"
+	defaultPaginationWindowedLinkClass = "px-3 py-1 rounded-lg border border-zinc-500 dark:border-zinc-400 text-sm text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 transition-colors duration-150"
 	// Same tint and contrast as the flat style (primary-800 on the 55%
 	// primary-300 tint light, primary-300 on primary-900 dark); the
 	// primary-700 / dark primary-400 border OUTLINES the tint rather than

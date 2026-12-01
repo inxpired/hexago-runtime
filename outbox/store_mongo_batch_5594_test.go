@@ -355,6 +355,7 @@ func BenchmarkMongoStoreClaim(b *testing.B) {
 		ops := &latentOps{MongoCollectionOps: newMongoFake()}
 		s := outbox.NewMongoStore(ops, outbox.WithStoreLeaseTTL(time.Nanosecond))
 		seed(b, s)
+		ops.trips = 0 // the seed's enqueue read-backs are not claim trips
 		b.ResetTimer()
 		for range b.N {
 			if got, err := s.Claim(context.Background(), batch); err != nil || len(got) != batch {

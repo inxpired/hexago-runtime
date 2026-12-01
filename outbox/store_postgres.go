@@ -52,17 +52,13 @@ const pgOriginProbeSQL = `SELECT COUNT(*) FROM pg_attribute WHERE attrelid = to_
 // column missing, like pgAddLeaseTokenSQL.
 const pgAddOriginSQL = `ALTER TABLE outbox ADD COLUMN IF NOT EXISTS origin TEXT NOT NULL DEFAULT ''`
 
-// pgScopedInsertSQL is the origin-scoped upsert enqueue: pgInsertSQL plus the
-// origin ($7), written at INSERT only — the ON CONFLICT list does NOT update
-// it, so a re-enqueued id keeps the origin of its first insert.
+// pgScopedInsertSQL is the origin-scoped enqueue: pgInsertSQL plus the origin
+// ($7), written at INSERT only, so an existing id keeps the origin of its
+// first insert.
 const pgScopedInsertSQL = `INSERT INTO outbox (id, subject, payload, headers, created_at, attempts, leased_until, origin)
 VALUES ($1, $2, $3, $4, $5, $6, 0, $7)
-ON CONFLICT (id) DO UPDATE SET
-	subject = excluded.subject,
-	payload = excluded.payload,
-	headers = excluded.headers,
-	created_at = excluded.created_at,
-	attempts = excluded.attempts`
+ON CONFLICT (id) DO UPDATE SET subject = outbox.subject
+RETURNING subject, payload, headers`
 
 // pgScopedClaimSQL is pgClaimSQL for an origin-scoped store: the picked CTE
 // adds the own-or-legacy origin predicate and RETURNING adds origin. It keeps
@@ -84,18 +80,14 @@ FROM picked
 WHERE o.id = picked.id
 RETURNING o.id, o.subject, o.payload, o.headers, o.created_at, o.attempts, o.origin`
 
-// pgInsertSQL is the upsert enqueue: a re-enqueued ID replaces the
-// stored record while preserving the row's lease state (leased_until and
-// lease_token; a new row takes the columns' defaults) — the MemStore
-// reference semantics.
+// pgInsertSQL is the enqueue: it inserts the record or, when the ID exists,
+// rewrites subject with its own value, which changes nothing but makes
+// RETURNING hand back the stored row for Enqueue to compare (#5930). A new row
+// takes the lease columns' defaults.
 const pgInsertSQL = `INSERT INTO outbox (id, subject, payload, headers, created_at, attempts, leased_until)
 VALUES ($1, $2, $3, $4, $5, $6, 0)
-ON CONFLICT (id) DO UPDATE SET
-	subject = excluded.subject,
-	payload = excluded.payload,
-	headers = excluded.headers,
-	created_at = excluded.created_at,
-	attempts = excluded.attempts`
+ON CONFLICT (id) DO UPDATE SET subject = outbox.subject
+RETURNING subject, payload, headers`
 
 // pgClaimSQL leases up to LIMIT pending rows in one atomic statement —
 // the canonical PostgreSQL job-queue shape: the picked CTE selects the
@@ -162,12 +154,11 @@ type PgRows interface {
 }
 
 // PgExecFunc executes a statement with its args, discarding the result
-// tag. The canonical closure the composition root supplies MUST route
-// through the AMBIENT pgx transaction when ctx carries one (via
+// tag. The canonical closure the composition root supplies routes through
+// the AMBIENT pgx transaction when ctx carries one (via
 // [txmanager.PgxTxFromContext], type-asserted to the concrete pgx.Tx the
-// generated project imports) and fall back to the bare *pgxpool.Pool
-// otherwise — that ambient routing is what makes [PostgresStore.Enqueue]
-// atomic with the business write:
+// generated project imports) and falls back to the bare *pgxpool.Pool
+// otherwise:
 //
 //	exec := func(ctx context.Context, sql string, args ...any) error {
 //		if t, ok := txmanager.PgxTxFromContext(ctx); ok {
@@ -181,8 +172,12 @@ type PgRows interface {
 //	}
 type PgExecFunc func(ctx context.Context, sql string, args ...any) error
 
-// PgQueryFunc runs a query with its args and returns the rows. Same
-// ambient-transaction routing contract as [PgExecFunc]:
+// PgQueryFunc runs a query with its args and returns the rows. It MUST route
+// through the ambient transaction the way [PgExecFunc] does:
+// [PostgresStore.Enqueue] writes through this closure (its INSERT returns the
+// stored row), so that routing is what makes the enqueue atomic with the
+// business write. A closure that always uses the pool commits the record even
+// when the business transaction rolls back.
 //
 //	query := func(ctx context.Context, sql string, args ...any) (outbox.PgRows, error) {
 //		if t, ok := txmanager.PgxTxFromContext(ctx); ok {
@@ -198,7 +193,7 @@ type PgQueryFunc func(ctx context.Context, sql string, args ...any) (PgRows, err
 
 // PostgresStore is the PostgreSQL-backed [Store]. It persists outbox
 // records in an `outbox` table inside the service's own database, so an
-// enqueue on the ambient transaction (via the [PgExecFunc] closure's
+// enqueue on the ambient transaction (via the [PgQueryFunc] closure's
 // [txmanager.PgxTxFromContext] routing) commits or rolls back atomically
 // with the business write.
 //
@@ -293,15 +288,25 @@ func (s *PostgresStore) columnExists(ctx context.Context, probeSQL string) (bool
 }
 
 // Enqueue persists rec, writing on the ambient pgx transaction in ctx
-// (through the exec closure's txmanager routing) and falling back to
-// the bare pool outside one — so a rolled-back business transaction
-// erases the record and a committed one leaves exactly one row. An
-// existing row with the same ID is replaced (upsert), preserving its
-// lease state.
+// (through the QUERY closure's txmanager routing: the statement returns the
+// stored row) and falling back to the bare pool outside one — so a
+// rolled-back business transaction erases the record and a committed one
+// leaves exactly one row. A pending record is immutable: an identical
+// re-enqueue of its ID changes nothing, and different content returns an
+// error wrapping [ErrRecordConflict] (#5930, see [Store.Enqueue]).
 func (s *PostgresStore) Enqueue(ctx context.Context, rec Record) error {
+	if err := s.enqueue(ctx, rec); err != nil {
+		return fmt.Errorf("outbox: enqueue %s: %w", rec.ID, err)
+	}
+	return nil
+}
+
+// enqueue runs the one-statement insert-and-read-back of
+// [PostgresStore.Enqueue].
+func (s *PostgresStore) enqueue(ctx context.Context, rec Record) error {
 	headers, err := marshalHeaders(rec.Headers)
 	if err != nil {
-		return fmt.Errorf("outbox: enqueue %s: encode headers: %w", rec.ID, err)
+		return fmt.Errorf("encode headers: %w", err)
 	}
 	args := []any{
 		rec.ID, rec.Subject, rec.Payload, headers,
@@ -314,10 +319,12 @@ func (s *PostgresStore) Enqueue(ctx context.Context, rec Record) error {
 		insert = pgScopedInsertSQL
 		args = append(args, s.origin)
 	}
-	if err := s.exec(ctx, insert, args...); err != nil {
-		return fmt.Errorf("outbox: enqueue %s: %w", rec.ID, err)
+	rows, err := s.query(ctx, insert, args...)
+	if err != nil {
+		return err
 	}
-	return nil
+	defer rows.Close()
+	return checkUpsertedRow(rows, rec, headers)
 }
 
 // Claim leases up to n pending records under a fresh lease token and

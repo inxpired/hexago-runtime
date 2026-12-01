@@ -35,20 +35,24 @@ const mysqlLeaseTokenProbeSQL = "SELECT COUNT(*) FROM information_schema.COLUMNS
 // literal DEFAULT gives every existing row the "never claimed" token.
 const mysqlAddLeaseTokenSQL = "ALTER TABLE `outbox` ADD COLUMN `lease_token` VARCHAR(64) NOT NULL DEFAULT ''"
 
-// mysqlInsertSQL is the upsert enqueue: a re-enqueued ID replaces the
-// stored record while preserving the row's lease state (leased_until and
-// lease_token; a new row takes the columns' defaults) — the MemStore
-// reference semantics. Uses the row-alias form (`AS new`, MySQL
-// 8.0.19+) rather than the deprecated VALUES() function; the claim's
-// SKIP LOCKED already requires MySQL 8, so this adds no new floor.
+// mysqlInsertSQL is the enqueue's first statement: it inserts the record or,
+// when the ID exists, assigns id to itself, which changes nothing but takes
+// the row's exclusive lock. [mysqlReadBackSQL] then reads the stored row for
+// Enqueue to compare (#5930). Not INSERT IGNORE, which also downgrades data
+// errors to warnings, and not the affected-rows count, which the CLIENT_FOUND_ROWS
+// connection flag changes. A new row takes the lease columns' defaults.
 const mysqlInsertSQL = "INSERT INTO `outbox` (`id`, `subject`, `payload`, `headers`, `created_at`, `attempts`, `leased_until`)\n" +
-	"VALUES (?, ?, ?, ?, ?, ?, 0) AS new\n" +
-	"ON DUPLICATE KEY UPDATE\n" +
-	"	`subject` = new.`subject`,\n" +
-	"	`payload` = new.`payload`,\n" +
-	"	`headers` = new.`headers`,\n" +
-	"	`created_at` = new.`created_at`,\n" +
-	"	`attempts` = new.`attempts`"
+	"VALUES (?, ?, ?, ?, ?, ?, 0)\n" +
+	"ON DUPLICATE KEY UPDATE `id` = `id`"
+
+// mysqlReadBackSQL reads the stored record inside the enqueue's transaction.
+// FOR UPDATE makes it a current read: under REPEATABLE READ a plain SELECT
+// could miss a row committed after the transaction's snapshot. It selects id
+// too, because a case-insensitive collation matches IDs that differ only in
+// case (or trailing spaces).
+const mysqlReadBackSQL = "SELECT `id`, `subject`, `payload`, `headers` FROM `outbox`\n" +
+	"WHERE `id` = ?\n" +
+	"FOR UPDATE"
 
 // mysqlClaimSelectSQL selects the claimable rows inside the claim's
 // short transaction. FOR UPDATE SKIP LOCKED (MySQL 8) row-locks the
@@ -91,17 +95,12 @@ const mysqlOriginIndexProbeSQL = "SELECT COUNT(*) FROM information_schema.STATIS
 // mysqlCreateOriginIndexSQL creates it (MySQL has no CREATE INDEX IF NOT EXISTS).
 const mysqlCreateOriginIndexSQL = "CREATE INDEX `" + mysqlOriginIndexName + "` ON `outbox` (`origin`, `id`)"
 
-// mysqlScopedInsertSQL is the origin-scoped upsert enqueue: mysqlInsertSQL
-// plus the origin, written at INSERT only — the ON DUPLICATE KEY list does
-// NOT update it, so a re-enqueued id keeps the origin of its first insert.
+// mysqlScopedInsertSQL is the origin-scoped enqueue: mysqlInsertSQL plus the
+// origin, written at INSERT only, so an existing id keeps the origin of its
+// first insert.
 const mysqlScopedInsertSQL = "INSERT INTO `outbox` (`id`, `subject`, `payload`, `headers`, `created_at`, `attempts`, `leased_until`, `origin`)\n" +
-	"VALUES (?, ?, ?, ?, ?, ?, 0, ?) AS new\n" +
-	"ON DUPLICATE KEY UPDATE\n" +
-	"	`subject` = new.`subject`,\n" +
-	"	`payload` = new.`payload`,\n" +
-	"	`headers` = new.`headers`,\n" +
-	"	`created_at` = new.`created_at`,\n" +
-	"	`attempts` = new.`attempts`"
+	"VALUES (?, ?, ?, ?, ?, ?, 0, ?)\n" +
+	"ON DUPLICATE KEY UPDATE `id` = `id`"
 
 // mysqlScopedClaimSelectSQL is mysqlClaimSelectSQL for an origin-scoped
 // store: an origin IN (own, empty) predicate (own records plus unstamped legacy ones) is a
@@ -118,8 +117,10 @@ const mysqlScopedClaimSelectSQL = "SELECT `id`, `subject`, `payload`, `headers`,
 
 // MySQLStore is the MySQL-backed [Store]. It persists outbox records in
 // an `outbox` table inside the service's own MySQL database, so an
-// enqueue on the ambient transaction (via [txmanager.SQLTx]) commits or
-// rolls back atomically with the business write.
+// enqueue on the ambient transaction of the store's own *sql.DB (via
+// [txmanager.SQLTxFor]) commits or rolls back atomically with the business
+// write. Under only another database's transaction Enqueue writes nothing
+// and returns [ErrForeignTx] (#5916).
 //
 // Claim runs a short transaction on the bare pool:
 // SELECT … FOR UPDATE SKIP LOCKED picks the claimable rows (concurrent
@@ -137,9 +138,9 @@ var _ Store = (*MySQLStore)(nil)
 // NewMySQLStore builds a [MySQLStore] over the service's database/sql
 // pool (go-sql-driver/mysql in Hexago-generated projects — the driver
 // is the generated project's dependency; this package speaks only
-// database/sql). Requires MySQL 8+ (SKIP LOCKED claim; row-alias
-// upsert). Call [MySQLStore.EnsureSchema] once at boot, before the
-// relay starts. Panics with an actionable message when db is nil.
+// database/sql). Requires MySQL 8+ (SKIP LOCKED claim). Call
+// [MySQLStore.EnsureSchema] once at boot, before the relay starts. Panics
+// with an actionable message when db is nil.
 func NewMySQLStore(db *sql.DB, opts ...StoreOption) *MySQLStore {
 	return &MySQLStore{core: newSQLCore(db, mysqlInsertSQL, mysqlScopedInsertSQL, opts)}
 }
@@ -173,14 +174,70 @@ func (s *MySQLStore) EnsureSchema(ctx context.Context) error {
 	return nil
 }
 
-// Enqueue persists rec, writing on the ambient database/sql transaction
-// in ctx (the *sql.Tx read back via txmanager.SQLTx) and falling back to
-// the bare pool outside one — so a rolled-back business transaction
-// erases the record and a committed one leaves exactly one row. An
-// existing row with the same ID is replaced (upsert), preserving its
-// lease state.
+// Enqueue persists rec on the transaction of the store's own *sql.DB when
+// ctx carries one (read back via [txmanager.SQLTxFor], even below another
+// database's scope), so a rolled-back business transaction erases the
+// record and a committed one leaves exactly one row. When ctx carries no
+// database/sql transaction at all it runs in a short transaction of its own
+// on the pool. When ctx carries only another database's transaction it writes
+// nothing and returns an error wrapping [ErrForeignTx] (#5916). A pending
+// record is immutable: an identical re-enqueue of its ID changes nothing, and
+// different content returns an error wrapping [ErrRecordConflict] (#5930, see
+// [Store.Enqueue]). An ID that matches a pending one only under the column's
+// collation (a difference of case) conflicts too. The cost is a second
+// statement per enqueue.
 func (s *MySQLStore) Enqueue(ctx context.Context, rec Record) error {
-	return s.core.Enqueue(ctx, rec)
+	if err := s.enqueue(ctx, rec); err != nil {
+		return fmt.Errorf("outbox: enqueue %s: %w", rec.ID, err)
+	}
+	return nil
+}
+
+// enqueue runs [mysqlInsertSQL] and [mysqlReadBackSQL] in one transaction:
+// the ambient one, or its own.
+func (s *MySQLStore) enqueue(ctx context.Context, rec Record) error {
+	args, headers, err := s.core.insertArgs(rec)
+	if err != nil {
+		return err
+	}
+	tx, err := s.core.ambientTx(ctx)
+	if err != nil {
+		return err
+	}
+	if tx != nil {
+		return s.insertAndCompare(ctx, tx, rec, args, headers)
+	}
+	own, err := s.core.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin: %w", err)
+	}
+	defer func() { _ = own.Rollback() }() // a no-op once committed
+	if err := s.insertAndCompare(ctx, own, rec, args, headers); err != nil {
+		return err
+	}
+	if err := own.Commit(); err != nil {
+		return fmt.Errorf("commit: %w", err)
+	}
+	return nil
+}
+
+// insertAndCompare inserts rec unless its ID exists, then compares the stored
+// row with it.
+func (s *MySQLStore) insertAndCompare(ctx context.Context, tx *sql.Tx, rec Record, args []any, headers []byte) error {
+	if _, err := tx.ExecContext(ctx, s.core.insertSQL, args...); err != nil {
+		return err
+	}
+	var (
+		id, subject     string
+		payload, stored []byte
+	)
+	if err := tx.QueryRowContext(ctx, mysqlReadBackSQL, rec.ID).Scan(&id, &subject, &payload, &stored); err != nil {
+		return fmt.Errorf("read the stored record: %w", err)
+	}
+	if id != rec.ID {
+		return ErrRecordConflict
+	}
+	return checkStoredContent(subject, payload, stored, rec, headers)
 }
 
 // Claim leases up to n pending records under a fresh lease token and

@@ -80,11 +80,28 @@ func h6Release(t *testing.T) chan struct{} {
 	return ch
 }
 
-func h6Unavailable() (string, error) { return "", status.Error(codes.Unavailable, "down") }
-
-func h6Stall(rel chan struct{}) func() (string, error) {
-	return func() (string, error) { <-rel; return "late", nil }
+// h6OnRecv is a stream interceptor that calls hook as each RecvMsg starts.
+func h6OnRecv(hook func()) grpc.StreamClientInterceptor {
+	return func(ctx context.Context, desc *grpc.StreamDesc, cc *grpc.ClientConn, method string, streamer grpc.Streamer, opts ...grpc.CallOption) (grpc.ClientStream, error) {
+		cs, err := streamer(ctx, desc, cc, method, opts...)
+		if err != nil {
+			return nil, err
+		}
+		return h6HookedStream{ClientStream: cs, hook: hook}, nil
+	}
 }
+
+type h6HookedStream struct {
+	grpc.ClientStream
+	hook func()
+}
+
+func (s h6HookedStream) RecvMsg(m any) error {
+	s.hook()
+	return s.ClientStream.RecvMsg(m)
+}
+
+func h6Unavailable() (string, error) { return "", status.Error(codes.Unavailable, "down") }
 
 // ---- gRPC (T4, T5, T13, T14, T10, T16, T18) ----
 
@@ -96,13 +113,15 @@ func TestH6_GRPC_CallerCancelOfProbeIsNeutral(t *testing.T) {
 	conn := ts.dial(t, h6GRPCOpts(b, nil)...)
 	waitReady(t, conn)
 	h6Trip(t, b)
-	ts.echo.behavior.Store(h6Stall(rel))
 	ctx, cancel := context.WithCancel(context.Background())
-	time.AfterFunc(30*time.Millisecond, cancel)
+	defer cancel()
+	w := &h6Wire{b: b, end: cancel}
+	ts.echo.behavior.Store(w.unary(rel))
 	_, err := echoUnary(ctx, conn, "probe")
 	if status.Code(err) != codes.Canceled {
 		t.Fatalf("err=%v, want Canceled", err)
 	}
+	w.wantProbeOnWire(t)
 	h6WantNeutralProbe(t, b, "cancelled unary probe")
 }
 
@@ -118,10 +137,12 @@ func TestH6_GRPC_CallerCancelKeepsClosedHistory(t *testing.T) {
 	if failureCount(b) != 1 {
 		t.Fatalf("fixture failures=%d", failureCount(b))
 	}
-	ts.echo.behavior.Store(h6Stall(rel))
 	ctx, cancel := context.WithCancel(context.Background())
-	time.AfterFunc(30*time.Millisecond, cancel)
+	defer cancel()
+	w := &h6Wire{b: b, end: cancel}
+	ts.echo.behavior.Store(w.unary(rel))
 	_, err := echoUnary(ctx, conn, "cancelled")
+	w.wantReached(t)
 	if got := failureCount(b); got != 1 {
 		t.Fatalf("a cancelled call changed the failure history: failures=%d want 1 (err=%v)", got, err)
 	}
@@ -155,15 +176,19 @@ func TestH6_GRPC_CancelDuringRecvIsNeutral(t *testing.T) {
 	rel := h6Release(t)
 	ts.echo.streamBehavior.Store(func() error { <-rel; return nil })
 	b := h6Breaker(t, 1, 20*time.Millisecond)
-	conn := ts.dial(t, h6GRPCOpts(b, nil)...)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	w := &h6Wire{b: b, end: cancel}
+	// The inner interceptor ends the context as RecvMsg starts, under the
+	// breaker's wrapper.
+	conn := ts.dial(t, h6GRPCOpts(b, nil, grpc.WithChainStreamInterceptor(h6OnRecv(w.hit)))...)
 	waitReady(t, conn)
 	h6Trip(t, b)
-	ctx, cancel := context.WithCancel(context.Background())
-	time.AfterFunc(30*time.Millisecond, cancel)
 	_, err := echoStream(ctx, conn, "x")
 	if err == nil {
 		t.Fatal("want an error")
 	}
+	w.wantProbeOnWire(t)
 	// The ctx watcher releases the slot a few microseconds after RecvMsg
 	// returns (it can lose the record-once race), so poll rather than
 	// assert instantly. The poll never calls AllowToken (see helper).
@@ -186,13 +211,16 @@ func TestH6_GRPC_DeadlineAbandonedStreamProbeIsNeutral(t *testing.T) {
 	conn := ts.dial(t, h6GRPCOpts(b, nil)...)
 	waitReady(t, conn)
 	h6Trip(t, b)
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
-	defer cancel()
+	ctx, expire := h6NewExpiring(t, nil)
 	desc := &grpc.StreamDesc{StreamName: echoStreamMethodName, ServerStreams: true, ClientStreams: true}
 	if _, err := conn.NewStream(ctx, desc, echoFullStreamMethod, grpc.ForceCodec(rawCodec{})); err != nil {
 		t.Fatalf("NewStream: %v", err)
 	}
-	time.Sleep(150 * time.Millisecond)
+	if !h6ProbeHeld(b) {
+		t.Fatal("fixture: the opened stream does not hold the probe")
+	}
+	expire()
+	h6WaitProbeReleased(t, b, "deadline-abandoned stream probe")
 	h6WantNeutralProbe(t, b, "deadline-abandoned stream probe")
 }
 
@@ -204,12 +232,13 @@ func TestH6_GRPC_CallerDeadlineMidCallIsNeutral(t *testing.T) {
 	conn := ts.dial(t, h6GRPCOpts(b, nil)...)
 	waitReady(t, conn)
 	h6Trip(t, b)
-	ts.echo.behavior.Store(h6Stall(rel))
-	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Millisecond)
-	defer cancel()
+	ctx, expire := h6NewExpiring(t, nil)
+	w := &h6Wire{b: b, end: expire}
+	ts.echo.behavior.Store(w.unary(rel))
 	if _, err := echoUnary(ctx, conn, "probe"); status.Code(err) != codes.DeadlineExceeded {
 		t.Fatalf("err=%v, want DeadlineExceeded", err)
 	}
+	w.wantProbeOnWire(t)
 	h6WantNeutralProbe(t, b, "caller deadline mid-call")
 }
 
@@ -219,16 +248,20 @@ func TestH6_GRPC_CallerDeadlineMidCallIsNeutral(t *testing.T) {
 // outcome is neutral, not a failure. The owned budget is a failure only when
 // the caller has no deadline of its own.
 func TestH6_GRPC_StallBoundedByCallerDeadlineIsNeutral(t *testing.T) {
-	ts := stallingServer(t)
+	ts := newTestServer(t)
+	rel := h6Release(t)
 	b := h6Breaker(t, 1, 20*time.Millisecond)
-	conn := ts.dial(t, generatedShapeDialOpts(b, 5*time.Second)...)
+	// The owned budget is far longer than the caller's one-minute deadline.
+	conn := ts.dial(t, generatedShapeDialOpts(b, time.Hour)...)
 	waitReady(t, conn)
 	h6Trip(t, b)
-	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Millisecond)
-	defer cancel()
+	ctx, expire := h6NewExpiring(t, nil)
+	w := &h6Wire{b: b, end: expire}
+	ts.echo.behavior.Store(w.unary(rel))
 	if _, err := echoUnary(ctx, conn, "probe"); status.Code(err) != codes.DeadlineExceeded {
 		t.Fatalf("err=%v, want DeadlineExceeded", err)
 	}
+	w.wantProbeOnWire(t)
 	h6WantNeutralProbe(t, b, "stall bounded by the caller's own deadline")
 }
 
@@ -278,17 +311,20 @@ func TestH6_GRPC_RetryThenCallerDeadlineKeepsPeerFailure(t *testing.T) {
 	waitReady(t, conn)
 	h6Trip(t, b)
 	var n atomic.Int64
+	base, expire := h6NewExpiring(t, nil)
 	ts.echo.behavior.Store(func() (string, error) {
 		if n.Add(1) == 1 {
 			return "", status.Error(codes.Unavailable, "down")
 		}
+		expire() // the deadline passes with attempt 2 on the wire
 		<-rel
 		return "late", nil
 	})
-	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
-	defer cancel()
-	ctx = metadata.AppendToOutgoingContext(ctx, "idempotency-key", "k1")
+	ctx := metadata.AppendToOutgoingContext(base, "idempotency-key", "k1")
 	_, err = echoUnary(ctx, conn, "probe")
+	if got := n.Load(); got != 2 {
+		t.Fatalf("peer hits=%d, want 2: the deadline did not cut attempt 2 (err=%v)", got, err)
+	}
 	if got := b.State(); got != StateOpen {
 		t.Fatalf("the probe saw Unavailable from the peer; want breaker re-opened, got %v (err=%v hits=%d)", got, err, n.Load())
 	}
@@ -338,10 +374,20 @@ func TestH6_GRPC_CancelDuringBackoffIsFailure(t *testing.T) {
 	conn := ts.dial(t, h6GRPCOpts(b, r)...)
 	waitReady(t, conn)
 	ctx, cancel := context.WithCancel(metadata.AppendToOutgoingContext(context.Background(), "idempotency-key", "k"))
-	time.AfterFunc(40*time.Millisecond, cancel)
+	defer cancel()
+	var inBackoff atomic.Bool
+	sleep := r.sleep
+	r.sleep = func(c context.Context, d time.Duration) error {
+		inBackoff.Store(true)
+		cancel() // the cancel lands in the 5s backoff
+		return sleep(c, d)
+	}
 	_, err = echoUnary(ctx, conn, "x")
 	if status.Code(err) != codes.Unavailable {
 		t.Fatalf("err=%v, want attempt 1's Unavailable", err)
+	}
+	if !inBackoff.Load() {
+		t.Fatal("the retry never reached its backoff")
 	}
 	if got := failureCount(b); got != 1 {
 		t.Fatalf("failures=%d, want 1", got)
@@ -356,6 +402,33 @@ type h6LagCtx struct {
 }
 
 func (c h6LagCtx) Deadline() (time.Time, bool) { return c.dl, true }
+
+// h6WindowCtx lets the deadline pass BETWEEN Retry.Do's own check and the
+// transport's attempt guard (#5632 closed the wider window in Retry.Do, so
+// this is the way left to reach the guard). A retry sleep sets *reads to 2:
+// the second Err() read after it, the transport's, moves the deadline into
+// the past. Err stays nil, as in the timer lag.
+type h6WindowCtx struct {
+	context.Context
+	dl    *time.Time
+	reads *int
+}
+
+func newH6WindowCtx() h6WindowCtx {
+	dl := time.Now().Add(time.Hour)
+	return h6WindowCtx{Context: context.Background(), dl: &dl, reads: new(int)}
+}
+
+func (c h6WindowCtx) Deadline() (time.Time, bool) { return *c.dl, true }
+
+func (c h6WindowCtx) Err() error {
+	if *c.reads > 0 {
+		if *c.reads--; *c.reads == 0 {
+			*c.dl = time.Now().Add(-time.Millisecond)
+		}
+	}
+	return nil
+}
 
 // T13 U: attempt 1 gets Unavailable; the backoff wakes after the deadline
 // with ctx.Err()==nil. The peer failure must survive.
@@ -373,6 +446,7 @@ func TestH6_GRPC_RetryLagKeepsPeerFailure(t *testing.T) {
 	if failureCount(b) != 1 {
 		t.Fatalf("fixture failures=%d", failureCount(b))
 	}
+	r.jitter = func() float64 { return 0 } // always reach the backoff sleep
 	dl := time.Now().Add(50 * time.Millisecond)
 	r.sleep = func(context.Context, time.Duration) error { time.Sleep(time.Until(dl) + time.Millisecond); return nil }
 	ctx := metadata.AppendToOutgoingContext(h6LagCtx{Context: context.Background(), dl: dl}, "idempotency-key", "k")

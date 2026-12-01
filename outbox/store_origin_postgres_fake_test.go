@@ -111,7 +111,7 @@ func TestPostgresStore_OriginErrorPathsWrapAndSurface(t *testing.T) {
 	})
 	t.Run("EnqueueScoped", func(t *testing.T) {
 		f, s := newStore(t)
-		f.failExecContains = "INSERT INTO outbox"
+		f.failQueryContains = "INSERT INTO outbox"
 		wantErr(t, s.Enqueue(ctx, outbox.Record{ID: "r1", CreatedAt: time.Now()}), "enqueue r1")
 	})
 	t.Run("ClaimScoped", func(t *testing.T) {

@@ -310,17 +310,18 @@ func TestH6_Unary_IdempotencyGateKeepsFailureAndHidesSentinel(t *testing.T) {
 	}
 }
 
-// The spent-budget guard: a backoff that wakes after the deadline (ctx.Err()
-// still nil) never starts attempt 2, and the sentinel never surfaces.
+// The spent-budget guard: a deadline that passes between Retry.Do's check and
+// the attempt (ctx.Err() still nil) never starts attempt 2, and the sentinel
+// never surfaces.
 func TestH6_Unary_SpentBudgetGuardStopsRetry(t *testing.T) {
 	b := h6Breaker(t, 5, time.Minute)
 	r, err := NewRetry(RetryConfig{Retryable: GRPCRetryable, MaxAttempts: 3, BaseBackoff: time.Millisecond, BackoffCap: time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}
-	dl := time.Now().Add(30 * time.Millisecond)
-	r.sleep = func(context.Context, time.Duration) error { time.Sleep(time.Until(dl) + time.Millisecond); return nil }
-	ctx := withIdempotencyKey(h6LagCtx{Context: context.Background(), dl: dl})
+	window := newH6WindowCtx()
+	r.sleep = func(context.Context, time.Duration) error { *window.reads = 2; return nil }
+	ctx := withIdempotencyKey(window)
 	var n int
 	callErr := invokeUnary(ctx, b, r, func(context.Context, string, any, any, *grpc.ClientConn, ...grpc.CallOption) error {
 		n++
@@ -328,6 +329,9 @@ func TestH6_Unary_SpentBudgetGuardStopsRetry(t *testing.T) {
 	})
 	if n != 1 {
 		t.Fatalf("invocations=%d, want 1", n)
+	}
+	if *window.reads != 0 {
+		t.Fatalf("reads left=%d: Retry.Do stopped the retry, the attempt guard never ran", *window.reads)
 	}
 	if status.Code(callErr) != codes.Unavailable {
 		t.Fatalf("err=%v, want attempt 1's Unavailable", callErr)

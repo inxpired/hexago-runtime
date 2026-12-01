@@ -33,18 +33,14 @@ const sqliteLeaseTokenProbeSQL = `SELECT COUNT(*) FROM pragma_table_info('outbox
 // existing row the "never claimed" token.
 const sqliteAddLeaseTokenSQL = `ALTER TABLE outbox ADD COLUMN lease_token TEXT NOT NULL DEFAULT ''`
 
-// sqliteInsertSQL is the upsert enqueue: a re-enqueued ID replaces the
-// stored record (subject/payload/headers/created_at/attempts) while
-// preserving the row's lease state (leased_until and lease_token; a new
-// row takes the columns' defaults) — the MemStore reference semantics.
+// sqliteInsertSQL is the enqueue: it inserts the record or, when the ID
+// exists, rewrites subject with its own value, which changes nothing but makes
+// RETURNING hand back the stored row for Enqueue to compare (#5930). A new row
+// takes the lease columns' defaults.
 const sqliteInsertSQL = `INSERT INTO outbox (id, subject, payload, headers, created_at, attempts, leased_until)
 VALUES (?, ?, ?, ?, ?, ?, 0)
-ON CONFLICT(id) DO UPDATE SET
-	subject = excluded.subject,
-	payload = excluded.payload,
-	headers = excluded.headers,
-	created_at = excluded.created_at,
-	attempts = excluded.attempts`
+ON CONFLICT(id) DO UPDATE SET subject = outbox.subject
+RETURNING subject, payload, headers`
 
 // sqliteClaimSQL leases up to LIMIT pending rows in one atomic
 // statement: the IN-subquery selects the claimable ids (unleased or
@@ -76,17 +72,13 @@ const sqliteOriginProbeSQL = `SELECT COUNT(*) FROM pragma_table_info('outbox') W
 // claim.
 const sqliteAddOriginSQL = `ALTER TABLE outbox ADD COLUMN origin TEXT NOT NULL DEFAULT ''`
 
-// sqliteScopedInsertSQL is the origin-scoped upsert enqueue: sqliteInsertSQL
-// plus the origin, written at INSERT only — the ON CONFLICT list does NOT
-// update it, so a re-enqueued id keeps the origin of its first insert.
+// sqliteScopedInsertSQL is the origin-scoped enqueue: sqliteInsertSQL plus
+// the origin, written at INSERT only, so an existing id keeps the origin of
+// its first insert.
 const sqliteScopedInsertSQL = `INSERT INTO outbox (id, subject, payload, headers, created_at, attempts, leased_until, origin)
 VALUES (?, ?, ?, ?, ?, ?, 0, ?)
-ON CONFLICT(id) DO UPDATE SET
-	subject = excluded.subject,
-	payload = excluded.payload,
-	headers = excluded.headers,
-	created_at = excluded.created_at,
-	attempts = excluded.attempts`
+ON CONFLICT(id) DO UPDATE SET subject = outbox.subject
+RETURNING subject, payload, headers`
 
 // sqliteScopedClaimSQL is sqliteClaimSQL for an origin-scoped store: the
 // subquery adds an origin IN (own, empty) predicate (own records plus unstamped legacy ones)
@@ -104,8 +96,10 @@ RETURNING id, subject, payload, headers, created_at, attempts, origin`
 
 // SQLiteStore is the SQLite-backed [Store]. It persists outbox records
 // in an `outbox` table inside the service's own SQLite database, so an
-// enqueue on the ambient transaction (via [txmanager.SQLTx]) commits or
-// rolls back atomically with the business write.
+// enqueue on the ambient transaction of the store's own *sql.DB (via
+// [txmanager.SQLTxFor]) commits or rolls back atomically with the business
+// write. Under only another database's transaction Enqueue writes nothing
+// and returns [ErrForeignTx] (#5916).
 //
 // Claim is a single UPDATE … RETURNING statement (see the concurrency
 // note on the claim SQL above): SQLite's single-writer model makes the
@@ -156,14 +150,43 @@ func (s *SQLiteStore) EnsureSchema(ctx context.Context) error {
 	return nil
 }
 
-// Enqueue persists rec, writing on the ambient database/sql transaction
-// in ctx (the *sql.Tx read back via txmanager.SQLTx) and falling back to
-// the bare pool outside one — so a rolled-back business transaction
-// erases the record and a committed one leaves exactly one row. An
-// existing row with the same ID is replaced (upsert), preserving its
-// lease state.
+// Enqueue persists rec on the transaction of the store's own *sql.DB when
+// ctx carries one (read back via [txmanager.SQLTxFor], even below another
+// database's scope), so a rolled-back business transaction erases the
+// record and a committed one leaves exactly one row. It writes on the bare
+// pool only when ctx carries no database/sql transaction at all. When ctx
+// carries only another database's transaction it writes nothing and returns
+// an error wrapping [ErrForeignTx] (#5916). A pending record is immutable: an
+// identical re-enqueue of its ID changes nothing, and different content
+// returns an error wrapping [ErrRecordConflict] (#5930, see [Store.Enqueue]).
+// The statement needs RETURNING (SQLite 3.35+).
 func (s *SQLiteStore) Enqueue(ctx context.Context, rec Record) error {
-	return s.core.Enqueue(ctx, rec)
+	if err := s.enqueue(ctx, rec); err != nil {
+		return fmt.Errorf("outbox: enqueue %s: %w", rec.ID, err)
+	}
+	return nil
+}
+
+// enqueue runs the one-statement insert-and-read-back of [SQLiteStore.Enqueue].
+func (s *SQLiteStore) enqueue(ctx context.Context, rec Record) error {
+	args, headers, err := s.core.insertArgs(rec)
+	if err != nil {
+		return err
+	}
+	tx, err := s.core.ambientTx(ctx)
+	if err != nil {
+		return err
+	}
+	query := s.core.db.QueryContext
+	if tx != nil {
+		query = tx.QueryContext
+	}
+	rows, err := query(ctx, s.core.insertSQL, args...)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	return checkUpsertedRow(rows, rec, headers)
 }
 
 // Claim leases up to n pending records under a fresh lease token and

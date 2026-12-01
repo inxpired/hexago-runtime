@@ -3,7 +3,8 @@ package outbox_test
 // store_mongo_fake_test.go — in-repo behavioral tests for MongoStore
 // against a SEMANTIC fake of the MongoCollectionOps seam: the fake
 // implements the meaning of exactly the four operations the store
-// issues (upsert UpdateOne, ascending-_id FindOneAndUpdate lease claim
+// issues (the $setOnInsert upsert UpdateOne, the enqueue's by-_id
+// FindOneAndUpdate read-back, the ascending-_id FindOneAndUpdate lease claim
 // stamping the lease token, and the lease-scoped $in + lease_token
 // DeleteMany and $set/$inc UpdateMany, #5439) over a shared in-memory
 // document map, and the harness's txmanager runner models the ambient
@@ -25,9 +26,11 @@ package outbox_test
 // proving an unscoped store issues no origin operation at all.
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"sort"
 	"strings"
 	"sync"
@@ -65,7 +68,11 @@ type mongoFake struct {
 	opCalls int
 
 	failUpdateOne        bool
-	failFindOneAndUpdate bool
+	failFindOneAndUpdate bool // the claim only
+	// failReadBack fails the enqueue's read-back; goneOnReadBack makes it
+	// find nothing, as when a relay delivered the document in between.
+	failReadBack   bool
+	goneOnReadBack bool
 	// findOneAndUpdateOK, when > 0, fails every FindOneAndUpdate after
 	// that many have succeeded (a blip part-way through a claim).
 	findOneAndUpdateOK int
@@ -167,51 +174,79 @@ func (f *mongoFake) UpdateOne(ctx context.Context, filter, update map[string]any
 	return f.applyUpdateOneLocked(filter, update, upsert)
 }
 
-// applyUpdateOneLocked implements the enqueue upsert's exact shape:
-// {_id} filter, $set of the record fields, $setOnInsert of the initial
-// lease. Caller holds f.mu.
+// applyUpdateOneLocked implements the enqueue upsert's exact shape: {_id}
+// filter and nothing but $setOnInsert, so an existing document is untouched.
+// Caller holds f.mu.
 func (f *mongoFake) applyUpdateOneLocked(filter, update map[string]any, upsert bool) error {
 	id, ok := filter["_id"].(string)
 	if !ok {
 		return fmt.Errorf("fake mongo: unexpected UpdateOne filter %v", filter)
 	}
-	set, ok := update["$set"].(map[string]any)
-	if !ok {
+	soi, ok := update["$setOnInsert"].(map[string]any)
+	if !ok || len(update) != 1 {
 		return fmt.Errorf("fake mongo: unexpected UpdateOne update %v", update)
 	}
 	if err := f.vetOrigin(filter, update); err != nil {
 		return err
 	}
-	doc, exists := f.docs[id]
-	if !exists {
-		if !upsert {
-			return nil // no match, no upsert: no-op
-		}
-		doc = &outbox.MongoRecordDoc{ID: id}
-		if soi, ok := update["$setOnInsert"].(map[string]any); ok {
-			if lu, ok := soi["leased_until"].(int64); ok {
-				doc.LeasedUntil = lu
-			}
-			if o, ok := soi["origin"].(string); ok {
-				doc.Origin = o // $setOnInsert: the first insert's origin only
-			}
-		}
-		f.docs[id] = doc
+	if _, exists := f.docs[id]; exists || !upsert {
+		return nil
 	}
-	// $set replaces the record fields; an existing doc keeps its lease
-	// ($setOnInsert applies only on insert).
-	doc.Subject, _ = set["subject"].(string)
-	doc.Payload, _ = set["payload"].([]byte)
-	doc.Headers, _ = set["headers"].(map[string]string)
-	doc.CreatedAt, _ = set["created_at"].(int64)
-	doc.Attempts, _ = set["attempts"].(int)
+	f.docs[id] = mongoDocFromInsert(id, soi)
 	return nil
+}
+
+// mongoDocFromInsert builds the document an upsert inserts.
+func mongoDocFromInsert(id string, soi map[string]any) *outbox.MongoRecordDoc {
+	doc := &outbox.MongoRecordDoc{ID: id}
+	doc.Subject, _ = soi["subject"].(string)
+	payload, _ := soi["payload"].([]byte)
+	doc.Payload = bytes.Clone(payload)
+	headers, _ := soi["headers"].(map[string]string)
+	doc.Headers = maps.Clone(headers)
+	doc.CreatedAt, _ = soi["created_at"].(int64)
+	doc.Attempts, _ = soi["attempts"].(int)
+	doc.LeasedUntil, _ = soi["leased_until"].(int64)
+	doc.Origin, _ = soi["origin"].(string)
+	return doc
+}
+
+// readBackLocked answers the enqueue's FindOneAndUpdate by _id, which must
+// change nothing. Inside a session it sees the session's buffered upserts.
+// Caller holds f.mu.
+func (f *mongoFake) readBackLocked(ctx context.Context, id string, update map[string]any, out *outbox.MongoRecordDoc) (bool, error) {
+	if f.failReadBack {
+		return false, errMongoFakeInjected
+	}
+	inc, ok := update["$inc"].(map[string]any)
+	if !ok || len(update) != 1 || len(inc) != 1 || inc["attempts"] != 0 {
+		return false, fmt.Errorf("fake mongo: a read-back must change nothing, got %v", update)
+	}
+	if f.goneOnReadBack {
+		return false, nil
+	}
+	if d, ok := f.docs[id]; ok {
+		*out = *d
+		return true, nil
+	}
+	if sess, ok := ctx.Value(mongoFakeSessKey{}).(*mongoFakeSession); ok {
+		for _, op := range sess.upserts {
+			if soi, ok := op.update["$setOnInsert"].(map[string]any); ok && op.filter["_id"] == id {
+				*out = *mongoDocFromInsert(id, soi)
+				return true, nil
+			}
+		}
+	}
+	return false, nil
 }
 
 func (f *mongoFake) FindOneAndUpdate(ctx context.Context, filter, update map[string]any, out *outbox.MongoRecordDoc) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.opCalls++
+	if id, ok := filter["_id"].(string); ok {
+		return f.readBackLocked(ctx, id, update, out)
+	}
 	if f.failFindOneAndUpdate {
 		return false, errMongoFakeInjected
 	}
@@ -556,10 +591,10 @@ func TestMongoStore_ClaimStopsAtNBounded(t *testing.T) {
 	f.mu.Lock()
 	calls := f.opCalls
 	f.mu.Unlock()
-	// 3 enqueues + exactly 2 find-and-modify round trips (no wasted
-	// probe once n is reached).
-	if calls != 5 {
-		t.Fatalf("opCalls = %d, want 5 (3 enqueues + 2 claims)", calls)
+	// 3 enqueues of 2 round trips each (#5930) + exactly 2 find-and-modify
+	// claim round trips (no wasted probe once n is reached).
+	if calls != 8 {
+		t.Fatalf("opCalls = %d, want 8 (3 two-trip enqueues + 2 claims)", calls)
 	}
 }
 

@@ -133,7 +133,7 @@ func TestSQLiteStore_OriginErrorPathsWrapAndSurface(t *testing.T) {
 	})
 	t.Run("EnqueueScoped", func(t *testing.T) {
 		f, s := newStore(t)
-		f.failExecContains = "INSERT INTO outbox"
+		f.failQueryContains = "INSERT INTO outbox"
 		if err := s.Enqueue(ctx, outbox.Record{ID: "r1", CreatedAt: time.Now()}); !errors.Is(err, errFakeInjected) || !strings.Contains(err.Error(), "enqueue r1") {
 			t.Fatalf("scoped Enqueue error = %v", err)
 		}

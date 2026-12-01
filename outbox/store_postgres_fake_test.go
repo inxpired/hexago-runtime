@@ -4,7 +4,7 @@ package outbox_test
 // PostgresStore against a SEMANTIC fake of the PgExecFunc/PgQueryFunc
 // seams: the fake implements the meaning of exactly the statements the
 // store issues (CREATE TABLE, the lease_token pg_attribute probe and
-// ADD COLUMN IF NOT EXISTS, upsert INSERT, the single-statement claim
+// ADD COLUMN IF NOT EXISTS, the INSERT … RETURNING enqueue, the single-statement claim
 // UPDATE … SKIP LOCKED … RETURNING, the lease-scoped DELETE … ANY and
 // requeue UPDATE … ANY) over a shared in-memory table — modelling a
 // pre-#5439 table without the lease_token column, on which every
@@ -79,13 +79,17 @@ type pgFake struct {
 	failCommit        bool
 	scanErr           bool // claim rows fail at Scan
 	rowsErr           bool // claim rows fail at Err after the first row
+	// upsertErrAfterRow makes the INSERT … RETURNING result fail after its
+	// row, as a statement that cannot commit does.
+	upsertErrAfterRow bool
 }
 
 // newPgFake models a database whose outbox table (once created) has the
 // current schema; legacy tests flip hasLeaseToken off explicitly.
 func newPgFake() *pgFake { return &pgFake{rows: map[string]*pgFakeRow{}, hasLeaseToken: true} }
 
-func (f *pgFake) applyInsert(args []any) {
+// pgFakeRowFromArgs builds the row the store's INSERT writes.
+func pgFakeRowFromArgs(args []any) *pgFakeRow {
 	r := &pgFakeRow{
 		id:           args[0].(string),
 		subject:      args[1].(string),
@@ -101,15 +105,68 @@ func (f *pgFake) applyInsert(args []any) {
 	if len(args) > 6 {
 		r.origin = args[6].(string) // the scoped INSERT's seventh arg
 	}
-	if existing, ok := f.rows[r.id]; ok {
-		// ON CONFLICT (id) DO UPDATE: replace the record fields, keep the
-		// lease AND the origin (the update list never names it).
-		r.leasedUntil = existing.leasedUntil
-		r.leaseToken = existing.leaseToken
-		r.origin = existing.origin
-	}
-	f.rows[r.id] = r
+	return r
 }
+
+// applyInsert commits the store's INSERT: an existing row is left as it is
+// (the ON CONFLICT update changes no value).
+func (f *pgFake) applyInsert(args []any) {
+	r := pgFakeRowFromArgs(args)
+	if _, ok := f.rows[r.id]; !ok {
+		f.rows[r.id] = r
+	}
+}
+
+// upsert runs the store's INSERT … RETURNING, on tx when non-nil, and returns
+// the row the statement hands back. Caller holds f.mu.
+func (f *pgFake) upsert(tx *pgFakeTx, args []any) *pgFakeRow {
+	r := pgFakeRowFromArgs(args)
+	if tx == nil {
+		f.applyInsert(args)
+		return f.rows[r.id]
+	}
+	if have, ok := f.rows[r.id]; ok {
+		return have
+	}
+	for _, buffered := range tx.inserts {
+		if buffered[0].(string) == r.id {
+			return pgFakeRowFromArgs(buffered)
+		}
+	}
+	tx.inserts = append(tx.inserts, args)
+	return r
+}
+
+// pgFakeStoredRows is the one-row result of the enqueue's RETURNING.
+type pgFakeStoredRows struct {
+	row      pgFakeRow
+	errAfter bool
+	n        int
+}
+
+func (r *pgFakeStoredRows) Next() bool {
+	r.n++
+	return r.n == 1
+}
+
+func (r *pgFakeStoredRows) Scan(dest ...any) error {
+	if len(dest) != 3 {
+		return errors.New("fake postgres: the enqueue scans exactly three columns")
+	}
+	*dest[0].(*string) = r.row.subject
+	*dest[1].(*[]byte) = r.row.payload
+	*dest[2].(*[]byte) = r.row.headers
+	return nil
+}
+
+func (r *pgFakeStoredRows) Err() error {
+	if r.errAfter && r.n > 1 {
+		return errPgFakeInjected
+	}
+	return nil
+}
+
+func (r *pgFakeStoredRows) Close() {}
 
 // errPgNoOrigin is what PostgreSQL answers to a statement naming the origin
 // column on a table no origin-scoped store has upgraded.
@@ -166,32 +223,14 @@ func (t *pgFakeTx) Rollback(context.Context) error {
 	return nil
 }
 
-// exec is the canonical PgExecFunc over the fake: ambient-tx routing
-// first, "pool" otherwise.
+// exec is the canonical PgExecFunc over the fake. The store runs nothing
+// through it inside a transaction (the enqueue is a query), so an ambient one
+// is a store bug.
 func (f *pgFake) exec(ctx context.Context, q string, args ...any) error {
-	if t, ok := txmanager.PgxTxFromContext(ctx); ok {
-		if tx, ok2 := t.(*pgFakeTx); ok2 {
-			return f.execInTx(tx, q, args)
-		}
-	}
-	return f.execPool(q, args)
-}
-
-func (f *pgFake) execInTx(tx *pgFakeTx, q string, args []any) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.execCalls++
-	if f.failExecContains != "" && strings.Contains(q, f.failExecContains) {
-		return errPgFakeInjected
-	}
-	if err := f.checkOrigin(q); err != nil {
-		return err
-	}
-	if !strings.HasPrefix(q, "INSERT INTO outbox") {
+	if _, ok := txmanager.PgxTxFromContext(ctx); ok {
 		return errors.New("fake postgres: unexpected in-tx exec: " + q)
 	}
-	tx.inserts = append(tx.inserts, args)
-	return nil
+	return f.execPool(q, args)
 }
 
 func (f *pgFake) execPool(q string, args []any) error {
@@ -228,9 +267,6 @@ func (f *pgFake) execPool(q string, args []any) error {
 				r.leaseToken = "" // the column DEFAULT
 			}
 		}
-		return nil
-	case strings.HasPrefix(q, "INSERT INTO outbox"):
-		f.applyInsert(args)
 		return nil
 	case strings.HasPrefix(q, "DELETE FROM outbox WHERE id = ANY($1) AND lease_token = $2"):
 		if !f.hasLeaseToken {
@@ -288,11 +324,12 @@ func (f *pgFake) execPool(q string, args []any) error {
 	}
 }
 
-// query is the canonical PgQueryFunc over the fake. Only the claim
-// statement queries; it is a single autocommit statement, so the fake
+// query is the canonical PgQueryFunc over the fake: the enqueue's INSERT
+// routes through the ambient transaction; the probes, counts and the claim
+// run on the pool. The claim is a single autocommit statement, so the fake
 // applies its full semantics atomically under the table lock — exactly
 // the atomicity the real UPDATE … SKIP LOCKED … RETURNING has.
-func (f *pgFake) query(_ context.Context, q string, args ...any) (outbox.PgRows, error) {
+func (f *pgFake) query(ctx context.Context, q string, args ...any) (outbox.PgRows, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.failQueryContains != "" && strings.Contains(q, f.failQueryContains) {
@@ -300,6 +337,16 @@ func (f *pgFake) query(_ context.Context, q string, args ...any) (outbox.PgRows,
 	}
 	if err := f.checkOrigin(q); err != nil {
 		return nil, err
+	}
+	if strings.HasPrefix(q, "INSERT INTO outbox") {
+		if !strings.HasSuffix(q, "ON CONFLICT (id) DO UPDATE SET subject = outbox.subject\nRETURNING subject, payload, headers") {
+			return nil, errors.New("fake postgres: unexpected insert: " + q)
+		}
+		var tx *pgFakeTx
+		if t, ok := txmanager.PgxTxFromContext(ctx); ok {
+			tx, _ = t.(*pgFakeTx)
+		}
+		return &pgFakeStoredRows{row: *f.upsert(tx, args), errAfter: f.upsertErrAfterRow}, nil
 	}
 	if q == "SELECT COUNT(*) FROM pg_attribute WHERE attrelid = to_regclass('outbox') AND attname = 'origin' AND NOT attisdropped" {
 		var n int64
@@ -650,7 +697,7 @@ func TestPostgresStore_ErrorPathsWrapAndSurface(t *testing.T) {
 	})
 	t.Run("Enqueue", func(t *testing.T) {
 		f, s := newStore(t)
-		f.failExecContains = "INSERT INTO outbox"
+		f.failQueryContains = "INSERT INTO outbox"
 		err := s.Enqueue(ctx, outbox.Record{ID: "r1", CreatedAt: time.Now()})
 		if !errors.Is(err, errPgFakeInjected) || !strings.Contains(err.Error(), "enqueue r1") {
 			t.Fatalf("Enqueue error = %v", err)

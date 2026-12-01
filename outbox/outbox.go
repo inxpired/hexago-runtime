@@ -1,9 +1,28 @@
 package outbox
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"maps"
 	"time"
 )
+
+// ErrRecordConflict is returned (wrapped) by [Store.Enqueue] when the outbox
+// already holds a pending record with the same ID and a different Subject,
+// Payload or Headers (#5930). Nothing is written and the pending record is
+// delivered as it was first enqueued. Return the error from the surrounding
+// business transaction so the change that produced the second message rolls
+// back with it, and give a new message a new ID. [MemStore.WithTx] returns it
+// too, at commit, when another writer took the ID in the meantime.
+var ErrRecordConflict = errors.New("outbox: a pending record holds this ID with a different subject, payload or headers")
+
+// sameContent reports whether a and b carry one message: equal Subject,
+// Payload and Headers, where nil and empty are equal. CreatedAt, Attempts,
+// LeaseToken and Origin are bookkeeping and are not compared.
+func sameContent(a, b Record) bool {
+	return a.Subject == b.Subject && bytes.Equal(a.Payload, b.Payload) && maps.Equal(a.Headers, b.Headers)
+}
 
 // Record is one persisted, not-yet-delivered event — an opaque transport
 // triple plus the bookkeeping the relay needs. The outbox never inspects
@@ -20,6 +39,7 @@ type Record struct {
 	// sortable by their millisecond timestamp prefix and ulid is
 	// strictly increasing within a process (#5458), so ordering rows by
 	// ID yields enqueue order for one producer process.
+	// One ID names one immutable message: see [Store.Enqueue] (#5930).
 	ID string
 	// Subject is the transport subject the bytes publish to — the value
 	// of the event's EventName(), i.e. the NATS subject. Captured at
@@ -75,12 +95,20 @@ type Record struct {
 // Store persists and drains outbox records.
 //
 // Enqueue writes on the AMBIENT transaction — the same store transaction
-// that carries the business write, taken from the context (the real
-// SQL/Mongo adapters read the handle via
-// [github.com/inxpired/hexago-runtime/txmanager]'s SQLTx/PgxTx/MongoTx
-// accessors). This is what makes the enqueue atomic with the business
-// change: if the business transaction rolls back, the record never
-// exists; if it commits, exactly one record exists.
+// that carries the business write, taken from the context: the
+// database/sql stores read it back via
+// [github.com/inxpired/hexago-runtime/txmanager.SQLTxFor], the composition
+// root's PostgreSQL closures via
+// [github.com/inxpired/hexago-runtime/txmanager.PgxTxFromContext], and the
+// MongoDB driver reads its session from the context itself. This is what
+// makes the enqueue atomic with the business change: if the business
+// transaction rolls back, the record never exists; if it commits, exactly
+// one record exists.
+//
+// "The same store transaction" includes the same database. The
+// database/sql stores use only the tx of their own *sql.DB
+// ([github.com/inxpired/hexago-runtime/txmanager.SQLTxFor]) and answer
+// [ErrForeignTx] when ctx carries only another database's tx (#5916).
 //
 // Claim, MarkDelivered, and Requeue run on the bare pool in their own
 // short transactions — they are the relay's drain-side operations and are
@@ -102,9 +130,25 @@ type Record struct {
 // JetStream's Nats-Msg-Id dedup and consumer idempotency absorb.)
 type Store interface {
 	// Enqueue persists rec on the ambient transaction in ctx. It returns
-	// an error only on a genuine store failure; a successful Enqueue that
-	// later rolls back with its business transaction is not an error here
-	// (the rollback simply erases the row).
+	// an error on a store failure or an ID conflict; a successful Enqueue
+	// that later rolls back with its business transaction is not an error
+	// here (the rollback simply erases the row).
+	//
+	// One ID names one immutable message (#5930). While a record with
+	// rec.ID is pending (not yet delivered), enqueueing the same Subject,
+	// Payload and Headers again succeeds and changes nothing: the first
+	// record stays, with its CreatedAt, Attempts, lease and origin.
+	// Enqueueing different content changes nothing either and returns an
+	// error wrapping [ErrRecordConflict]. Replacing a pending record is not
+	// supported: a relay that had already claimed it would acknowledge the
+	// replacement away unsent, and a broker that deduplicates on the ID
+	// ([MsgIDHeader]) would drop it.
+	//
+	// Once a record has been delivered the store accepts its ID again, as a
+	// new record, and Claim serves it. The store keeps no trace of delivered
+	// records, so it cannot detect that reuse: do not reuse IDs, since a
+	// deduplicating broker drops the second message inside its window while
+	// the relay marks it delivered.
 	Enqueue(ctx context.Context, rec Record) error
 	// Claim leases up to n pending (undelivered, unleased-or-lease-
 	// expired) records and returns them in ascending ID order (roughly

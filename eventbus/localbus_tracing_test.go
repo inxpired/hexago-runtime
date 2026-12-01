@@ -29,7 +29,12 @@ import (
 func withInMemoryTracing(t *testing.T) *tracetest.SpanRecorder {
 	t.Helper()
 	recorder := tracetest.NewSpanRecorder()
-	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+	// AlwaysSample overrides OTEL_TRACES_SAMPLER, which the SDK would
+	// otherwise apply: these tests need recording spans (#5925).
+	tp := sdktrace.NewTracerProvider(
+		sdktrace.WithSpanProcessor(recorder),
+		sdktrace.WithSampler(sdktrace.AlwaysSample()),
+	)
 	prevTP := otel.GetTracerProvider()
 	prevProp := otel.GetTextMapPropagator()
 	otel.SetTracerProvider(tp)

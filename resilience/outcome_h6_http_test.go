@@ -58,12 +58,14 @@ func h6Do(rt http.RoundTripper, req *http.Request) error {
 func TestH6_HTTP_CallerCancelOfProbeIsNeutral(t *testing.T) {
 	b := h6Breaker(t, 1, 20*time.Millisecond)
 	h6Trip(t, b)
-	rt := HTTPTransport(b, nil, h6Stalled(func(c context.Context) error { return c.Err() }))
 	ctx, cancel := context.WithCancel(context.Background())
-	time.AfterFunc(20*time.Millisecond, cancel)
+	defer cancel()
+	w := &h6Wire{b: b, end: cancel}
+	rt := HTTPTransport(b, nil, w.stalled(func(c context.Context) error { return c.Err() }))
 	if err := h6Do(rt, h6HTTPReq(t, ctx, http.MethodGet)); !errors.Is(err, context.Canceled) {
 		t.Fatalf("err=%v", err)
 	}
+	w.wantProbeOnWire(t)
 	h6WantNeutralProbe(t, b, "cancelled http probe")
 }
 
@@ -72,10 +74,12 @@ func TestH6_HTTP_CallerCancelKeepsClosedHistory(t *testing.T) {
 	b := h6Breaker(t, 2, time.Minute)
 	tok, _ := b.AllowToken()
 	b.RecordToken(tok, false)
-	rt := HTTPTransport(b, nil, h6Stalled(func(c context.Context) error { return c.Err() }))
 	ctx, cancel := context.WithCancel(context.Background())
-	time.AfterFunc(20*time.Millisecond, cancel)
+	defer cancel()
+	w := &h6Wire{b: b, end: cancel}
+	rt := HTTPTransport(b, nil, w.stalled(func(c context.Context) error { return c.Err() }))
 	_ = h6Do(rt, h6HTTPReq(t, ctx, http.MethodGet))
+	w.wantReached(t)
 	if got := failureCount(b); got != 1 {
 		t.Fatalf("a cancelled call changed the failure history: failures=%d want 1", got)
 	}
@@ -85,29 +89,32 @@ func TestH6_HTTP_CallerCancelKeepsClosedHistory(t *testing.T) {
 func TestH6_HTTP_CallerDeadlineOfProbeIsNeutral(t *testing.T) {
 	b := h6Breaker(t, 1, 20*time.Millisecond)
 	h6Trip(t, b)
-	rt := HTTPTransport(b, nil, h6Stalled(func(c context.Context) error { return c.Err() }))
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
-	defer cancel()
+	ctx, expire := h6NewExpiring(t, nil)
+	w := &h6Wire{b: b, end: expire}
+	rt := HTTPTransport(b, nil, w.stalled(func(c context.Context) error { return c.Err() }))
 	if err := h6Do(rt, h6HTTPReq(t, ctx, http.MethodGet)); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("err=%v", err)
 	}
+	w.wantProbeOnWire(t)
 	h6WantNeutralProbe(t, b, "deadline http probe")
 }
 
 // T4 H through a real http.Transport against a stalled httptest server.
 func TestH6_HTTP_RealTransportCancelIsNeutral(t *testing.T) {
-	srv := h6StalledServer(t)
 	tr := &http.Transport{}
 	t.Cleanup(tr.CloseIdleConnections)
 	b := h6Breaker(t, 1, 20*time.Millisecond)
 	h6Trip(t, b)
 	rt := HTTPTransport(b, nil, tr)
 	ctx, cancel := context.WithCancel(context.Background())
-	time.AfterFunc(30*time.Millisecond, cancel)
+	defer cancel()
+	w := &h6Wire{b: b, end: cancel}
+	srv := w.server(t)
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL, nil)
 	if err := h6Do(rt, req); err == nil {
 		t.Fatal("want an error")
 	}
+	w.wantProbeOnWire(t)
 	h6WantNeutralProbe(t, b, "real transport cancelled probe")
 }
 
@@ -151,30 +158,32 @@ func TestH6_HTTP_CustomCauseIsNeutral(t *testing.T) {
 	errX := errors.New("handler timed out")
 	b := h6Breaker(t, 1, 20*time.Millisecond)
 	h6Trip(t, b)
-	rt := HTTPTransport(b, nil, h6Stalled(context.Cause))
-	ctx, cancel := context.WithTimeoutCause(context.Background(), 20*time.Millisecond, errX)
-	defer cancel()
+	ctx, expire := h6NewExpiring(t, errX)
+	w := &h6Wire{b: b, end: expire}
+	rt := HTTPTransport(b, nil, w.stalled(context.Cause))
 	if err := h6Do(rt, h6HTTPReq(t, ctx, http.MethodGet)); !errors.Is(err, errX) {
 		t.Fatalf("err=%v", err)
 	}
+	w.wantProbeOnWire(t)
 	h6WantNeutralProbe(t, b, "custom cause probe")
 }
 
 // T19 through a real http.Transport.
 func TestH6_HTTP_CustomCauseRealTransportIsNeutral(t *testing.T) {
 	errX := errors.New("handler timed out")
-	srv := h6StalledServer(t)
 	tr := &http.Transport{}
 	t.Cleanup(tr.CloseIdleConnections)
 	b := h6Breaker(t, 1, 20*time.Millisecond)
 	h6Trip(t, b)
 	rt := HTTPTransport(b, nil, tr)
-	ctx, cancel := context.WithTimeoutCause(context.Background(), 30*time.Millisecond, errX)
-	defer cancel()
+	ctx, expire := h6NewExpiring(t, errX)
+	w := &h6Wire{b: b, end: expire}
+	srv := w.server(t)
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL, nil)
 	if err := h6Do(rt, req); err == nil {
 		t.Fatal("want an error")
 	}
+	w.wantProbeOnWire(t)
 	h6WantNeutralProbe(t, b, "custom cause, real transport")
 }
 
@@ -246,17 +255,20 @@ func TestH6_HTTP_RetryThenCallerDeadlineKeepsPeerFailure(t *testing.T) {
 	b := h6Breaker(t, 1, 20*time.Millisecond)
 	h6Trip(t, b)
 	var calls atomic.Int32
+	ctx, expire := h6NewExpiring(t, nil)
 	base := roundTripperFunc(func(r *http.Request) (*http.Response, error) {
 		if calls.Add(1) == 1 {
 			return new5xxResp("sick"), nil
 		}
+		expire() // the deadline passes with attempt 2 on the wire
 		<-r.Context().Done()
 		return nil, r.Context().Err()
 	})
 	rt := HTTPTransport(b, newRetry(t, 3), base)
-	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Millisecond)
-	defer cancel()
 	_ = h6Do(rt, h6HTTPReq(t, ctx, http.MethodGet))
+	if got := calls.Load(); got != 2 {
+		t.Fatalf("peer hits=%d, want 2: the deadline did not cut attempt 2", got)
+	}
 	if got := b.State(); got != StateOpen {
 		t.Fatalf("state=%v, want open (attempt 1 was a peer failure)", got)
 	}

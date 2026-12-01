@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -11,6 +12,16 @@ import (
 
 	"github.com/inxpired/hexago-runtime/txmanager"
 )
+
+// ErrForeignTx is returned (wrapped) by the Enqueue of the database/sql
+// stores ([SQLiteStore], [MySQLStore]) when ctx carries a database/sql
+// transaction scoped by txmanager but none of it belongs to the store's own
+// *sql.DB (#5916). Nothing is written: a row on the other database's tx is
+// one this store's relay never sees, and a row on the bare pool would
+// survive a rollback of the caller's change. Ownership is pointer identity,
+// so build the store and the transaction manager over the SAME *sql.DB
+// value (see [txmanager.SQLTxFor]).
+var ErrForeignTx = errors.New("outbox: ctx carries a transaction of another database, not of the store's *sql.DB")
 
 // sqlCore is the shared database/sql half of the SQL-backed stores
 // (SQLite via [SQLiteStore]; MySQL follows in its own adapter). It owns
@@ -29,6 +40,8 @@ import (
 //     database server clock, so a skewed DB host cannot corrupt leases.
 //   - headers is the JSON encoding of Record.Headers; a nil map is
 //     stored as NULL and round-trips back to nil.
+//   - a pending row is immutable (#5930): the dialect's INSERT leaves an
+//     existing row's values alone, and Enqueue reads them back to compare.
 //   - payload is stored verbatim (nullable, so a nil payload round-trips
 //     to nil like the MemStore reference behavior).
 //   - leased_until = 0 means "never leased / lease cleared". A requeued
@@ -45,10 +58,10 @@ import (
 //     column in any statement.
 type sqlCore struct {
 	db *sql.DB
-	// insertSQL is the dialect's upsert INSERT (6 args: id, subject,
-	// payload, headers, created_at, attempts; see each dialect file). For a
-	// scoped store it is the dialect's scoped upsert, which takes the origin
-	// as a seventh arg (see [sqlCore.Enqueue]).
+	// insertSQL is the dialect's insert-if-absent INSERT (6 args: id,
+	// subject, payload, headers, created_at, attempts; see each dialect
+	// file). For a scoped store it is the dialect's scoped INSERT, which takes
+	// the origin as a seventh arg (see [sqlCore.insertArgs]).
 	insertSQL string
 	storeConfig
 }
@@ -76,18 +89,12 @@ func newSQLCore(db *sql.DB, insertSQL, scopedInsertSQL string, opts []StoreOptio
 	return c
 }
 
-// Enqueue persists rec, writing on the AMBIENT database/sql transaction
-// when ctx carries one (the *sql.Tx scoped by txmanager's
-// WithTransaction, read back via [txmanager.SQLTx]) and falling back to
-// the bare pool otherwise. Writing on the ambient tx is what makes the
-// enqueue atomic with the business change: a rolled-back business
-// transaction erases the record, a committed one leaves exactly one
-// row. An existing row with the same ID is replaced (same upsert
-// semantics as the MemStore reference), preserving its lease state.
-func (c *sqlCore) Enqueue(ctx context.Context, rec Record) error {
+// insertArgs returns the bound arguments of the dialect's INSERT for rec,
+// and the encoded headers among them.
+func (c *sqlCore) insertArgs(rec Record) ([]any, []byte, error) {
 	headers, err := marshalHeaders(rec.Headers)
 	if err != nil {
-		return fmt.Errorf("outbox: enqueue %s: encode headers: %w", rec.ID, err)
+		return nil, nil, fmt.Errorf("encode headers: %w", err)
 	}
 	args := []any{
 		rec.ID, rec.Subject, rec.Payload, headers,
@@ -98,13 +105,82 @@ func (c *sqlCore) Enqueue(ctx context.Context, rec Record) error {
 		// only), so a caller cannot write a record for another binary.
 		args = append(args, c.origin)
 	}
-	if tx, ok := txmanager.SQLTx(ctx); ok {
-		_, err = tx.ExecContext(ctx, c.insertSQL, args...)
-	} else {
-		_, err = c.db.ExecContext(ctx, c.insertSQL, args...)
+	return args, headers, nil
+}
+
+// ambientTx picks where an enqueue writes: the AMBIENT database/sql
+// transaction of the store's OWN database when ctx carries one (the *sql.Tx
+// scoped by txmanager's WithTransaction over the same *sql.DB, read back via
+// [txmanager.SQLTxFor], even below another database's scope), or nil, meaning
+// the bare pool, when ctx carries no database/sql transaction at all. When
+// ctx carries only another database's transaction it returns [ErrForeignTx]:
+// neither that tx (another database) nor the pool (not atomic with the
+// caller's change) is a correct place for the record (#5916). Writing on the
+// own ambient tx is what makes the enqueue atomic with the business change: a
+// rolled-back business transaction erases the record, a committed one leaves
+// exactly one row.
+func (c *sqlCore) ambientTx(ctx context.Context) (*sql.Tx, error) {
+	if tx, ok := txmanager.SQLTxFor(ctx, c.db); ok {
+		return tx, nil
 	}
-	if err != nil {
-		return fmt.Errorf("outbox: enqueue %s: %w", rec.ID, err)
+	if _, foreign := txmanager.SQLTx(ctx); foreign {
+		return nil, ErrForeignTx
+	}
+	return nil, nil
+}
+
+// contentRows is the row-iteration contract *sql.Rows and [PgRows] share.
+type contentRows interface {
+	Next() bool
+	Scan(dest ...any) error
+	Err() error
+}
+
+// checkUpsertedRow drains the result of an INSERT that keeps an existing row
+// and returns the row's subject, payload and headers (SQLite and
+// PostgreSQL), and reports whether the database now holds rec's content.
+// Draining to the end matters: an autocommit statement can still fail after
+// its first row. headers is rec's encoded form.
+func checkUpsertedRow(rows contentRows, rec Record, headers []byte) error {
+	var (
+		subject         string
+		payload, stored []byte
+		n               int
+	)
+	for rows.Next() {
+		if err := rows.Scan(&subject, &payload, &stored); err != nil {
+			return fmt.Errorf("read the stored record: %w", err)
+		}
+		n++
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if n != 1 {
+		return fmt.Errorf("the insert returned %d rows, want the 1 stored record", n)
+	}
+	return checkStoredContent(subject, payload, stored, rec, headers)
+}
+
+// checkStoredContent returns [ErrRecordConflict] unless the stored columns
+// carry rec's content. Headers are compared decoded, both sides from their
+// stored encoding, so key order and an encoder's rewriting of invalid UTF-8
+// never make an identical retry look different.
+func checkStoredContent(subject string, payload, stored []byte, rec Record, headers []byte) error {
+	have := Record{Subject: subject, Payload: payload}
+	want := Record{Subject: rec.Subject, Payload: rec.Payload}
+	if len(stored) > 0 {
+		if err := json.Unmarshal(stored, &have.Headers); err != nil {
+			return fmt.Errorf("decode the stored headers: %w", err)
+		}
+	}
+	if len(headers) > 0 {
+		if err := json.Unmarshal(headers, &want.Headers); err != nil {
+			return fmt.Errorf("decode headers: %w", err)
+		}
+	}
+	if !sameContent(have, want) {
+		return ErrRecordConflict
 	}
 	return nil
 }

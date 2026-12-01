@@ -117,11 +117,20 @@ func (rw *recoverWriter) Write(b []byte) (int, error) {
 // callers (streaming.Shell asserts w.(http.Flusher) before writing SSE
 // events) would fall back to the non-streaming path and return
 // streaming.ErrNoFlusher for every SSE handler behind middleware.Default.
-// Fixes #2960.
+// Fixes #2960. It is [recoverWriter.FlushError] with the error dropped, so
+// a no-op when no writer underneath can flush.
 func (rw *recoverWriter) Flush() {
-	if f, ok := rw.ResponseWriter.(http.Flusher); ok {
-		f.Flush()
-	}
+	_ = rw.FlushError()
+}
+
+// FlushError flushes the underlying writer through
+// [http.ResponseController] and returns its error ([http.ErrNotSupported]
+// when nothing underneath can flush). It is the method
+// http.ResponseController calls on this wrapper: with Flush alone a flush
+// that never happened read as success, so idempotency.HTTPMiddleware
+// recorded a 200 nobody received (#5931).
+func (rw *recoverWriter) FlushError() error {
+	return http.NewResponseController(rw.ResponseWriter).Flush()
 }
 
 // Unwrap returns the underlying http.ResponseWriter so
@@ -431,11 +440,19 @@ func (s *statusWriter) Write(b []byte) (int, error) {
 // type — only the embedded interface's own methods are promoted).
 // streaming.Shell asserts http.Flusher on the writer it
 // receives; without this method, every handler downstream of
-// middleware.Default falls back to the non-streaming path.
+// middleware.Default falls back to the non-streaming path. It is
+// [statusWriter.FlushError] with the error dropped, so a no-op when no
+// writer underneath can flush.
 func (s *statusWriter) Flush() {
-	if f, ok := s.ResponseWriter.(http.Flusher); ok {
-		f.Flush()
-	}
+	_ = s.FlushError()
+}
+
+// FlushError flushes the underlying writer through
+// [http.ResponseController] and returns its error ([http.ErrNotSupported]
+// when nothing underneath can flush), so a flush that did not happen is
+// never reported as success (#5931).
+func (s *statusWriter) FlushError() error {
+	return http.NewResponseController(s.ResponseWriter).Flush()
 }
 
 func toAttrs(kv []any) []slog.Attr {

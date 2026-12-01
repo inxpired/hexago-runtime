@@ -109,17 +109,17 @@ func TestPagination_WindowedCurrent5Of10(t *testing.T) {
 	}))
 
 	want := `<nav class="inline-flex flex-wrap items-center gap-1" aria-label="Pagination">` +
-		`<a href="/items?page=4" class="px-3 py-1 rounded-lg border border-zinc-300 dark:border-zinc-400 text-sm text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 transition-colors duration-150">Prev</a>` +
-		`<a href="/items?page=1" class="px-3 py-1 rounded-lg border border-zinc-300 dark:border-zinc-400 text-sm text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 transition-colors duration-150">1</a>` +
+		`<a href="/items?page=4" class="px-3 py-1 rounded-lg border border-zinc-500 dark:border-zinc-400 text-sm text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 transition-colors duration-150">Prev</a>` +
+		`<a href="/items?page=1" class="px-3 py-1 rounded-lg border border-zinc-500 dark:border-zinc-400 text-sm text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 transition-colors duration-150">1</a>` +
 		`<span class="px-2 py-1 text-sm text-zinc-500 dark:text-zinc-400" aria-hidden="true">…</span>` +
-		`<a href="/items?page=3" class="px-3 py-1 rounded-lg border border-zinc-300 dark:border-zinc-400 text-sm text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 transition-colors duration-150">3</a>` +
-		`<a href="/items?page=4" class="px-3 py-1 rounded-lg border border-zinc-300 dark:border-zinc-400 text-sm text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 transition-colors duration-150">4</a>` +
+		`<a href="/items?page=3" class="px-3 py-1 rounded-lg border border-zinc-500 dark:border-zinc-400 text-sm text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 transition-colors duration-150">3</a>` +
+		`<a href="/items?page=4" class="px-3 py-1 rounded-lg border border-zinc-500 dark:border-zinc-400 text-sm text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 transition-colors duration-150">4</a>` +
 		`<span class="px-3 py-1 rounded-lg border border-primary-700 bg-primary-300/[.55] text-sm text-primary-800 font-semibold dark:border-primary-400 dark:bg-primary-900 dark:text-primary-300" aria-current="page">5</span>` +
-		`<a href="/items?page=6" class="px-3 py-1 rounded-lg border border-zinc-300 dark:border-zinc-400 text-sm text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 transition-colors duration-150">6</a>` +
-		`<a href="/items?page=7" class="px-3 py-1 rounded-lg border border-zinc-300 dark:border-zinc-400 text-sm text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 transition-colors duration-150">7</a>` +
+		`<a href="/items?page=6" class="px-3 py-1 rounded-lg border border-zinc-500 dark:border-zinc-400 text-sm text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 transition-colors duration-150">6</a>` +
+		`<a href="/items?page=7" class="px-3 py-1 rounded-lg border border-zinc-500 dark:border-zinc-400 text-sm text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 transition-colors duration-150">7</a>` +
 		`<span class="px-2 py-1 text-sm text-zinc-500 dark:text-zinc-400" aria-hidden="true">…</span>` +
-		`<a href="/items?page=10" class="px-3 py-1 rounded-lg border border-zinc-300 dark:border-zinc-400 text-sm text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 transition-colors duration-150">10</a>` +
-		`<a href="/items?page=6" class="px-3 py-1 rounded-lg border border-zinc-300 dark:border-zinc-400 text-sm text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 transition-colors duration-150">Next</a>` +
+		`<a href="/items?page=10" class="px-3 py-1 rounded-lg border border-zinc-500 dark:border-zinc-400 text-sm text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 transition-colors duration-150">10</a>` +
+		`<a href="/items?page=6" class="px-3 py-1 rounded-lg border border-zinc-500 dark:border-zinc-400 text-sm text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 transition-colors duration-150">Next</a>` +
 		`</nav>`
 
 	if got != want {
@@ -496,7 +496,7 @@ func TestPagination_TotalLeOneReturnedNodeType(t *testing.T) {
 func TestPagination_ByteIdenticalToGolden(t *testing.T) {
 	const flatLink = `class="px-3 py-1 rounded-lg text-sm text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 transition-colors duration-150"`
 	const flatActive = `class="px-3 py-1 rounded-lg text-sm font-semibold bg-primary-300/[.55] text-primary-800 dark:bg-primary-900 dark:text-primary-300" aria-current="page"`
-	const winLink = `class="px-3 py-1 rounded-lg border border-zinc-300 dark:border-zinc-400 text-sm text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 transition-colors duration-150"`
+	const winLink = `class="px-3 py-1 rounded-lg border border-zinc-500 dark:border-zinc-400 text-sm text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 transition-colors duration-150"`
 	const winActive = `class="px-3 py-1 rounded-lg border border-primary-700 bg-primary-300/[.55] text-sm text-primary-800 font-semibold dark:border-primary-400 dark:bg-primary-900 dark:text-primary-300"`
 	const winEllipsis = `class="px-2 py-1 text-sm text-zinc-500 dark:text-zinc-400" aria-hidden="true"`
 

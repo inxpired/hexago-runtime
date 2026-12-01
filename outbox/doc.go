@@ -24,7 +24,9 @@
 //
 //   - [Record] — one persisted, not-yet-delivered event: an opaque
 //     transport triple (subject, payload, headers) plus bookkeeping.
-//   - [Store] — persist + drain: Enqueue (on the ambient transaction),
+//   - [Store] — persist + drain: Enqueue (on the ambient transaction; one
+//     ID names one immutable message, and different content under a pending
+//     ID returns [ErrRecordConflict], #5930),
 //     Claim (lease pending rows under a fresh lease token), and
 //     MarkDelivered / Requeue / Release, which act only on rows still
 //     leased under the caller's token (#5439).
@@ -58,7 +60,9 @@
 //
 //   - [SQLiteStore] — the SQLite-backed Store over the service's own
 //     database/sql pool: ambient-tx enqueue via
-//     [github.com/inxpired/hexago-runtime/txmanager.SQLTx], a
+//     [github.com/inxpired/hexago-runtime/txmanager.SQLTxFor] (the tx of
+//     that same *sql.DB only; under another database's tx Enqueue returns
+//     [ErrForeignTx] and writes nothing, #5916), a
 //     single-statement atomic UPDATE … RETURNING lease claim
 //     (single-writer SQLite needs no SKIP LOCKED), and an idempotent
 //     boot-time EnsureSchema. Configured via [StoreOption]

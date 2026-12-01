@@ -249,8 +249,8 @@ func TestPicture_LegitimateFormatNotMangled(t *testing.T) {
 // When CacheDir is "", filepath.Join("", name) yields a relative path.
 // Without the read guard, Handler issues os.ReadFile(name) from the process
 // working directory — a file matching the cache key pattern that exists in cwd
-// would be served with image MIME + 1-year immutable Cache-Control headers,
-// even though caching is disabled (CacheDir="").
+// would be served with the image headers, even though caching is disabled
+// (CacheDir="").
 //
 // Design: we change cwd to a temp directory, plant a JPEG-named sentinel file
 // there with distinctive bytes that differ from a real transform, then issue a
@@ -291,7 +291,7 @@ func TestHandler_EmptyCacheDirNoRelativeRead(t *testing.T) {
 		t.Fatalf("no cache file found after prime request: err=%v entries=%v", err, entries)
 	}
 	cacheFile := entries[0]
-	cacheFileName := filepath.Base(cacheFile) // e.g. "abcd1234abcd1234-10.jpeg"
+	cacheFileName := filepath.Base(cacheFile) // "<key>-<settings tag>-10.jpeg"
 
 	// Step 2: change cwd to a fresh temp dir and plant the sentinel there.
 	sentinelDir := t.TempDir()

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -304,16 +305,64 @@ func TestMemStore_ParkAfterStopsServingPoisonRecord(t *testing.T) {
 	}
 }
 
-func TestMemStore_EnqueueReplacesDuplicateID(t *testing.T) {
+// TestMemStore_CommitRechecksConflicts_5930: an ID free when it was
+// buffered can be taken before the scope commits; the commit then stores
+// nothing of the buffer.
+func TestMemStore_CommitRechecksConflicts_5930(t *testing.T) {
+	ctx := context.Background()
 	s := NewMemStore()
-	_ = s.Enqueue(context.Background(), Record{ID: "id-1", Subject: "first"})
-	_ = s.Enqueue(context.Background(), Record{ID: "id-1", Subject: "second"})
-	got, _ := s.Claim(context.Background(), 10)
-	if len(got) != 1 {
-		t.Fatalf("duplicate ID produced %d rows, want 1", len(got))
+	err := s.WithTx(ctx, func(txCtx context.Context) error {
+		for _, id := range []string{"id-1", "id-2"} {
+			if err := s.Enqueue(txCtx, Record{ID: id, Subject: "buffered"}); err != nil {
+				return err
+			}
+		}
+		// Another writer, outside the scope, takes id-2.
+		return s.Enqueue(ctx, Record{ID: "id-2", Subject: "winner"})
+	})
+	if !errors.Is(err, ErrRecordConflict) || !strings.Contains(err.Error(), "id-2") {
+		t.Fatalf("WithTx = %v, want ErrRecordConflict naming id-2", err)
 	}
-	if got[0].Subject != "second" {
-		t.Fatalf("duplicate ID subject = %q, want %q (not replaced)", got[0].Subject, "second")
+	got, _ := s.Claim(ctx, 10)
+	if len(got) != 1 || got[0].ID != "id-2" || got[0].Subject != "winner" {
+		t.Fatalf("Claim = %v, want only the outside writer's id-2: the commit must apply all or nothing", got)
+	}
+}
+
+// TestMemStore_KeepsItsOwnCopy_5930: a caller that reuses its buffers, or a
+// claimer that edits what it was handed, cannot change a stored record.
+func TestMemStore_KeepsItsOwnCopy_5930(t *testing.T) {
+	ctx := context.Background()
+	s := NewMemStore()
+	payload, headers := []byte("v1"), map[string]string{"k": "v1"}
+	if err := s.Enqueue(ctx, Record{ID: "id-1", Subject: "s", Payload: payload, Headers: headers}); err != nil {
+		t.Fatalf("Enqueue: %v", err)
+	}
+	payload[1], headers["k"] = '2', "v2"
+	got, _ := s.Claim(ctx, 1)
+	if len(got) != 1 || string(got[0].Payload) != "v1" || got[0].Headers["k"] != "v1" {
+		t.Fatalf("Claim = %v, want the record as enqueued", got)
+	}
+	got[0].Payload[1], got[0].Headers["k"] = '3', "v3"
+	same := Record{ID: "id-1", Subject: "s", Payload: []byte("v1"), Headers: map[string]string{"k": "v1"}}
+	if err := s.Enqueue(ctx, same); err != nil {
+		t.Fatalf("identical re-Enqueue after the claimer edited its copy: %v", err)
+	}
+}
+
+// TestMemStore_IdenticalRetryLeavesAParkedRecordParked_5930: a retry no
+// longer resets Attempts; Unpark does.
+func TestMemStore_IdenticalRetryLeavesAParkedRecordParked_5930(t *testing.T) {
+	ctx := context.Background()
+	s := NewMemStore(WithParkAfter(1))
+	if err := s.Enqueue(ctx, Record{ID: "id-1", Subject: "s", Attempts: 1}); err != nil {
+		t.Fatalf("Enqueue: %v", err)
+	}
+	if err := s.Enqueue(ctx, Record{ID: "id-1", Subject: "s"}); err != nil {
+		t.Fatalf("retry: %v", err)
+	}
+	if got, _ := s.Claim(ctx, 10); len(got) != 0 {
+		t.Fatalf("Claim = %v, want nothing: the retry reset the parked record", got)
 	}
 }
 

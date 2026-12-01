@@ -47,19 +47,39 @@
 //
 // Cache-on-first-request. The first hit for a given (source, width,
 // format) decodes + resizes + encodes and writes the result under
-// CacheDir as `<sha-of-source>-<width>.<format>`. Subsequent hits
-// serve the cached file with a 1-year immutable Cache-Control. The
-// cache survives process restarts; bumping the source mtime
-// invalidates the cache (the sha is computed over source-bytes, so
-// edits-in-place change the key).
+// CacheDir as `<sha-of-source>-<width>.<format>`, or, for a Format that
+// implements [CacheKeyer] (the built-in JPEG does),
+// `<sha-of-source>-<settings-tag>-<width>.<format>`, so pipelines that
+// share a CacheDir with different encoder settings do not serve each
+// other's files. Subsequent hits serve the cached file. The cache
+// survives process restarts; bumping the source mtime invalidates it
+// (the sha is computed over source-bytes, so edits-in-place change the
+// key).
+//
+// HTTP caching. A variant URL names the source, a width and a format, so
+// it stays the same when the bytes behind it change (a source edit, new
+// encoder settings). Every variant is therefore served with
+// `Cache-Control: public, max-age=0, must-revalidate` and a strong ETag
+// computed from the bytes served: a browser or CDN keeps the copy but asks
+// before using it again, and gets 304 with no body while the bytes are
+// unchanged (issue #5920). HEAD and Range requests are answered too
+// (net/http.ServeContent).
+//
+// Set CacheDir. A 304 saves the transfer, not the work: the handler needs
+// the variant's bytes to compute the ETag. With CacheDir empty, or while a
+// cache write keeps failing, every conditional request runs the whole
+// decode, resize and encode again. A custom Loader is also read again, to
+// recompute the source key, on the first request after that key's 30 s memo
+// has expired.
 //
 // Eviction of orphaned variants. When an in-place source edit is
 // detected (the default filesystem loader's key memo sees a new
 // modtime and recomputes a different content-hash key), Handler
-// best-effort removes every `<old-hash>-<width>.<format>` file for
-// the OLD key across the Pipeline's full Widths × Formats set before
-// serving the new content — so CacheDir does not grow unbounded
-// across repeated in-place re-uploads (issue #4389). Removal errors
+// best-effort removes the OLD key's variant file for every entry of
+// the Pipeline's full Widths × Formats set, under the current encoder
+// settings, before serving the new content — so CacheDir does not grow
+// unbounded across repeated in-place re-uploads (issue #4389). Files
+// written under earlier encoder settings stay on disk. Removal errors
 // are logged and otherwise ignored; eviction is a disk-reclamation
 // nicety, never a request-path failure. Eviction only applies to the
 // default filesystem loader (custom Loaders don't expose a
@@ -68,8 +88,9 @@
 // Why on-demand and not pre-warm at boot. Pre-warming a 1M-image
 // catalog at boot would push RTO past any sane bound. On-demand
 // transform amortizes the cost across actual user requests; an
-// edge-CDN in front (Cloudflare, Fastly) absorbs the spike on first
-// access and serves the cached bytes from the edge thereafter. For
+// edge-CDN in front (Cloudflare, Fastly) can keep the cached bytes and,
+// following the headers above, revalidates them with this handler, which
+// then answers 304 without sending the body again. For
 // a small portfolio site, manually pre-warming the 5–20 images that
 // ever render is always an option (call Handler against each variant
 // at deploy time).
@@ -87,7 +108,6 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"image"
 	_ "image/gif" // decode-only registration
 	"image/jpeg"
@@ -120,10 +140,28 @@ import (
 // Built-in: JPEG. Other formats are intentionally consumer-supplied
 // so the substrate stays free of optional deps — a hexago consumer
 // who only needs JPEG output never pulls a WebP encoder.
+//
+// A Format whose output depends on settings (quality, speed, lossless)
+// should also implement [CacheKeyer].
 type Format interface {
 	Name() string
 	MIMEType() string
 	Encode(w io.Writer, img image.Image) error
+}
+
+// CacheKeyer is an optional interface of a [Format]. A Format that
+// implements it keeps the disk-cached variants of different settings apart
+// (issue #5921). Without it the cache file name depends only on the source
+// bytes, the width and the Format name, so pipelines that share a CacheDir
+// serve each other's files whatever their settings are.
+//
+// CacheKey returns a string describing every setting that changes the
+// encoded bytes, for example "q75-lossless". Any characters are allowed:
+// the file name carries a short hash of it. An empty string means "no
+// settings". A struct that wraps a value by embedding the Format interface
+// does not promote that value's CacheKey; declare it on the wrapper.
+type CacheKeyer interface {
+	CacheKey() string
 }
 
 // JPEG returns the built-in JPEG Format with the given quality (1–100).
@@ -150,6 +188,10 @@ func (jpegFormat) MIMEType() string { return "image/jpeg" }
 func (j jpegFormat) Encode(w io.Writer, img image.Image) error {
 	return jpeg.Encode(w, img, &jpeg.Options{Quality: j.quality})
 }
+
+// CacheKey implements [CacheKeyer]: JPEG variants encoded at different
+// qualities are cached in different files.
+func (j jpegFormat) CacheKey() string { return "q" + strconv.Itoa(j.quality) }
 
 // Pipeline configures one image-transform pipeline. Source is the
 // path to the source image on disk (or a key the consumer's
@@ -260,8 +302,10 @@ const customKeyTTL = 30 * time.Second
 //     of a modtime check, so a warm hit does not re-fetch and re-hash the
 //     source on every request; an in-place source edit is picked up once
 //     the TTL lapses (issue #5432).
-//  3. On cache hit, serves the cached bytes with the right MIME and
-//     a 1-year immutable Cache-Control.
+//  3. On cache hit, serves the cached bytes with the right MIME, a
+//     strong ETag over those bytes and `Cache-Control: public, max-age=0,
+//     must-revalidate`; a request whose If-None-Match names that ETag gets
+//     304 (issue #5920). A miss is served with the same headers.
 //  4. On cache miss, decodes the source, resizes to width preserving
 //     aspect ratio (height computed from source aspect), encodes via
 //     the requested Format, writes both to the cache and the response.
@@ -372,12 +416,12 @@ func newHandler(p Pipeline, now func() time.Time) http.Handler {
 				}
 				// stat error (file gone): useCache stays true — serve cache.
 				if useCache {
-					cp := filepath.Join(p.CacheDir, fmt.Sprintf("%s-%d.%s", memo.key, width, sanitizeFormatName(format.Name())))
+					cp := filepath.Join(p.CacheDir, variantFile(memo.key, width, format))
 					mu.RLock()
 					fastCached, _ := os.ReadFile(cp)
 					mu.RUnlock()
 					if len(fastCached) > 0 {
-						writeImage(w, format.MIMEType(), fastCached)
+						writeImage(w, r, format.MIMEType(), fastCached)
 						return
 					}
 				}
@@ -407,7 +451,7 @@ func newHandler(p Pipeline, now func() time.Time) http.Handler {
 			// reclaim the previous key's now-unreachable variant files.
 			evictStaleVariants(p.CacheDir, staleKey, p.Widths, p.Formats, mu)
 		}
-		cachePath := filepath.Join(p.CacheDir, fmt.Sprintf("%s-%d.%s", key, width, sanitizeFormatName(format.Name())))
+		cachePath := filepath.Join(p.CacheDir, variantFile(key, width, format))
 
 		// Try the cache under a read lock — concurrent cache-hit reads do
 		// not block each other; only cache writes require the exclusive lock.
@@ -420,7 +464,7 @@ func newHandler(p Pipeline, now func() time.Time) http.Handler {
 			mu.RUnlock()
 		}
 		if len(cached) > 0 {
-			writeImage(w, format.MIMEType(), cached)
+			writeImage(w, r, format.MIMEType(), cached)
 			return
 		}
 		data, err := transform(p.Source, p.Loader, width, format)
@@ -445,7 +489,7 @@ func newHandler(p Pipeline, now func() time.Time) http.Handler {
 			}
 			mu.Unlock()
 		}
-		writeImage(w, format.MIMEType(), data)
+		writeImage(w, r, format.MIMEType(), data)
 	})
 }
 
@@ -526,14 +570,14 @@ func cachedCacheKey(source string, loader func(string) (io.ReadCloser, error), k
 	return key, nil
 }
 
-// evictStaleVariants best-effort removes every cached variant file for a
+// evictStaleVariants best-effort removes the cached variant files of a
 // previous content-hash key once Handler has confirmed a NEW key for the
-// same source (an in-place edit). Cached files are named
-// "<key>-<width>.<format>"; widths × formats is the complete addressable
-// set of variants Handler could ever have written for a given key, so
-// removing that full cross product for oldKey reclaims all of the
-// now-unreachable bytes regardless of which specific width/format
-// combinations were actually requested before the edit (issue #4389).
+// same source (an in-place edit). Cached files are named by variantFile;
+// widths × formats is the complete set of variants this Pipeline can write
+// for a given key, so removing that full cross product for oldKey reclaims
+// them regardless of which specific width/format combinations were actually
+// requested before the edit (issue #4389). Files written under other
+// encoder settings (an earlier quality) are not addressed and stay on disk.
 //
 // Removal errors (already absent, permission issue, etc.) are logged and
 // otherwise ignored — eviction is a disk-reclamation nicety, never a
@@ -547,7 +591,7 @@ func evictStaleVariants(cacheDir, oldKey string, widths []int, formats []Format,
 	defer mu.Unlock()
 	for _, width := range widths {
 		for _, format := range formats {
-			stale := filepath.Join(cacheDir, fmt.Sprintf("%s-%d.%s", oldKey, width, sanitizeFormatName(format.Name())))
+			stale := filepath.Join(cacheDir, variantFile(oldKey, width, format))
 			if err := os.Remove(stale); err != nil && !os.IsNotExist(err) {
 				log.Printf("images: cache evict %s: %v", stale, err)
 			}
@@ -714,6 +758,20 @@ func sanitizeFormatName(name string) string {
 	// filepath.Base, so that "x/../../etc/passwd" is correctly cleaned on all
 	// platforms, not just Unix.
 	return filepath.Base(filepath.FromSlash(name))
+}
+
+// variantFile is the cache file name of one variant:
+// "<key>-<width>.<format>", or "<key>-<tag>-<width>.<format>" for a Format
+// with a non-empty [CacheKeyer.CacheKey]. The tag is a hex hash prefix of
+// that string, so it is always safe in a file name (issue #5921).
+func variantFile(key string, width int, f Format) string {
+	if k, ok := f.(CacheKeyer); ok {
+		if settings := k.CacheKey(); settings != "" {
+			sum := sha256.Sum256([]byte(settings))
+			key += "-" + hex.EncodeToString(sum[:4])
+		}
+	}
+	return key + "-" + strconv.Itoa(width) + "." + sanitizeFormatName(f.Name())
 }
 
 // Decompression-bomb defenses for transform: a source image is decoded
@@ -1034,14 +1092,20 @@ func pickFormat(name string, formats []Format) (Format, bool) {
 	return nil, false
 }
 
-func writeImage(w http.ResponseWriter, mime string, data []byte) {
+// writeImage serves one variant. The URL does not change with the bytes, so
+// the response must be revalidated before reuse; the ETag is a hash of the
+// bytes served, and http.ServeContent answers a matching If-None-Match with
+// 304 and sets Content-Length (issue #5920).
+func writeImage(w http.ResponseWriter, r *http.Request, mime string, data []byte) {
+	sum := sha256.Sum256(data)
 	w.Header().Set("Content-Type", mime)
 	// Defence-in-depth: stop a browser MIME-sniffing the body into a
 	// different type. Consistent with serveassets.
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
-	_, _ = w.Write(data)
+	w.Header().Set("Cache-Control", "public, max-age=0, must-revalidate")
+	w.Header().Set("ETag", `"`+hex.EncodeToString(sum[:16])+`"`)
+	// A zero modtime sends no Last-Modified: the ETag is the only validator.
+	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(data))
 }
 
 // htmlAttrEscape minimally escapes characters dangerous in a

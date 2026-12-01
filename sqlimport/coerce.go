@@ -112,9 +112,14 @@ func parseTimestampString(s string, layouts []string) (time.Time, error) {
 //     "1.005" both yield 101. Source column is FLOAT / DOUBLE storing
 //     dollars/rupiah; this is the legacy schema's "decimal stored as
 //     float" pattern.
-//   - float32 — converted to float64 and handled identically to the
-//     float64 case above (issue #3930). Source column is a
-//     single-precision FLOAT.
+//   - float32 — rounded by the same rule as float64 (issue #3930). When
+//     the shortest decimal representation at float32 precision has three
+//     or more fractional digits, that form is rounded, so float32(1.005)
+//     also yields 101 (issue #5924). Otherwise the exact stored value is
+//     rounded, because at large magnitudes the shortest float32 form
+//     drops cents the column holds (float32(1500000.125) shortens to
+//     1500000.1) and above 2^24 it can name a different integer. Source
+//     column is a single-precision FLOAT.
 //   - string / []byte — parsed as decimal. Whitespace, leading "Rp",
 //     "$", and grouping separators ("," "." or "_") are stripped.
 //     The result is interpreted as minor units when integer (no
@@ -143,6 +148,12 @@ func parseTimestampString(s string, layouts []string) (time.Time, error) {
 // Indonesian convention) are NOT auto-handled here; the caller should
 // normalize first.
 //
+// These rules guess the convention from the text. For a column whose
+// currency is known, such as one holding the output of
+// [github.com/inxpired/hexago-runtime/money.FormatTotal], use
+// [CoerceMoneyCurrency]: CoerceMoney reads "Rp 5.000" as 500 and rejects
+// "$1,234.56".
+//
 // Errors:
 //
 //   - [ErrColumnMissing] if col isn't in the row.
@@ -168,7 +179,17 @@ func CoerceMoney(row map[string]any, col string) (int64, error) {
 	case float64:
 		return roundFloatToCents(x)
 	case float32:
-		return roundFloatToCents(float64(x))
+		// The shortest 32-bit form is used only when it has a third
+		// fractional digit to round on: widened to float64, float32(1.005)
+		// reads 1.00499999523... and rounds down (#5924). A shorter 32-bit
+		// form can drop digits the value holds exactly (1500000.125 reads
+		// 1500000.1, 123456792 reads 123456790), so those keep 64 bits.
+		f := float64(x)
+		bitSize := 64
+		if _, frac, _ := strings.Cut(strconv.FormatFloat(f, 'f', -1, 32), "."); len(frac) >= 3 {
+			bitSize = 32
+		}
+		return roundFloatToCentsAt(f, bitSize)
 	case string:
 		return parseMoneyString(x)
 	case []byte:
@@ -209,11 +230,18 @@ var ErrMoneyOverflow = errors.New("sqlimport: money value overflows int64")
 // limit — is an overflow by magnitude; all are surfaced uniformly as
 // ErrMoneyOverflow.
 func roundFloatToCents(f float64) (int64, error) {
+	return roundFloatToCentsAt(f, 64)
+}
+
+// roundFloatToCentsAt is [roundFloatToCents] for a value of the given
+// source precision: bitSize (32 or 64) selects the shortest decimal
+// representation that round-trips at that precision.
+func roundFloatToCentsAt(f float64, bitSize int) (int64, error) {
 	// Reject NaN / ±Inf — they must never silently yield 0 or MinInt64.
 	if math.IsNaN(f) || math.IsInf(f, 0) {
 		return 0, fmt.Errorf("%w: float is %v", ErrMoneyOverflow, f)
 	}
-	s := strconv.FormatFloat(f, 'f', -1, 64)
+	s := strconv.FormatFloat(f, 'f', -1, bitSize)
 	if !strings.Contains(s, ".") {
 		s += ".00"
 	}

@@ -242,6 +242,13 @@ func methodSafeToRetry(req *http.Request) bool {
 // bodies that want retries should set GetBody explicitly before
 // dispatching.
 //
+// # Request-body close
+//
+// A call that ends before it reaches base (a spent caller budget, an open
+// breaker) closes the request body, as [http.RoundTripper] requires. Once an
+// attempt has been handed to base, base owns that body and this transport
+// does not close it.
+//
 // # Response-body close on retry
 //
 // When an attempt returns a 5xx and the transport will retry, the
@@ -301,6 +308,19 @@ func (e errStatus5xx) Error() string {
 // composition order, status-code success/failure split, body retry
 // handling, and connection-leak guarantees.
 func (t *resilientTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	// The RoundTripper contract: the request body is closed on every path,
+	// errors included (#5935). The first hand-off to base moves that duty to
+	// base; a return (or panic) before it closes the body here. One flag
+	// covers every early exit, the Retry helper's own ctx check among them.
+	delegated := false
+	if body := req.Body; body != nil {
+		defer func() {
+			if !delegated {
+				_ = body.Close()
+			}
+		}()
+	}
+
 	// (1) ctx pre-check. A call whose caller budget is already spent
 	// should NOT burn breaker state; surface the ctx error before we touch
 	// the FSM. A deadline that has passed with its ctx timer not yet fired
@@ -494,6 +514,7 @@ func (t *resilientTransport) RoundTrip(req *http.Request) (*http.Response, error
 			}
 		}()
 
+		delegated = true                          // base owns the request body from here (#5935)
 		resp, err := t.base.RoundTrip(attemptReq) //nolint:bodyclose // closed via closeLast() on retry, or by caller after RoundTrip returns
 		// The timer stops as soon as the headers arrive; the cause is read
 		// before any release(nil) can overwrite it.

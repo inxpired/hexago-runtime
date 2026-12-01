@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/nats-io/nats.go"
@@ -291,15 +292,36 @@ type NATSBus struct {
 	// ensureJetStream (jetstream.go). jsConsumers holds the live
 	// durable-consumer ConsumeContexts by event name (guarded by mu);
 	// jsBinding marks events whose consumer bind is still being retried
-	// by a background rebind loop (guarded by mu); jsDone is closed by
-	// Close to stop rebind loops.
+	// by a background rebind loop (guarded by mu); jsLost marks events whose
+	// durable was deleted while this bus consumed it, never bound again
+	// (guarded by mu); jsMissed marks the bound events whose durable the last
+	// periodic check to get an answer did not find (guarded by mu); jsDone is closed by Close to stop rebind loops.
 	js          jetstream.JetStream
 	jsCfg       *JetStreamConfig
 	jsMu        sync.Mutex
 	jsReady     bool
 	jsConsumers map[string]jetstream.ConsumeContext
 	jsBinding   map[string]bool
+	jsLost      map[string]bool
+	jsMissed    map[string]bool
 	jsDone      chan struct{}
+
+	// jsLeaseWarnOnce gates the per-bus warn emitted when the provisioning
+	// lease bucket cannot be used (#5929).
+	jsLeaseWarnOnce sync.Once
+
+	// jsClashes holds, by event name, the durable claims this bus is
+	// refused, and jsUnlabelledSince when a refused event's durable was
+	// first seen without its owner's label (both guarded by mu); the health
+	// check reports the clashes (#5928). jsClaimLocks serializes claims of
+	// one unlabelled durable, jsLabelsUnsupported latches on a server that
+	// drops consumer metadata, and jsLookupIsDenied on an account that may
+	// not look consumers up.
+	jsClashes           map[string]jsClashError
+	jsUnlabelledSince   map[string]time.Time
+	jsClaimLocks        sync.Map
+	jsLabelsUnsupported atomic.Bool
+	jsLookupIsDenied    atomic.Bool
 
 	mu       sync.RWMutex
 	handlers map[string][]Handler
@@ -366,6 +388,10 @@ var _ rawPublisher = (*NATSBus)(nil)
 // in the background) so the caller can still start its HTTP server and
 // surface the outage through /readyz rather than os.Exit-ing. See the
 // NATSConfig.FailFast godoc for the full rationale.
+//
+// With [NATSConfig.JetStream] set, a boot that cannot provision the stream
+// only because another instance holds its lease, or because the broker was
+// too slow to finish the update (#5929), logs a warning and succeeds.
 //
 // Returns a non-nil error when:
 //   - cfg.URL is empty
@@ -498,11 +524,20 @@ func NewNATS(logger *slog.Logger, cfg NATSConfig, registry Registry) (*NATSBus, 
 			ctx, cancel := context.WithTimeout(context.Background(), jsProvisionTimeout)
 			err := b.ensureJetStream(ctx)
 			cancel()
-			if err != nil {
+			switch {
+			case errors.Is(err, errJSProvisionDeferred):
+				// Another instance holds the lease, or the broker was too
+				// slow (#5929): the next attempt retries.
+				logger.Warn("eventbus: JetStream stream not provisioned yet — the next publish or consumer bind retries",
+					"stream", b.jsCfg.Stream,
+					"err", err,
+				)
+			case err != nil:
 				nc.Close()
 				return nil, err
 			}
 		}
+		go b.reconcileJetStreamLoop(b.jsCfg.reconcileEvery)
 	}
 	return b, nil
 }
@@ -520,7 +555,11 @@ func NewNATS(logger *slog.Logger, cfg NATSConfig, registry Registry) (*NATSBus, 
 // error naks for redelivery, and a permanent failure terms. See
 // [JetStreamConfig] for the ack-wait/max-deliver knobs and the durable
 // naming (queue-group semantics map onto the durable's load-balanced
-// delivery).
+// delivery). A durable another queue group or event already owns is
+// refused: the handler receives nothing and [NATSBus.HealthCheck] fails
+// (#5928). A durable deleted while the bus consumes it is not created again,
+// not even by a later Subscribe: the handler receives nothing and the health
+// check fails until the app is restarted.
 //
 // If installing the NATS subscription fails the error is logged but
 // not returned — Bus.Subscribe doesn't return errors (matching
@@ -558,7 +597,7 @@ func (b *NATSBus) Subscribe(eventName string, h Handler) {
 		// that is down at boot (degrade-and-report mode) binds on
 		// recovery instead of failing silently forever — mirroring how
 		// core nats.Subscribe queues the subscription client-side.
-		if b.jsConsumers[eventName] != nil || b.jsBinding[eventName] {
+		if b.jsConsumers[eventName] != nil || b.jsBinding[eventName] || b.jsLost[eventName] {
 			return
 		}
 		b.jsBinding[eventName] = true
@@ -836,7 +875,9 @@ func (b *NATSBus) Publish(ctx context.Context, event DomainEvent) error {
 // of the bus's own [JetStreamConfig.Subjects] that gets no stream
 // response first re-provisions the stream and retries once (#5417): the
 // stream was deleted, or another replica stripped the subject, after this
-// bus cached it as ready. Without
+// bus cached it as ready. Provisioning that cannot finish because another
+// instance holds the stream's lease (#5929, see [JetStreamConfig]) is
+// returned as an error too, so the record is retried. Without
 // JetStream the publish is core-NATS fire-and-forget (buffer acceptance
 // only), preserving the pre-JetStream contract.
 //
@@ -1271,8 +1312,11 @@ func (b *NATSBus) Close() error {
 func (b *NATSBus) Conn() *nats.Conn { return b.nc }
 
 // HealthCheck returns a [healthz.Check] that reports NATS connection
-// health. The returned check is suitable for registration with
-// healthz.Registry:
+// health and, under JetStream, fails while a subscriber of this bus is
+// refused its durable consumer because another queue group or event owns
+// that name (#5928), and from the moment the bus learns that a durable it
+// consumed was deleted (see [JetStreamConfig]) until the app is restarted. The returned check is suitable for registration
+// with healthz.Registry:
 //
 //	readyz.Register(bus.HealthCheck("nats"))
 //
@@ -1290,7 +1334,7 @@ func (b *NATSBus) HealthCheck(name string) healthzCheck {
 	if name == "" {
 		name = "nats"
 	}
-	return natsHealthCheck{name: name, nc: b.nc}
+	return natsHealthCheck{name: name, nc: b.nc, bus: b}
 }
 
 // healthzCheck is the minimal interface from healthz that
@@ -1307,16 +1351,18 @@ type healthzCheck interface {
 // natsHealthCheck is the concrete Check returned by NATSBus.HealthCheck.
 // Implements the healthzCheck interface (and therefore healthz.Check)
 // without importing healthz — keeping the eventbus package
-// free of the healthz dependency.
+// free of the healthz dependency. Every field is comparable, so a caller may
+// compare checks or key a map by them.
 type natsHealthCheck struct {
 	name string
 	nc   *nats.Conn
+	bus  *NATSBus // asked for its deleted and refused durable consumers
 }
 
 // Name returns the registered label of this health check (used by the healthz registry to identify the probe).
 func (c natsHealthCheck) Name() string { return c.name }
 
-// Probe checks the NATS connection status and returns an error if the connection is not in the CONNECTED state.
+// Probe returns an error if the NATS connection is not in the CONNECTED state, if a JetStream subscriber's durable consumer was deleted while the bus consumed it, or if one is refused its durable consumer (#5928).
 func (c natsHealthCheck) Probe(ctx context.Context) error {
 	if c.nc == nil {
 		return errors.New("nats.Conn is nil")
@@ -1324,11 +1370,10 @@ func (c natsHealthCheck) Probe(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	status := c.nc.Status()
-	if status == nats.CONNECTED {
-		return nil
+	if status := c.nc.Status(); status != nats.CONNECTED {
+		return fmt.Errorf("nats not connected: status=%s", status)
 	}
-	return fmt.Errorf("nats not connected: status=%s", status)
+	return errors.Join(c.bus.jsLostErr(), c.bus.jsClashErr())
 }
 
 // makeMsgHandler builds the nats.MsgHandler for the core-NATS subscribe

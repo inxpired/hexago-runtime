@@ -94,8 +94,8 @@ func TestHandler_TransformsAndCaches(t *testing.T) {
 	if got := rec.Header().Get("Content-Type"); got != "image/jpeg" {
 		t.Errorf("Content-Type = %q want image/jpeg", got)
 	}
-	if got := rec.Header().Get("Cache-Control"); !strings.Contains(got, "max-age=31536000") {
-		t.Errorf("Cache-Control = %q want 1y immutable", got)
+	if got := rec.Header().Get("Cache-Control"); got != "public, max-age=0, must-revalidate" {
+		t.Errorf("Cache-Control = %q want revalidation", got)
 	}
 	if rec.Body.Len() == 0 {
 		t.Error("empty body")

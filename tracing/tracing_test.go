@@ -175,8 +175,18 @@ func TestInit_StdoutExporterRoundtrip(t *testing.T) {
 	if !span.SpanContext().HasSpanID() {
 		t.Errorf("expected non-zero SpanID after Init(ExporterStdout)")
 	}
-	if trace.SpanFromContext(ctx) != span {
-		t.Errorf("StartSpan should attach span to returned context")
+	assertSameSpan(t, trace.SpanFromContext(ctx), span)
+}
+
+// assertSameSpan checks, by span context, that got (read back from a context)
+// is the span want. Comparing the two Span values panics for a span the
+// sampler dropped: the SDK returns a value type there that holds a TraceState,
+// which is not comparable (#5925).
+func assertSameSpan(t *testing.T, got, want trace.Span) {
+	t.Helper()
+	if !got.SpanContext().Equal(want.SpanContext()) {
+		t.Errorf("StartSpan should attach span to returned context: got span %s, want %s",
+			got.SpanContext().SpanID(), want.SpanContext().SpanID())
 	}
 }
 

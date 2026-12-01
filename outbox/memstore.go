@@ -1,7 +1,11 @@
 package outbox
 
 import (
+	"bytes"
 	"context"
+	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -51,16 +55,13 @@ type memBacking struct {
 // interface hides from callers.
 type memRow struct {
 	rec Record
-	// origin is the writer identity stamped at the first insert (set once,
-	// like the adapters' column). It lives here, not on rec, so an upsert
-	// (insertLocked replaces rec) can never overwrite it.
+	// origin is the writer identity stamped at insert (set once, like the
+	// adapters' column); a re-enqueue of a pending ID never changes the row.
 	origin      string
 	delivered   bool
 	leasedUntil time.Time
 	// leaseToken is the token of the Claim that holds (or last held) the
-	// lease; "" when never claimed or requeued. It lives here, not on
-	// rec, so an upsert (insertLocked replaces rec) preserves the lease
-	// state exactly like the SQL adapters' ON CONFLICT clause does.
+	// lease; "" when never claimed or requeued.
 	leaseToken string
 }
 
@@ -156,7 +157,10 @@ func (s *MemStore) visibleLocked(row *memRow) bool {
 // Records Enqueued (via [MemStore.Enqueue], including through an
 // [EnqueueBus] wired to this store) during fn are buffered and become
 // visible to [MemStore.Claim] only if fn returns nil; a non-nil error —
-// or a panic — discards them.
+// or a panic — discards them. The buffer is applied all or nothing: when
+// another writer has meanwhile taken one of its IDs with different content,
+// WithTx stores none of them and returns an error wrapping
+// [ErrRecordConflict].
 //
 // This models the atomicity the real SQL/Mongo adapters get for free from
 // their ambient database transaction: enqueue-on-commit, nothing-on-
@@ -171,36 +175,71 @@ func (s *MemStore) WithTx(ctx context.Context, fn func(ctx context.Context) erro
 		return err // buffer discarded — rollback
 	}
 	s.mu.Lock()
+	defer s.mu.Unlock()
+	if i := slices.IndexFunc(tx.buf, func(b memTxRec) bool { return s.conflictsLocked(b.rec) }); i >= 0 {
+		return fmt.Errorf("outbox: commit %s: %w", tx.buf[i].rec.ID, ErrRecordConflict)
+	}
 	for _, b := range tx.buf {
 		s.insertLocked(b.rec, b.origin)
 	}
-	s.mu.Unlock()
 	return nil
 }
 
 // Enqueue persists rec. When ctx carries a [WithTx] scope for this store,
 // rec is buffered and committed only when that scope returns nil;
-// otherwise it is written immediately (auto-commit). Never returns an
-// error — the in-memory store cannot fail an insert; the signature
-// matches [Store] so real adapters that CAN fail share the contract.
+// otherwise it is written immediately (auto-commit). The store keeps its
+// own copy of Payload and Headers. Re-enqueueing a pending ID follows the
+// [Store] rule: identical content changes nothing, different content (from
+// the pending record, or from one buffered in the same scope) returns an
+// error wrapping [ErrRecordConflict] (#5930). It fails in no other way.
 func (s *MemStore) Enqueue(ctx context.Context, rec Record) error {
-	if tx, ok := ctx.Value(memTxKey{s.memBacking}).(*memTx); ok {
+	rec = cloneRecord(rec)
+	tx, inTx := ctx.Value(memTxKey{s.memBacking}).(*memTx)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	conflict := s.conflictsLocked(rec)
+	if inTx && !conflict {
+		conflict = slices.ContainsFunc(tx.buf, func(b memTxRec) bool {
+			return b.rec.ID == rec.ID && !sameContent(b.rec, rec)
+		})
+	}
+	if conflict {
+		return fmt.Errorf("outbox: enqueue %s: %w", rec.ID, ErrRecordConflict)
+	}
+	if inTx {
 		tx.buf = append(tx.buf, memTxRec{rec: rec, origin: s.origin})
 		return nil
 	}
-	s.mu.Lock()
 	s.insertLocked(rec, s.origin)
-	s.mu.Unlock()
 	return nil
 }
 
-// insertLocked adds rec stamped with origin, or replaces the record of an
-// existing ID, which KEEPS the origin of its first insert. rec.Origin is
-// output-only and discarded here. Caller holds s.mu.
+// cloneRecord copies rec's Payload and Headers (nil stays nil), so a caller
+// that reuses its buffers cannot change a stored record.
+func cloneRecord(rec Record) Record {
+	rec.Payload = bytes.Clone(rec.Payload)
+	rec.Headers = maps.Clone(rec.Headers)
+	return rec
+}
+
+// conflictsLocked reports whether a pending record holds rec's ID with other
+// content. A delivered row no longer holds its ID. Caller holds s.mu.
+func (s *MemStore) conflictsLocked(rec Record) bool {
+	row, ok := s.byID[rec.ID]
+	return ok && !row.delivered && !sameContent(row.rec, rec)
+}
+
+// insertLocked adds rec stamped with origin. A pending row with the ID stays
+// untouched (the caller has checked that the content matches); a delivered
+// one is replaced by a fresh row, as on the adapters, which delete a
+// delivered row. rec.Origin is output-only and discarded here. Caller holds
+// s.mu.
 func (s *MemStore) insertLocked(rec Record, origin string) {
 	rec.Origin = ""
-	if existing, ok := s.byID[rec.ID]; ok {
-		existing.rec = rec
+	if row, ok := s.byID[rec.ID]; ok {
+		if row.delivered {
+			*row = memRow{rec: rec, origin: origin}
+		}
 		return
 	}
 	row := &memRow{rec: rec, origin: origin}
@@ -250,7 +289,7 @@ func (s *MemStore) Claim(_ context.Context, n int) ([]Record, error) {
 	for _, row := range candidates {
 		row.leasedUntil = leaseUntil
 		row.leaseToken = token
-		rec := row.rec
+		rec := cloneRecord(row.rec)
 		rec.LeaseToken = token
 		if s.origin != "" {
 			rec.Origin = row.origin // reported by scoped views only
