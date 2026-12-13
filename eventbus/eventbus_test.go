@@ -1,6 +1,7 @@
 package eventbus
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -10,7 +11,118 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/nats-io/nats.go"
 )
+
+// piiSentinel is a marker string that stands in for real PII (an email,
+// a token, a customer name) that might end up embedded in a panic value —
+// e.g. `panic(fmt.Sprintf("invalid record: %+v", customerRecord))`. The
+// tests below assert this sentinel never reaches an error string or a log
+// line, only the panic's Go *type*.
+const piiSentinel = "user@example.com-super-secret-pii-9f3c1b"
+
+// piiPanicValue is a struct type (not a plain string) so its %T rendering
+// ("eventbus.piiPanicValue") is unambiguous and can't accidentally overlap
+// with the sentinel text.
+type piiPanicValue struct {
+	Payload string
+}
+
+// TestLocalBus_CallHandler_PanicRecovery_DoesNotLeakRawValue is the
+// regression backstop for a leak. An earlier change hardened the HTTP
+// (middleware.Recover) and gRPC (grpcserver.RecoveryInterceptor)
+// panic-recovery paths to log only the panic's Go type (`panic_type`,
+// via %T), never the raw recovered value (%v) — because a panic payload
+// built from request/event data can carry PII. LocalBus.callHandler and
+// NATSBus.callNATSHandler reintroduced the raw-value leak. This test pins
+// the design property for the in-memory (LocalBus) path: neither the
+// returned error nor the log output may contain the sentinel PII string
+// carried in the panic value — only its type.
+func TestLocalBus_CallHandler_PanicRecovery_DoesNotLeakRawValue(t *testing.T) {
+	var logBuf bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	b := New(logger)
+
+	b.Subscribe("x", func(context.Context, DomainEvent) error {
+		panic(piiPanicValue{Payload: piiSentinel})
+	})
+
+	err := b.Publish(context.Background(), testEvent{name: "x", at: time.Now()})
+	if err == nil {
+		t.Fatal("expected error from panicking handler, got nil")
+	}
+
+	if strings.Contains(err.Error(), piiSentinel) {
+		t.Errorf("returned error leaks the raw panic payload: %q", err.Error())
+	}
+	if strings.Contains(logBuf.String(), piiSentinel) {
+		t.Errorf("log output leaks the raw panic payload: %s", logBuf.String())
+	}
+
+	// The error and the log must still be informative — carrying the
+	// panic's type — so operators can triage without the raw value.
+	if !strings.Contains(err.Error(), "panicked") {
+		t.Errorf("error should mention the panic, got: %q", err.Error())
+	}
+	if !strings.Contains(err.Error(), "piiPanicValue") {
+		t.Errorf("error should mention the panic's type, got: %q", err.Error())
+	}
+	if !strings.Contains(logBuf.String(), "panic_type") {
+		t.Errorf("log output missing panic_type field: %s", logBuf.String())
+	}
+	if !strings.Contains(logBuf.String(), "piiPanicValue") {
+		t.Errorf("log output missing the panic's type name: %s", logBuf.String())
+	}
+}
+
+// TestNATSBus_CallNATSHandler_PanicRecovery_DoesNotLeakRawValue mirrors
+// TestLocalBus_CallHandler_PanicRecovery_DoesNotLeakRawValue for the NATS
+// path. It invokes callNATSHandler directly (matching the
+// pattern in TestCallNATSHandler_ErrorContextPreservesTraceID) rather than
+// standing up a real NATS server — callNATSHandler owns the panic-recovery
+// logic under test and doesn't touch b.nc.
+func TestNATSBus_CallNATSHandler_PanicRecovery_DoesNotLeakRawValue(t *testing.T) {
+	var logBuf bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+
+	b := &NATSBus{
+		nc:       nil, // nc is not needed for callNATSHandler
+		logger:   logger,
+		handlers: make(map[string][]Handler),
+		subs:     make(map[string]*nats.Subscription),
+	}
+
+	panickingHandler := func(context.Context, DomainEvent) error {
+		panic(piiPanicValue{Payload: piiSentinel})
+	}
+
+	ev := testEvent{name: "obs.pii", at: time.Now()}
+	err := b.callNATSHandler(context.Background(), panickingHandler, ev, "obs.pii", 0)
+	if err == nil {
+		t.Fatal("expected error from panicking handler, got nil")
+	}
+
+	if strings.Contains(err.Error(), piiSentinel) {
+		t.Errorf("returned error leaks the raw panic payload: %q", err.Error())
+	}
+	if strings.Contains(logBuf.String(), piiSentinel) {
+		t.Errorf("log output leaks the raw panic payload: %s", logBuf.String())
+	}
+
+	if !strings.Contains(err.Error(), "panicked") {
+		t.Errorf("error should mention the panic, got: %q", err.Error())
+	}
+	if !strings.Contains(err.Error(), "piiPanicValue") {
+		t.Errorf("error should mention the panic's type, got: %q", err.Error())
+	}
+	if !strings.Contains(logBuf.String(), "panic_type") {
+		t.Errorf("log output missing panic_type field: %s", logBuf.String())
+	}
+	if !strings.Contains(logBuf.String(), "piiPanicValue") {
+		t.Errorf("log output missing the panic's type name: %s", logBuf.String())
+	}
+}
 
 type testEvent struct {
 	name string
@@ -121,9 +233,9 @@ func TestPublish_PassesContextToHandler(t *testing.T) {
 	}
 }
 
-// TestPublish_ExpiredContextSkipsDispatch guards #3889: LocalBus and
+// TestPublish_ExpiredContextSkipsDispatch guards a divergence: LocalBus and
 // NATSBus previously diverged on an already-expired-context Publish —
-// NATSBus's makeMsgHandler fail-fast (#1615) skipped dispatch entirely
+// NATSBus's makeMsgHandler fail-fast skipped dispatch entirely
 // on an already-expired deadline, while LocalBus unconditionally ran
 // every handler regardless of ctx state, so identical application code
 // behaved oppositely depending on which Bus backend was wired. The
@@ -156,7 +268,7 @@ func TestPublish_ExpiredContextSkipsDispatch(t *testing.T) {
 }
 
 // TestPublish_LiveContextStillDispatches is the negative-space guard
-// for #3889: a ctx that is NOT yet Done must still dispatch normally —
+// for the expired-context fast path: a ctx that is NOT yet Done must still dispatch normally —
 // the fix must not make Publish skip on every input.
 func TestPublish_LiveContextStillDispatches(t *testing.T) {
 	b := newTestBus()
@@ -229,7 +341,7 @@ func TestNew_NilLoggerUsesDefault(t *testing.T) {
 }
 
 // TestPublish_PanicingHandlerIsRecovered_RemainingHandlersStillRun is the
-// regression backstop for issue #897. Before the fix, a panicking handler
+// regression backstop for a panicking handler. Before the fix, a panicking handler
 // propagated the panic to the publisher AND silently skipped all remaining
 // registered handlers, violating the "all handlers run even if one fails"
 // contract of the bus.
@@ -315,7 +427,7 @@ func contains(s, sub string) bool {
 	return false
 }
 
-// TestLocalBus_RetryLaterIsNotAPublishError pins #5116's in-process
+// TestLocalBus_RetryLaterIsNotAPublishError pins the in-process
 // contract: a handler that defers with RetryLater (an in-flight
 // duplicate seen by idempotency.ConsumerWrap) is not a publish failure —
 // LocalBus has no redelivery a publisher could act on — so Publish keeps

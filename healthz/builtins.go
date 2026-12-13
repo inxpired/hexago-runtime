@@ -144,7 +144,7 @@ func BreakerCheck(name string, breaker *resilience.Breaker) Check {
 // BreakerCheckWithProbe is like [BreakerCheck] but also advances a
 // HalfOpen breaker by calling [resilience.Breaker.AllowToken] (and
 // [resilience.Breaker.RecordToken]) during the readiness probe. This
-// prevents the orchestrator-deadlock described in issue #1037:
+// prevents the orchestrator-deadlock described below:
 //
 // # The orchestrator-deadlock problem
 //
@@ -185,14 +185,14 @@ func BreakerCheck(name string, breaker *resilience.Breaker) Check {
 // between "last outbound call trips the breaker" and "orchestrator
 // drains traffic" is tight. Either raise failureThreshold (e.g. to 6
 // for a 60s window), shorten BreakerConfig.Cooldown, or switch to
-// [BreakerCheckWithPeerProbe] (the real-probe successor of this check, #5421).
+// [BreakerCheckWithPeerProbe] (the real-probe successor of this check).
 //
 // breaker may be nil — BreakerCheckWithProbe returns an error in that
 // case rather than panicking, consistent with [BreakerCheck].
 //
 // Deprecated: the "probe" records a SYNTHETIC success with no outbound
 // call, so the breaker of a peer that is still down closes every cooldown
-// and /readyz turns green for a dead dependency (#5421). Use
+// and /readyz turns green for a dead dependency. Use
 // [BreakerCheckWithPeerProbe], which runs a real probe against the peer and
 // records its outcome.
 func BreakerCheckWithProbe(name string, breaker *resilience.Breaker) Check {
@@ -206,7 +206,7 @@ func BreakerCheckWithProbe(name string, breaker *resilience.Breaker) Check {
 		// AllowToken both drives the time-based Open → HalfOpen transition
 		// AND reports, on the returned token, whether this admission holds
 		// the HalfOpen probe slot — decided under the same lock acquisition
-		// (#5446; formerly AllowWithStateBefore, which closed the #2126
+		// (formerly AllowWithStateBefore, which closed the
 		// TOCTOU window the old separate State() + Allow() calls had).
 		//
 		//   - Closed: a non-probe token, err=nil → healthy; record nothing
@@ -216,7 +216,7 @@ func BreakerCheckWithProbe(name string, breaker *resilience.Breaker) Check {
 		//     the probe slot (tok.Probe()). RecordToken(tok, true) →
 		//     HalfOpen→Closed. The /readyz probe acts as the single
 		//     outbound probe required by HalfOpen (breaks the
-		//     orchestrator-deadlock, issue #1037).
+		//     orchestrator-deadlock).
 		//   - HalfOpen, probe slot available: tok.Probe() → Closed.
 		//   - HalfOpen, probe slot already taken: err=ErrBreakerOpen →
 		//     not-ready. The application caller drives the transition on
@@ -242,11 +242,11 @@ func BreakerCheckWithProbe(name string, breaker *resilience.Breaker) Check {
 // ErrNoProbeTarget reports that a probe produced NO verdict about its peer
 // because it has no target yet: [HTTPGetCheck] built with an empty URL and
 // no peer-URL file configured, or a peer-URL file that does not exist (or
-// is empty) yet (#5421). Errors from those paths satisfy
+// is empty) yet. Errors from those paths satisfy
 // errors.Is(err, ErrNoProbeTarget); their Error() text is unchanged ("url is
 // empty", "peer url file … not readable yet: …"). A peer-URL file that
 // exists but cannot be read (permissions, a directory) is NOT "no target":
-// it is a failed probe (#5574).
+// it is a failed probe.
 //
 // [BreakerCheckWithPeerProbe] treats such a probe as "nothing to probe" and
 // keeps the synthetic-success posture of [BreakerCheckWithProbe] for it.
@@ -283,8 +283,8 @@ func peerProbeLog() *slog.Logger {
 }
 
 // BreakerCheckWithPeerProbe is the real-probe successor of
-// [BreakerCheckWithProbe] (#5421). Like it, the check reports the breaker on
-// /readyz AND breaks the orchestrator-deadlock of issue #1037 by driving a
+// [BreakerCheckWithProbe]. Like it, the check reports the breaker on
+// /readyz AND breaks the orchestrator-deadlock by driving a
 // HalfOpen breaker from the readiness probe itself; unlike it, the HalfOpen
 // verdict comes from an actual call to the peer — probe — instead of a
 // synthetic success, so a peer that is still down keeps its breaker Open
@@ -303,13 +303,13 @@ func peerProbeLog() *slog.Logger {
 //     an error re-opens it for another cooldown and the check reports
 //     `circuit breaker <name>: half-open probe failed: <err>`.
 //   - probe reports [ErrNoProbeTarget] (no peer URL configured yet): there is
-//     nothing to probe, so the check keeps the pre-#5421 behaviour — a
-//     synthetic success that closes the breaker, preserving the #1037
+//     nothing to probe, so the check keeps the old behaviour — a
+//     synthetic success that closes the breaker, preserving the
 //     deadlock break — and logs a WARN naming the breaker. The WARN fires
 //     only when the probe slot was granted, i.e. at most once per cooldown
 //     per breaker.
 //   - The readiness request's own ctx is cancelled (the client went away)
-//     or its own deadline passes while the probe runs (#5573): no verdict.
+//     or its own deadline passes while the probe runs: no verdict.
 //     The slot is handed back with [resilience.Breaker.ReleaseToken] — the
 //     breaker stays HalfOpen and the next /readyz probes again — and the
 //     check returns the ctx error.
@@ -326,7 +326,7 @@ func peerProbeLog() *slog.Logger {
 //
 // The generator wires probe as the Probe method of the peer's own
 // `<stem>-liveness` [HTTPGetCheck], so the real probe hits the same
-// /healthz URL (or HEXAGO_PEER_URL_FILE_<STEM> file, #4870) the sibling
+// /healthz URL (or HEXAGO_PEER_URL_FILE_<STEM> file) the sibling
 // liveness check does:
 //
 //	readyz.Register(healthz.BreakerCheckWithPeerProbe("ledger", ledgerBreaker,
@@ -335,11 +335,11 @@ func peerProbeLog() *slog.Logger {
 // breaker and probe must be non-nil; either nil makes every probe return an
 // error rather than panic, consistent with [BreakerCheck].
 //
-// Cooldown vs probe timeout (#5601): configure the breaker with
+// Cooldown vs probe timeout: configure the breaker with
 // [resilience.BreakerConfig].Cooldown >= [DefaultProbeTimeout] (or the
 // [Registry]'s [WithProbeTimeout] if raised). The breaker re-grants a
 // HalfOpen probe slot whose holder has not reported within one cooldown
-// (the stale-probe re-grant, #5445); with a shorter cooldown the slot goes
+// (the stale-probe re-grant); with a shorter cooldown the slot goes
 // to a new generation before this check's timeout verdict lands, the
 // breaker discards that verdict as stale, and a black-holing peer keeps
 // the breaker HalfOpen with one probe per cooldown instead of re-opening
@@ -384,7 +384,7 @@ func BreakerCheckWithPeerProbe(name string, breaker *resilience.Breaker, probe f
 		case errors.Is(probeErr, ErrNoProbeTarget):
 			// Nothing to probe yet. Keep today's synthetic success so an
 			// unset peer URL cannot pin the breaker (and /readyz) shut — the
-			// #1037 deadlock — and say so.
+			// orchestrator deadlock — and say so.
 			breaker.RecordToken(tok, true)
 			peerProbeLog().WarnContext(ctx,
 				"healthz: half-open breaker closed without a real probe: the peer probe has no target configured",
@@ -392,10 +392,10 @@ func BreakerCheckWithPeerProbe(name string, breaker *resilience.Breaker, probe f
 			return nil
 		case ctx.Err() != nil && !errors.Is(context.Cause(ctx), errProbeTimeout):
 			// The readiness request itself was cancelled (or its own
-			// deadline passed) while the probe was in flight (#5573): the
+			// deadline passed) while the probe was in flight: the
 			// probe's error says nothing about the peer. Give the probe
 			// slot back without a verdict, as the transports do for a dead
-			// caller ctx (#4205). The registry's per-check timeout
+			// caller ctx. The registry's per-check timeout
 			// (errProbeTimeout, set by probeOne) is NOT this case: the
 			// peer did not answer within the probe budget, which is a
 			// failure (default below) — otherwise a black-holing peer
@@ -451,14 +451,14 @@ func BreakerCheckWithPeerProbe(name string, breaker *resilience.Breaker, probe f
 // With an EMPTY url the check resolves its target lazily from the file
 // named by HEXAGO_PEER_URL_FILE_<NAME> (see [peerURLFilePrefix]), at probe
 // time rather than at construction (and re-read on every probe, so a peer
-// restarted on a new port is followed without restarting this service
-// (#5422)) — the port-file handshake inverted, for
+// restarted on a new port is followed without restarting this
+// service) — the port-file handshake inverted, for
 // the two-services-that-name-each-other boot that no start order can
-// otherwise satisfy (#4870). With no such variable the check keeps failing
+// otherwise satisfy. With no such variable the check keeps failing
 // with "url is empty", as before.
 func HTTPGetCheck(name string, client *http.Client, url string) Check {
 	// fileMode: the check was built with an EMPTY url, so its target comes from
-	// HEXAGO_PEER_URL_FILE_<NAME>. The file is re-read on EVERY probe (#5422):
+	// HEXAGO_PEER_URL_FILE_<NAME>. The file is re-read on EVERY probe:
 	// a peer restarted on a new :0 port rewrites the file, and a URL memoised
 	// at first resolution would leave /readyz 503 until this service restarted.
 	// The read is one small os.ReadFile per probe period.
@@ -468,9 +468,9 @@ func HTTPGetCheck(name string, client *http.Client, url string) Check {
 		if fileMode {
 			var err error
 			if url, err = peerURLFromFile(name); err != nil {
-				// A peer not announced yet is a *noTargetError (no verdict,
-				// #5421); any other read failure is a misconfiguration and
-				// fails the probe (#5574).
+				// A peer not announced yet is a *noTargetError (no verdict);
+				// any other read failure is a misconfiguration and
+				// fails the probe.
 				return err
 			}
 		}
@@ -508,7 +508,7 @@ func HTTPGetCheck(name string, client *http.Client, url string) Check {
 		// 200 body (e.g. a mis-wired /readyz that returns full HTML)
 		// cannot stall the sequential probe loop for the whole
 		// probeTimeout. This cap is a deliberate stall-prevention
-		// tradeoff (issue #2002), NOT a reuse guarantee for large
+		// tradeoff, NOT a reuse guarantee for large
 		// bodies: a body larger than the cap is left partially read, so
 		// the deferred Close hits http.Transport's early-close path and
 		// that single connection is dropped rather than pooled. Reuse is
@@ -530,9 +530,9 @@ func HTTPGetCheck(name string, client *http.Client, url string) Check {
 // HEXAGO_PORT_FILE_<LABEL>, the as-given casing is consulted after the
 // upper-cased form.
 //
-// It is the port-file handshake inverted (#4870): the port travels app → test
+// It is the port-file handshake inverted: the port travels app → test
 // by file; the peer's URL travels test → app by file. The file is read
-// LAZILY — at every probe, never memoised (#5422) — and never at process start, so two services that
+// LAZILY — at every probe, never memoised — and never at process start, so two services that
 // each name the other can both bind :0 first; the test then collects both
 // ports and writes both files, and the first /readyz after that resolves.
 // Until the file exists the check fails with an error naming the path, so
@@ -554,7 +554,7 @@ func peerURLEnvName(checkName string) string {
 // is empty — matches [ErrNoProbeTarget] ("peer url file … not readable yet:
 // …" / "… is empty"). Any other read failure (permission denied, the path is
 // a directory, an I/O error) is a misconfiguration that no announcement will
-// fix, so it is a plain error and the probe fails (#5574): mapping it to "no
+// fix, so it is a plain error and the probe fails: mapping it to "no
 // target" let [BreakerCheckWithPeerProbe] close the breaker with a synthetic
 // success every cooldown while the peer was never probed.
 func peerURLFromFile(checkName string) (string, error) {

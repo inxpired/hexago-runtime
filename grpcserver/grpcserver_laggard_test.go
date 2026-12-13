@@ -2,7 +2,7 @@ package grpcserver
 
 // Package grpcserver genuine coverage ceiling documentation.
 //
-// After the #2144 fix, the goroutine sends UNCONDITIONALLY to errCh
+// After the fix, the goroutine sends UNCONDITIONALLY to errCh
 // (errCh <- srv.Serve(lis)) so the ctx-cancel path does a blocking
 // <-errCh join. The first errCh-receive branch in Run (the pre-cancel
 // Serve-exits-first path) is now covered by TestRun_ReturnsListenError

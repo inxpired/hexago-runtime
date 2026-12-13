@@ -45,7 +45,7 @@ func TestHTTPMiddleware_PrincipalScoped_CrossUserReplayBlocked(t *testing.T) {
 	}
 
 	// User A retries with the same key — deduped: A's own recorded
-	// response is replayed (#5430).
+	// response is replayed.
 	reqA2 := httptest.NewRequest(http.MethodPost, "/orders", nil)
 	reqA2.Header.Set(HTTPHeader, sharedKey)
 	reqA2 = reqA2.WithContext(authn.WithUserID(reqA2.Context(), "user-A"))
@@ -91,7 +91,7 @@ func TestHTTPMiddleware_PrincipalScoped_CrossUserReplayBlocked(t *testing.T) {
 // raw Idempotency-Key value — no behavioral regression for services that
 // don't use auth middleware or for public endpoints. That raw key is
 // shared by every anonymous caller, so a completed duplicate is never
-// answered with the recorded response: it gets the pre-#5430 409 (#5559).
+// answered with the recorded response: it gets the earlier 409.
 func TestHTTPMiddleware_PrincipalScoped_UnauthenticatedKeepsRawBehavior(t *testing.T) {
 	store := NewMemoryStore()
 	ttl := time.Hour
@@ -117,7 +117,7 @@ func TestHTTPMiddleware_PrincipalScoped_UnauthenticatedKeepsRawBehavior(t *testi
 	}
 
 	// Second unauthenticated request with same key — deduped with the 409,
-	// never a replay: the key is not bound to any principal (#5559).
+	// never a replay: the key is not bound to any principal.
 	req2 := httptest.NewRequest(http.MethodPost, "/foo", nil)
 	req2.Header.Set(HTTPHeader, key)
 	rec2 := httptest.NewRecorder()

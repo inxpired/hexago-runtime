@@ -16,7 +16,7 @@ import (
 )
 
 // ---------------------------------------------------------------------------
-// #4202 — gRPC idempotency scoping is per-calling-service, not per-end-user,
+// gRPC idempotency scoping is per-calling-service, not per-end-user,
 // behind a fan-out hop.
 //
 // The server interceptors scoped the store key only by the CALLING SERVICE
@@ -68,8 +68,8 @@ func runClientThenServerUnary(t *testing.T, hmacKey []byte, caller, uid, key str
 	return err
 }
 
-// TestGRPCUserScope_CrossEndUserIsolationAndDedup is the primary #4202
-// security regression. Composing the client + server interceptors through one
+// TestGRPCUserScope_CrossEndUserIsolationAndDedup is the primary
+// security regression for the user-scope token. Composing the client + server interceptors through one
 // shared store, it asserts BOTH required properties at once:
 //
 //	(a) two DIFFERENT end-users with the SAME raw key behind the SAME caller
@@ -185,8 +185,8 @@ func TestGRPCUnaryClientInterceptor_UserScope_DistinctPerUserDeterministic(t *te
 // TestGRPCUnaryClientInterceptor_UserScope_BackwardCompatClient asserts
 // requirement (d) on the CLIENT side: the token is forwarded ONLY when both a
 // keying secret AND an authenticated end-user are present. In every other
-// configuration the interceptor behaves exactly as it did before #4202 — the
-// raw key is forwarded and NO user-scope metadata is added.
+// configuration the interceptor behaves exactly as it did before the user-scope option —
+// the raw key is forwarded and NO user-scope metadata is added.
 func TestGRPCUnaryClientInterceptor_UserScope_BackwardCompatClient(t *testing.T) {
 	const uid, key = "user-1", "k-1"
 

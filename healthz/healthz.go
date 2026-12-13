@@ -4,7 +4,7 @@
 //
 // # Why a Registry
 //
-// The pre-#364 generated `/readyz` handler returned 200 as soon as the
+// The old generated `/readyz` handler returned 200 as soon as the
 // process bound its listener — useful as a "did the binary start?"
 // signal but blind to whether the process can actually serve work.
 // In production, a service that can't reach its database / NATS /
@@ -31,7 +31,7 @@
 //     A Probe that ignores its ctx is abandoned at the deadline and
 //     reported failed; it cannot hang the handler.
 //   - **Zero registered → 200.** A Registry with no Checks returns 200
-//     OK. This preserves backwards-compat with the pre-#364 trivial
+//     OK. This preserves backwards-compat with the old trivial
 //     handler: operators who haven't wired any deps still get
 //     "process is up" semantics, opt-in to dep-aware readiness by
 //     calling [Registry.Register].
@@ -265,7 +265,7 @@ type readyzResponse struct {
 //   - On ANY fail: 503 + JSON listing failed checks by name:
 //     `{"status":"not_ready","failed":[{"name":"db","error":"unavailable"}]}`
 //   - Zero registered checks: 200 OK (operator hasn't wired any deps;
-//     trivial-pass preserves backwards-compat with pre-#364 behavior)
+//     trivial-pass preserves backwards-compat with the old behavior)
 //
 // The `error` field is REDACTED by default (rendered as the fixed
 // placeholder `"unavailable"`): the endpoint is auth-exempt, and raw driver
@@ -337,7 +337,7 @@ func (r *Registry) Handler() http.HandlerFunc {
 // context, so a Probe that ignores ctx and blocks cannot hold /readyz past the
 // deadline: probeOne returns ctx.Err() (context.DeadlineExceeded, or Canceled
 // when the request went away) and the stuck goroutine is abandoned, as the
-// [Check] godoc documents (#5423). The result channel is buffered so the
+// [Check] godoc documents. The result channel is buffered so the
 // abandoned goroutine can finish later without blocking forever. A Probe panic
 // is captured in the goroutine (an unrecovered panic there would kill the
 // process) and re-raised in the caller's goroutine, where net/http recovers it

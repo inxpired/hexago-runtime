@@ -116,7 +116,7 @@ const DefaultBase = "/admin"
 // href/SMIL/CSS-url() schemes, external <use> references) before
 // the bytes are stored. The sanitizer keeps only SVG-namespace elements from a
 // positive allow-list (XHTML iframe/embed/object/meta and unknown elements are
-// dropped, #5118), but a stored SVG is still active content when opened
+// dropped), but a stored SVG is still active content when opened
 // directly: serve it with a restrictive Content-Security-Policy (e.g.
 // "sandbox") or Content-Disposition: attachment, never from a cookie-bearing
 // origin without one.
@@ -129,7 +129,7 @@ const DefaultBase = "/admin"
 // wholesale, producing a blank/garbled result on exactly the
 // opted-in feature this comment is about. Serve the stored bytes
 // with the stored Content-Type directly; sanitizeSVG at upload time
-// is the complete defense (issue #4016).
+// is the complete defense.
 var defaultAllowedContentTypes = []string{
 	"image/png",
 	"image/jpeg",
@@ -156,7 +156,7 @@ type Storage interface {
 type Opts struct {
 	// MaxBytes caps the upload body. Zero falls back to DefaultMaxBytes
 	// (10 MiB). An over-cap upload is answered 413 with a fixed
-	// "file too large (max N MB)" message (#5460).
+	// "file too large (max N MB)" message.
 	MaxBytes int64
 	// Prefix is the bucket-key prefix prepended to every uploaded
 	// object key. Zero falls back to DefaultPrefix ("uploads/").
@@ -165,7 +165,7 @@ type Opts struct {
 	// handler accepts. Empty falls back to the default image set
 	// (PNG / JPEG / GIF / WebP).
 	//
-	// REPLACES the default set — it is NOT additive (issue #4017).
+	// REPLACES the default set — it is NOT additive.
 	// Setting AllowedContentTypes to just []string{"image/svg+xml"}
 	// on what was otherwise a default-image uploader silently drops
 	// PNG/JPEG/GIF/WebP support: every such upload then 400s. To add
@@ -278,18 +278,18 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) handleUpload(w http.ResponseWriter, r *http.Request) {
 	// The generated htmx muxes sit behind htmx.MaxBodyBytesMiddleware (default
 	// 1 MiB), whose counting reader would cut a real photo off before the
-	// MaxBytesReader below is reached (#5086). Exempt THIS route only: lift the
+	// MaxBytesReader below is reached. Exempt THIS route only: lift the
 	// global cap to this handler's own cap (Opts.MaxBytes, default 10 MiB). A
 	// no-op when the middleware is not wired, when it was already configured
 	// with htmx.PerPathLimit for this route, and for any request that is not
 	// multipart/form-data with a boundary (RaiseBodyLimit checks the
-	// Content-Type itself, so a urlencoded flood keeps the global cap, #5700).
+	// Content-Type itself, so a urlencoded flood keeps the global cap).
 	htmx.RaiseBodyLimit(r, h.maxBytes)
 	// Refuse a non-multipart body BEFORE reading a byte of it: net/http's
 	// ParseMultipartForm runs ParseForm first, which buffers a whole
 	// urlencoded body, only to then return ErrNotMultipart. Answering up front
 	// keeps a urlencoded flood from costing memory even where no global cap is
-	// wired (#5700). Same fixed message and status as any other unreadable
+	// wired. Same fixed message and status as any other unreadable
 	// upload.
 	if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "multipart/form-data" {
 		writeError(w, "could not read upload", http.StatusBadRequest)
@@ -300,7 +300,7 @@ func (h *Handler) handleUpload(w http.ResponseWriter, r *http.Request) {
 		// Fixed message — the parse error can carry transport / internal
 		// detail (the underlying reader's address, MaxBytesError limits)
 		// that must not leak to the client. The 4xx status already tells
-		// the caller this is their request's fault (#1680).
+		// the caller this is their request's fault.
 		if h.writeIfTooLarge(w, err) {
 			return
 		}
@@ -312,12 +312,12 @@ func (h *Handler) handleUpload(w http.ResponseWriter, r *http.Request) {
 	// are unreachable — MaxBytesReader caps the body at h.maxBytes which
 	// equals the maxMemory argument — but the canonical defer ensures a
 	// future smaller-maxMemory refactor cannot silently accumulate temp
-	// files and exhaust disk (#2914).
+	// files and exhaust disk.
 	defer r.MultipartForm.RemoveAll() //nolint:errcheck // best-effort cleanup; no sensible error recovery here
 	file, hdr, err := r.FormFile("image")
 	if err != nil {
 		// Fixed message — err here is typically http.ErrMissingFile, but
-		// can wrap lower-level multipart parse detail; do not echo it (#1680).
+		// can wrap lower-level multipart parse detail; do not echo it.
 		writeError(w, "missing 'image' file field", http.StatusBadRequest)
 		return
 	}
@@ -352,7 +352,7 @@ func (h *Handler) handleUpload(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		// Fixed message — a read failure here (MaxBytesError, a broken
 		// connection) can surface transport-internal detail; keep the
-		// client-facing text generic (#1680).
+		// client-facing text generic.
 		if h.writeIfTooLarge(w, err) {
 			return
 		}
@@ -360,14 +360,14 @@ func (h *Handler) handleUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// SVG sanitization (#2455): when the opted-in image/svg+xml content-type
+	// SVG sanitization: when the opted-in image/svg+xml content-type
 	// is accepted, strip <script>, <foreignObject>, event-handler attributes
 	// (on*), and javascript:/data:/vbscript: hrefs before hashing and storing
 	// the bytes. This closes the stored-XSS vector that exists when a CDN
 	// serves the bucket object as image/svg+xml from a cookie-bearing origin.
 	// Malformed SVG that cannot be parsed (and therefore cannot be sanitized
 	// safely) is rejected with 400.
-	// Magic-byte verification (#3326): the declared Content-Type is
+	// Magic-byte verification: the declared Content-Type is
 	// attacker-controlled. Reject bytes that http.DetectContentType sniffs as
 	// active-web content (text/html, XML) while the caller declared a different
 	// type — the exact shape ("HTML labelled image/png") that a sniffing CDN or
@@ -425,8 +425,8 @@ func (h *Handler) contentTypeAllowed(mediaType string) bool {
 
 // writeIfTooLarge answers 413 with a fixed "file too large (max N MB)"
 // message when err is (or wraps) *http.MaxBytesError, and reports whether it
-// did. The message is fixed -- the error text is never echoed (#1680) -- and
-// carries only the configured cap (#5460).
+// did. The message is fixed -- the error text is never echoed -- and
+// carries only the configured cap.
 func (h *Handler) writeIfTooLarge(w http.ResponseWriter, err error) bool {
 	var mbe *http.MaxBytesError
 	if !errors.As(err, &mbe) {
@@ -473,26 +473,26 @@ func extensionFromContentType(mediaType string) string {
 // svgDangerousElements is the set of top-level SVG element local-names that
 // can carry executable code and must be stripped from an opted-in SVG upload.
 // <script> executes directly; <foreignObject> embeds arbitrary HTML and is a
-// common XSS vector in SVG served from a cookie-bearing origin (issue #2455).
+// common XSS vector in SVG served from a cookie-bearing origin.
 // <style> element CSS can carry url(javascript:...) / @import url(...) payloads
 // that the attribute-level filter never sees, so the whole element is dropped
-// (issue #3279) — a sanitized upload SVG has no need for an embedded stylesheet.
+// — a sanitized upload SVG has no need for an embedded stylesheet.
 var svgDangerousElements = map[string]bool{
 	"script":        true,
 	"foreignobject": true, // case-folded in the parser
-	"style":         true, // CSS url(javascript:...) / @import sink (#3279)
+	"style":         true, // CSS url(javascript:...) / @import sink
 }
 
 // svgNamespace is the SVG XML namespace. sanitizeSVG keeps only elements whose
 // namespace is empty (the undeclared-xmlns convention for stand-alone SVG
-// files) or this one (#5118).
+// files) or this one.
 const svgNamespace = "http://www.w3.org/2000/svg"
 
 // svgAllowedElements is the positive element allow-list (case-folded local
 // names) sanitizeSVG keeps; every other element -- with its whole subtree -- is
 // dropped. It replaces the former deny-list of script/foreignObject/style, which
 // let XHTML-namespace iframe/embed/object/meta (and their srcdoc/data/action
-// attributes) through into a same-origin stored-XSS sink (#5118). Elements
+// attributes) through into a same-origin stored-XSS sink. Elements
 // that can carry executable code or an external browsing context (script,
 // foreignObject, style, iframe, embed, object, meta, ...) are intentionally
 // absent; svgDangerousElements stays as the explicit, documented subset.
@@ -518,7 +518,7 @@ var svgAllowedElements = map[string]bool{
 // svgDroppedAttributes are attribute local-names (case-folded) that sanitizeSVG
 // drops on every element: srcdoc (iframe inline document), data (object
 // resource), action/formaction (form submission targets) -- none has a
-// legitimate SVG use (#5118).
+// legitimate SVG use.
 var svgDroppedAttributes = map[string]bool{
 	"srcdoc": true, "data": true, "action": true, "formaction": true,
 }
@@ -526,7 +526,7 @@ var svgDroppedAttributes = map[string]bool{
 // svgAttrNamespaceAllowed reports whether an attribute namespace may be kept:
 // none, or the well-known xlink / xml / xmlns / SVG namespaces (as a declared
 // URI or the bare prefix Go leaves for an undeclared one). Any other namespace
-// is foreign markup and is dropped (#5118).
+// is foreign markup and is dropped.
 func svgAttrNamespaceAllowed(space string) bool {
 	switch strings.ToLower(space) {
 	case "", "xlink", "xml", "xmlns", svgNamespace,
@@ -541,7 +541,7 @@ func svgAttrNamespaceAllowed(space string) bool {
 // (case-folded). These elements can mutate the href/xlink:href attribute of
 // their target element at render time via their values=/to=/from=/by=
 // attributes, bypassing static-href sanitization — a stored-XSS vector when
-// the mutated value resolves to a javascript: URI (issue #2892).
+// the mutated value resolves to a javascript: URI.
 //
 // Strategy: strip any SMIL animation element whose attributeName targets
 // href or xlink:href. Non-href SMIL animations (e.g. animating fill or
@@ -578,8 +578,8 @@ var svgSMILMutationAttrs = map[string]bool{
 // Unicode format/zero-width rune (General Category Cf: U+FEFF BOM, U+200B ZWSP,
 // U+200D ZWJ, U+00AD soft hyphen). strings.TrimSpace covers only the former, so
 // a BOM-prefixed "javascript:" survives a naive HasPrefix check — the bypass
-// class the view/urlsafe package closed for the render path in #3196
-// and that this package mirrors for the SVG upload path in #3299.
+// class the view/urlsafe package closed for the render path
+// and that this package mirrors for the SVG upload path.
 func isSchemeBypassRune(r rune) bool {
 	return unicode.IsSpace(r) || unicode.Is(unicode.Cf, r)
 }
@@ -606,7 +606,7 @@ func normalizeSchemeCandidate(s string) string {
 // unwrapCSSURL strips a leading CSS url(...) wrapper (and any surrounding quote
 // plus whitespace/Cf runes) from an already-normalised value so that a whole
 // value of the shape url(javascript:...) or url('javascript:...') is checked on
-// its inner scheme (issue #3299 SMIL-values and href variants).
+// its inner scheme (SMIL-values and href variants).
 func unwrapCSSURL(s string) string {
 	if !strings.HasPrefix(s, "url(") {
 		return s
@@ -623,7 +623,7 @@ func unwrapCSSURL(s string) string {
 // and a leading CSS url() wrapper unwrapped), so callers pass the raw attribute
 // value — no pre-trimming required. This closes the Cf-rune bypass (BOM-prefixed
 // javascript:) and the url()-wrapped-scheme bypass (values="url(javascript:…)")
-// named in issue #3299.
+// Both bypasses are closed here.
 func isDangerousURIScheme(s string) bool {
 	norm := unwrapCSSURL(normalizeSchemeCandidate(s))
 	return strings.HasPrefix(norm, "javascript:") ||
@@ -639,7 +639,7 @@ func isDangerousURIScheme(s string) bool {
 // is rarely at position zero. Whitespace, ASCII control bytes, Cf-category runes,
 // quotes and backslashes are collapsed away first so obfuscated variants
 // (java<TAB>script:, url( 'javascript:' ), ja\vascript:) reduce to a comparable
-// form before the substring scan (issue #3279).
+// form before the substring scan.
 func cssHasDangerousScheme(s string) bool {
 	norm := collapseCSS(s)
 	return strings.Contains(norm, "javascript:") ||
@@ -652,13 +652,12 @@ func cssHasDangerousScheme(s string) bool {
 // semicolon-delimited keyframe list per spec (e.g.
 // values="0;javascript:alert(1);0"), so the dangerous token is rarely at
 // offset 0 — the same "not at position zero" obfuscation cssHasDangerousScheme
-// was built to catch for style="" (#3279). isDangerousURIScheme is
+// was built to catch for style="". isDangerousURIScheme is
 // prefix-only and therefore the wrong tool here: it is correct for
 // href/src/xlink:href, where the whole attribute value IS the URI, but SMIL
 // mutation attributes are keyframe lists, not bare URIs. Reuses collapseCSS's
 // normalisation (case-fold, drop control/whitespace/Cf/quote/backslash) so the
 // same obfuscated variants cssHasDangerousScheme defeats are also caught here
-// (issue #4266).
 func smilValueHasDangerousScheme(s string) bool {
 	norm := collapseCSS(s)
 	return strings.Contains(norm, "javascript:") ||
@@ -688,14 +687,14 @@ func collapseCSS(s string) string {
 // fragment reference (starts with "#" after scheme-bypass normalisation). Used
 // to constrain <use> hrefs to local fragments — an external or protocol-relative
 // <use href> pulls in a remote SVG subtree (script-execution / SSRF vector,
-// issue #3299).
+// which this check rejects).
 func isSameDocumentFragment(s string) bool {
 	return strings.HasPrefix(normalizeSchemeCandidate(s), "#")
 }
 
 // activeWebContentTypes is the set of http.DetectContentType results that a
 // browser will parse as executable/active web content. Bytes that sniff to one
-// of these while the upload declared a different type are rejected (#3326).
+// of these while the upload declared a different type are rejected.
 var activeWebContentTypes = map[string]bool{
 	"text/html":       true,
 	"text/xml":        true,
@@ -704,7 +703,7 @@ var activeWebContentTypes = map[string]bool{
 
 // contentBytesMatchDeclared reports whether the uploaded bytes are consistent
 // with the declared base content-type, guarding against the "arbitrary bytes
-// labelled as an image" spoof (#3326). It rejects only the concrete, exploitable
+// labelled as an image" spoof. It rejects only the concrete, exploitable
 // mismatch: bytes that http.DetectContentType sniffs as an active-web type while
 // the declared type is something else. Inert bytes (text/plain, octet-stream, a
 // real image) are allowed so opaque/placeholder payloads and every real image
@@ -727,31 +726,30 @@ func contentBytesMatchDeclared(declaredBase string, body []byte) bool {
 //
 //   - <script>, <foreignObject> and <style> elements are dropped whole — the
 //     first two execute code, the third can hide url(javascript:...) / @import
-//     CSS sinks the attribute filter never sees (#2455, #3279).
+//     CSS sinks the attribute filter never sees.
 //   - on* event-handler attributes are dropped.
 //   - href/src/xlink:href values are neutralised to "#" when they carry a
 //     javascript:/data:/vbscript: scheme. Detection is hardened against
 //     leading whitespace, ASCII control bytes, Cf-category runes (U+FEFF BOM
-//     etc.) and CSS url() wrappers (#3299).
+//     etc.) and CSS url() wrappers.
 //   - SMIL values=/to=/from=/by= values are neutralised to "#" when they carry
 //     a javascript:/data:/vbscript: scheme anywhere in the semicolon-delimited
 //     keyframe list, including inside a url() wrapper — not just a leading
-//     scheme (#3299, #4266).
+//     scheme.
 //   - SMIL animation elements (<animate>, <set>, <animateTransform>,
 //     <animateMotion>) whose attributeName targets href/xlink:href OR an on*
-//     event handler are stripped whole (render-time mutation vector, #2892/#3299).
-//   - style="" attributes containing a dangerous CSS scheme are dropped (#3279).
+//     event handler are stripped whole (render-time mutation vector).
+//   - style="" attributes containing a dangerous CSS scheme are dropped.
 //   - <use> hrefs are constrained to same-document fragments; an external or
-//     protocol-relative <use href> is neutralised to "#" (#3299).
+//     protocol-relative <use href> is neutralised to "#".
 //   - xml.Directive (DOCTYPE/ENTITY) and xml.ProcInst (e.g. <?xml-stylesheet?>)
 //     tokens are dropped unconditionally — a sanitized SVG needs neither, and
-//     both are re-emitted verbatim by the Go encoder (#2905, #3279).
+//     both are re-emitted verbatim by the Go encoder.
 //
 // Strategy: walk the XML token stream, emit each token unless it belongs to a
 // blocked element subtree or is a dropped directive/PI.
 //
-// This neutralises the active-content vectors named in issues #2455, #2892,
-// #2905, #3279, and #3299.
+// This neutralises the active-content vectors listed above.
 //
 // Returns the sanitized bytes, or an error if the input is not well-formed
 // XML. Callers should reject the upload on error (malformed SVG that cannot
@@ -787,7 +785,7 @@ func sanitizeSVG(in []byte) ([]byte, error) {
 				skipDepth = 1
 				continue
 			}
-			// Positive allow-list (#5118): drop any element outside the SVG
+			// Positive allow-list: drop any element outside the SVG
 			// namespace (XHTML iframe/embed/object/meta, MathML, ...) and any
 			// element whose local name is not a known SVG element, with its
 			// whole subtree.
@@ -797,7 +795,7 @@ func sanitizeSVG(in []byte) ([]byte, error) {
 			}
 
 			// SMIL animation elements: strip the entire element if attributeName
-			// targets href or xlink:href (#2892). A <set attributeName="href"
+			// targets href or xlink:href. A <set attributeName="href"
 			// to="javascript:..."> bypasses static-href sanitization by mutating
 			// the href at render time; the only safe action is to remove the element.
 			if svgSMILAnimationElements[localLower] {
@@ -812,8 +810,8 @@ func sanitizeSVG(in []byte) ([]byte, error) {
 				if svgSMILHrefAttributeNames[attrNameVal] || strings.HasPrefix(attrNameVal, "on") {
 					// SMIL animation that mutates an href/xlink:href OR an on*
 					// event-handler attribute at render time — strip the whole
-					// subtree. The href case is #2892; the on* case (e.g. <set
-					// attributeName="onload" to="alert(1)">) is #3299, where the
+					// subtree. The href case comes first; the on* case (e.g. <set
+					// attributeName="onload" to="alert(1)">) is the on* variant, where the
 					// animation writes an event handler onto its target element.
 					// Every on*-prefixed SVG/SMIL attributeName is an event handler,
 					// so the prefix match has no legitimate collisions.
@@ -835,7 +833,7 @@ func sanitizeSVG(in []byte) ([]byte, error) {
 						// a values="0;javascript:alert(1);0" or values=
 						// "red;url(javascript:alert(1))" mid-string payload is caught
 						// too, not just a bare leading javascript:/url(javascript:...)
-						// (#4266). isDangerousURIScheme (prefix-only) previously left
+						// isDangerousURIScheme (prefix-only) previously left
 						// mid-string payloads unneutralized.
 						if smilValueHasDangerousScheme(a.Value) {
 							a.Value = "#"
@@ -863,13 +861,13 @@ func sanitizeSVG(in []byte) ([]byte, error) {
 				}
 				if svgDroppedAttributes[aLocalLower] || !svgAttrNamespaceAllowed(a.Name.Space) {
 					// srcdoc/data/action/formaction and foreign-namespace
-					// attributes (#5118).
+					// attributes.
 					continue
 				}
 				if aLocalLower == "style" {
 					// CSS in a style attribute can carry url(javascript:...) or a
 					// bare javascript:/vbscript: scheme the href filter never sees
-					// (#3279). Drop the whole attribute when it contains one.
+					// Drop the whole attribute when it contains one.
 					if cssHasDangerousScheme(a.Value) {
 						continue
 					}
@@ -882,7 +880,7 @@ func sanitizeSVG(in []byte) ([]byte, error) {
 					} else if localLower == "use" && !isSameDocumentFragment(a.Value) {
 						// External / protocol-relative <use href> pulls a remote SVG
 						// subtree into a same-origin render — script-execution / SSRF
-						// vector (#3299). Only same-document fragment refs are safe.
+						// vector. Only same-document fragment refs are safe.
 						a.Value = "#"
 					}
 				}
@@ -903,7 +901,7 @@ func sanitizeSVG(in []byte) ([]byte, error) {
 			}
 
 		case xml.Directive:
-			// Drop DOCTYPE/ENTITY declarations entirely (#2905). A
+			// Drop DOCTYPE/ENTITY declarations entirely. A
 			// <!DOCTYPE svg [<!ENTITY xxe SYSTEM "file:///etc/passwd">]>
 			// directive is re-emitted verbatim by the Go xml encoder, leaking
 			// SYSTEM/PUBLIC entity definitions and external URI references into
@@ -915,11 +913,11 @@ func sanitizeSVG(in []byte) ([]byte, error) {
 			continue
 
 		case xml.ProcInst:
-			// Drop processing instructions entirely (#3279), mirroring the
+			// Drop processing instructions entirely, mirroring the
 			// xml.Directive drop above. A <?xml-stylesheet type="text/css"
 			// href="http://attacker/evil.css"?> PI links an external stylesheet
 			// into the served SVG and is re-emitted verbatim by the Go encoder —
-			// the mirrored gap of the #2905 Directive fix. The XML declaration
+			// the mirrored gap of the Directive fix. The XML declaration
 			// (<?xml ...?>, target "xml") is also a ProcInst and is not needed by
 			// a sanitized SVG, so dropping every ProcInst token is safe.
 			continue

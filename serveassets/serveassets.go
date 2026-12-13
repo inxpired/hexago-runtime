@@ -160,7 +160,7 @@ func DefaultMinifier() *minify.M {
 // The minified body and ETag are cached per handler, keyed on the source
 // file's (modtime, size): each request costs one os.Stat, and the
 // read + minify + hash re-runs only when the file changes — so a client
-// looping If-None-Match revalidations cannot amplify CPU (#5448). The
+// looping If-None-Match revalidations cannot amplify CPU. The
 // source file stays editable in place (no .min sibling to commit) and
 // served bytes stay in sync with it.
 func ServeMinified(m *minify.M, mediaType, path string) http.HandlerFunc {
@@ -170,7 +170,7 @@ func ServeMinified(m *minify.M, mediaType, path string) http.HandlerFunc {
 		cache minifiedEntry
 	)
 	// load returns the minified body + ETag for the file's current
-	// (modtime, size), recomputing only when either changed (#5448): a 304
+	// (modtime, size), recomputing only when either changed: a 304
 	// revalidation loop costs one stat, not a read + minify + hash.
 	load := func() (body []byte, etag string, modtime time.Time, err error) {
 		fi, statErr := os.Stat(path)
@@ -329,7 +329,7 @@ func init() {
 	// which wins the first-match scan and causes http.FileServer to serve
 	// .otf files with the wrong Content-Type when X-Content-Type-Options:
 	// nosniff is set — the browser's preload type then mismatches and it
-	// discards the hint, double-fetching the font (issue #2687).
+	// discards the hint, double-fetching the font.
 	// mime.AddExtensionType overwrites the Go MIME lookup table for the
 	// extension, taking precedence over the host OS database at runtime.
 	_ = mime.AddExtensionType(".otf", "font/otf")
@@ -376,7 +376,7 @@ func BuildHash() string {
 // If `href` contains a `#` fragment, the cache-bust parameter is
 // inserted BEFORE the fragment so it lands in the query string where
 // browsers and servers honour it. Appending after `#` would place the
-// parameter inside the fragment, where it is silently ignored (issue #2033).
+// parameter inside the fragment, where it is silently ignored.
 func WithBuildHash(href string) string {
 	h := BuildHash()
 	if h == "" {
@@ -434,7 +434,7 @@ func WithBuildHash(href string) string {
 // operator who follows the documented hardening path (replace 'unsafe-inline'
 // in script-src with a per-request nonce) silently BLOCKS every AsyncStylesheet
 // swap — the media never flips from "print" to "all" and the stylesheet is
-// fetched but never applied, leaving the page unstyled (issue #3463). The
+// fetched but never applied, leaving the page unstyled. The
 // <noscript> fallback does not help: it fires only when JavaScript is disabled
 // entirely, not when JS runs but CSP blocks the inline handler.
 //
@@ -476,14 +476,14 @@ const AsyncStylesheetCSPHash = "'sha256-MhtPZXr7+LpJUY5qtMutB+qWfQtMaPccfe7QXtCc
 // nonce-based (strict) CSP blocks it — a nonce does not cover on*= attribute
 // handlers. To keep the swap working under a hardened CSP, add 'unsafe-hashes'
 // and AsyncStylesheetCSPHash to script-src (see that constant), or keep
-// critical CSS on synchronous <link> tags. Issue #3463.
+// critical CSS on synchronous <link> tags.
 //
 // Security: href is scheme-sanitized via urlsafe.SanitizeHref (neutralises
 // javascript:/data:/vbscript: and C0-control bypass attempts) and then
 // HTML-attribute-escaped before interpolation. This applies the same
 // chokepoint that view.Stylesheet routes through (htmltmpl/renderer.go
-// safeHref, issue #1083/#1801), closing a consistency gap where only
-// html.EscapeString was applied here (issue #2459).
+// safeHref), closing a consistency gap where only
+// html.EscapeString was applied here.
 // Normal clean URLs ("/assets/css/app.css") pass through byte-identical.
 //
 // If href is empty the returned node is a no-op RawHTML (empty string),
@@ -518,7 +518,7 @@ func AsyncStylesheet(href string) view.Node {
 // Security: href is scheme-sanitized via urlsafe.SanitizeHref (neutralises
 // javascript:/data:/vbscript: and C0-control bypass attempts) and then
 // HTML-attribute-escaped before interpolation — same chokepoint applied by
-// view.Stylesheet (issue #2459). mimeType is HTML-attribute-escaped.
+// view.Stylesheet. mimeType is HTML-attribute-escaped.
 // A dynamic value containing `"`, `<`, `>`, or other metacharacters cannot
 // break out of the attribute context or inject additional attributes / event
 // handlers. Normal clean values ("/assets/fonts/Inter.woff2", "font/woff2")
@@ -558,7 +558,7 @@ func FontPreload(href, mimeType string) view.Node {
 //	alpine-csp.min.js @alpinejs/csp@3.17.4 (dist/cdn.min.js, plus one leading
 //	                  provenance comment line; MIT, Copyright (c) Caleb Porzio)
 //
-// alpine-csp.min.js is Alpine's CSP build (#5085, #5627). It evaluates
+// alpine-csp.min.js is Alpine's CSP build. It evaluates
 // directive expressions with its own parser instead of the AsyncFunction
 // constructor, so it runs under a script-src without 'unsafe-eval'. It is
 // served ADDITIVELY beside the unchanged standard build: no generated shell
@@ -594,7 +594,7 @@ var vendoredJS = map[string][]byte{
 
 // vendoredJSCacheControl is deliberately NOT immutable: the vendored libraries
 // live at fixed, unversioned URLs and an upgrade replaces the bytes in place
-// (#5449), so a short max-age + ETag revalidation lets the new build reach
+// so a short max-age + ETag revalidation lets the new build reach
 // returning browsers within the hour.
 const vendoredJSCacheControl = "public, max-age=3600"
 
@@ -635,7 +635,7 @@ func mustReadVendoredJS(p string) []byte {
 //
 // The CSP build is served at its own exact key, "alpine-csp.min.js", but the
 // generated main.go does not mount that route yet (nothing references it until
-// the shell conversion step of #5085); an app that wants it adds
+// the shell conversion step); an app that wants it adds
 // htmxMux.Handle("GET /assets/js/alpine-csp.min.js", serveassets.VendoredJS())
 // and loads it INSTEAD of alpine.min.js, never beside it.
 //
@@ -644,7 +644,7 @@ func mustReadVendoredJS(p string) []byte {
 // "public, max-age=3600" plus a strong content-hash ETag, and delivers via
 // http.ServeContent so a returning browser revalidates (bodyless 304) within
 // an hour and picks up a patched build instead of pinning the old one for a
-// year (#5449). X-Content-Type-Options: nosniff is also set. To pin a
+// year. X-Content-Type-Options: nosniff is also set. To pin a
 // different version, bump the file under serveassets/vendored/ and
 // the sha384 assertions in serveassets_vendored_test.go together.
 func VendoredJS() http.Handler {

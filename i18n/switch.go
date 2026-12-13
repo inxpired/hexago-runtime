@@ -151,7 +151,7 @@ func DisplayName(loc Locale) string {
 //     value) or echoes the key for a missing entry.
 //
 // Either way the user sees the readable English fallback, never a raw
-// key like "common.yes" on screen (#2695 / #1864 regression class). A
+// key like "common.yes" on screen (the raw-key regression class). A
 // catalog that DOES resolve the key wins: its translation differs from
 // the key, so it is returned.
 func TCF(ctx context.Context, key, fallback string) string {

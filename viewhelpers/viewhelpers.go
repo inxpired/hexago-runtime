@@ -316,7 +316,7 @@ var arbitraryTextColorPrefixes = []string{
 }
 
 // isArbitraryTextColor reports whether base is an arbitrary-value text
-// utility that sets a colour (#4975).
+// utility that sets a colour.
 func isArbitraryTextColor(base string) bool {
 	for _, p := range arbitraryTextColorPrefixes {
 		if strings.HasPrefix(base, p) {
@@ -407,7 +407,7 @@ func tailwindBaseGroup(base string) string {
 	// `gap-4`, etc.) and must map to "gap-all" so the shorthand-clears-
 	// longhand logic in TailwindMergeClass can remove earlier `gap-x-*`
 	// and `gap-y-*` entries when a later `gap` or `gap-N` appears.
-	// BUG FIX: bare `gap` was previously mapped to "gap-x" (closes #589).
+	// BUG FIX: bare `gap` was previously mapped to "gap-x".
 	case strings.HasPrefix(base, "gap-x-"):
 		return "gap-x"
 	case strings.HasPrefix(base, "gap-y-"):
@@ -439,7 +439,7 @@ func tailwindBaseGroup(base string) string {
 	// bg-color tokens. Enumerate the known non-color bg-* keywords
 	// and return "" (passthrough) for them so they coexist freely
 	// alongside bg-red-500 etc.
-	// BUG FIX: all bg-* were previously in "bg-color" group (closes #593).
+	// BUG FIX: all bg-* were previously in "bg-color" group.
 	case base == "bg-cover", base == "bg-contain", base == "bg-auto":
 		return "" // background-size
 	case base == "bg-center", base == "bg-top", base == "bg-bottom",
@@ -460,7 +460,7 @@ func tailwindBaseGroup(base string) string {
 	case strings.HasPrefix(base, "bg-opacity-"):
 		return "bg-opacity" // background-opacity (own group, not color)
 	// Gradient direction/definition utilities set background-image, not
-	// background-color (#5467): bg-gradient-to-r, bg-linear-45, bg-radial,
+	// background-color: bg-gradient-to-r, bg-linear-45, bg-radial,
 	// bg-conic, bg-none. Stops (from-/via-/to-) are their own groups.
 	case strings.HasPrefix(base, "bg-gradient-to-"), strings.HasPrefix(base, "bg-linear-"),
 		strings.HasPrefix(base, "bg-radial"), strings.HasPrefix(base, "bg-conic"),
@@ -474,7 +474,7 @@ func tailwindBaseGroup(base string) string {
 		return "gradient-to"
 	// Arbitrary background IMAGE — bg-[url(..)] sets background-image, not
 	// background-color, so it coexists with a bg colour and conflicts only
-	// with another url() (#4975 review: once lastVariantColon stopped
+	// with another url() (review: once lastVariantColon stopped
 	// splitting at the `:` of https://, bg-[url(https://..)] reached the
 	// bg-color catch-all below and dropped the caller's colour).
 	case strings.HasPrefix(base, "bg-[url("):
@@ -498,7 +498,7 @@ func tailwindBaseGroup(base string) string {
 	case strings.HasPrefix(base, "border-y-") && !isBorderColor(base):
 		return "border-width-y"
 	// Border color (must run AFTER border-side-width checks above).
-	// Border colour per side (#5467): border-t-red-500 and border-b-blue-500
+	// Border colour per side: border-t-red-500 and border-b-blue-500
 	// set different sides and must coexist; the all-sides border-red-500
 	// clears them (see tailwindShorthandFamily).
 	case strings.HasPrefix(base, "border-opacity-"):
@@ -542,7 +542,7 @@ func tailwindBaseGroup(base string) string {
 	// for simplicity).
 	// Shadow SIZE is the exact-match list above; everything else under
 	// shadow- is a shadow colour (shadow-red-500, shadow-red-500/50,
-	// shadow-[#fff]) and must coexist with a size (#5467). An arbitrary
+	// shadow-[#fff]) and must coexist with a size. An arbitrary
 	// shadow-[0_0_8px_..] value is a size/definition, not a colour.
 	case strings.HasPrefix(base, "shadow-["):
 		if isArbitraryShadowColor(base) {
@@ -559,9 +559,9 @@ func tailwindBaseGroup(base string) string {
 	// other text-size tokens, NOT with text-color tokens.
 	// The bracket prefix `text-[` distinguishes them from color tokens
 	// (which never start with `[`).
-	// BUG FIX: previously fell through to "text-color" group (closes #594).
+	// BUG FIX: previously fell through to "text-color" group.
 	//
-	// Arbitrary COLOURS are the exception (#4975): a hex value, a CSS
+	// Arbitrary COLOURS are the exception: a hex value, a CSS
 	// colour function (see arbitraryTextColorPrefixes) or the explicit
 	// text-[color:..] hint sets `color`, so it belongs to "text-color" and
 	// must displace a default ink. A bare text-[var(--x)] is ambiguous
@@ -576,10 +576,10 @@ func tailwindBaseGroup(base string) string {
 	// must coexist (the opacity modifies the color, it doesn't replace
 	// it). Without this exclusion the token falls through to the
 	// `text-` catch-all and silently drops the color class.
-	// BUG FIX: previously grouped into "text-color" (closes #3351).
+	// BUG FIX: previously grouped into "text-color".
 	case strings.HasPrefix(base, "text-opacity-"):
 		return "text-opacity"
-	// Non-colour text-* utilities (#5467): overflow and wrap keywords must
+	// Non-colour text-* utilities: overflow and wrap keywords must
 	// not collapse into the colour group (text-zinc-700 text-ellipsis).
 	case base == "text-ellipsis", base == "text-clip":
 		return "text-overflow"
@@ -671,14 +671,14 @@ func isBorderColor(base string) bool {
 	// a color. Without this branch, `rest` is a single-char side letter
 	// (e.g. "t") — too short for the two-byte side-strip above to fire
 	// — and it falls through to the digit-scan below, which sees the
-	// non-digit letter and misclassifies it as a color (closes #4245).
+	// non-digit letter and misclassifies it as a color.
 	if len(rest) == 1 && (rest[0] == 't' || rest[0] == 'r' || rest[0] == 'b' || rest[0] == 'l' || rest[0] == 'x' || rest[0] == 'y') {
 		return false
 	}
 	if rest == "" {
 		return false
 	}
-	// Non-colour border utilities (#5467): border-collapse, border-separate,
+	// Non-colour border utilities: border-collapse, border-separate,
 	// border-spacing-*, border-opacity-*.
 	if rest == "collapse" || rest == "separate" || strings.HasPrefix(rest, "spacing-") || strings.HasPrefix(rest, "opacity-") {
 		return false
@@ -701,7 +701,7 @@ func isBorderColor(base string) bool {
 
 // isArbitraryShadowColor reports whether a shadow-[...] token carries a
 // colour (hex, CSS colour function, or the color: hint) rather than a
-// shadow definition (#5467).
+// shadow definition.
 func isArbitraryShadowColor(base string) bool {
 	v := strings.TrimPrefix(base, "shadow-[")
 	for _, p := range []string{"#", "rgb(", "rgba(", "hsl(", "hsla(", "hwb(", "lab(", "lch(", "oklab(", "oklch(", "color(", "color-mix(", "color:"} {

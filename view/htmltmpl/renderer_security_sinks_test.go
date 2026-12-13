@@ -1,11 +1,11 @@
 package htmltmpl_test
 
 // renderer_security_sinks_test.go — the Wave-7 security-cluster regression
-// backstop (issues #1082 #1083 #1084 #1085 #1086 #1096).
+// backstop.
 //
 // Root theme: a security chokepoint (safeHref / the writeAttr attr-name
-// guard) is only as good as the SET of sinks routed through it. #824/#940
-// fixed Link.Href / Image.Src; this file enumerates EVERY URL-bearing
+// guard) is only as good as the SET of sinks routed through it. The earlier
+// fixes covered Link.Href / Image.Src; this file enumerates EVERY URL-bearing
 // attribute sink and EVERY Attrs-map-key sink so that a future un-routed
 // sink — a new node that writes a caller-supplied URL into href/src/action
 // without safeHref, or a new Attrs escape hatch that doesn't reach
@@ -63,7 +63,7 @@ func renderHeadStr(t *testing.T, head ...view.Node) string {
 // dangerousSchemePayloads is the set of URI-scheme payloads every URL sink
 // must neutralise. Mixed-case JaVaScRiPt: guards the case-insensitivity of
 // safeHref (a lower-casing bypass is a classic regression). The
-// control-char and whitespace entries guard issue #1793: browsers strip C0
+// control-char and whitespace entries guard against a normalisation bypass: browsers strip C0
 // control chars and leading whitespace during URL normalisation, so a naive
 // HasPrefix check on the un-normalised string would be bypassed.
 var dangerousSchemePayloads = []string{
@@ -71,7 +71,7 @@ var dangerousSchemePayloads = []string{
 	"JaVaScRiPt:alert(1)",
 	"data:text/html,<script>alert(1)</script>",
 	"vbscript:msgbox(1)",
-	// #1793 — control-char bypass vectors.
+	// control-char bypass vectors.
 	"\tjavascript:alert(1)",   // TAB before scheme
 	"java\tscript:alert(1)",   // TAB inside scheme
 	"\x00javascript:alert(1)", // NUL before scheme
@@ -131,7 +131,7 @@ var urlSinks = []urlSink{
 			return view.Image{Src: "/safe.png", Srcset: p + " 1x", Alt: "x"}
 		},
 	},
-	// HTMXBehavior URL fields (#2836) — hx-get/post/put/delete/push-url must
+	// HTMXBehavior URL fields — hx-get/post/put/delete/push-url must
 	// pass through safeHref in writeHTMXAttrs, consistent with Form.Action /
 	// Link.Href. Wrapped in a Link so the node is renderable as a fragment.
 	{
@@ -200,8 +200,8 @@ func TestEveryURLSinkNeutralisesDangerousSchemes(t *testing.T) {
 							s.name, scheme, payload, got)
 					}
 				}
-				// data: is blocked by policy on every URL sink (#940's
-				// decision, extended cluster-wide). The string "data:"
+				// data: is blocked by policy on every URL sink (a policy decision,
+				// extended cluster-wide). The string "data:"
 				// must not survive into the markup.
 				if strings.Contains(lower, "data:") {
 					t.Errorf("%s: data: scheme survived for payload %q\n got: %s",
@@ -236,7 +236,7 @@ func TestURLSinkLegitimateValuesPassThrough(t *testing.T) {
 // attrsBreakoutKeys is the set of hostile Attrs map KEYS that must NOT
 // reach attribute-name position as a live attribute. Each carries a
 // breakout character (space / quote / `=`) that, written verbatim, would
-// inject a working event handler — the #1082 stored-XSS vector.
+// inject a working event handler — the stored-XSS vector.
 var attrsBreakoutKeys = []string{
 	`onclick="alert(1)" data-x`,
 	`x" onload="alert(1)`,
@@ -274,7 +274,7 @@ var attrsSinks = []attrsSink{
 	{"Accordion", func(a map[string]string) view.Node {
 		return view.Accordion{Attrs: a, Items: []view.AccordionItem{{Title: "T", Body: []view.Node{view.Text{Value: "x"}}}}}
 	}},
-	// Modal.Attrs added by #2745 — escape hatch on the <dialog> element for
+	// Modal.Attrs — escape hatch on the <dialog> element for
 	// Alpine @click.outside, data-controller, aria-* etc.
 	{"Modal", func(a map[string]string) view.Node {
 		return view.Modal{Attrs: a}
@@ -282,7 +282,7 @@ var attrsSinks = []attrsSink{
 }
 
 // TestEveryAttrsSinkRejectsNameBreakout is the enumerated Attrs-key
-// backstop for #1082. Every Attrs-bearing node, crossed with every hostile
+// backstop for name breakouts. Every Attrs-bearing node, crossed with every hostile
 // key, must produce output with NO injected live handler — the breakout
 // key is dropped by writeExtraAttrs's safeAttrName guard.
 func TestEveryAttrsSinkRejectsNameBreakout(t *testing.T) {
@@ -314,7 +314,7 @@ func TestEveryAttrsSinkRejectsNameBreakout(t *testing.T) {
 // the Attrs escape hatch: Alpine `@click`, Vue `:class` / `v-on:click`,
 // htmx `hx-get`, `data-*`, `aria-*` are documented first-class uses and
 // MUST survive (the conformance suite also pins a subset; this is the
-// explicit security-side assertion that the #1082 guard is rejection-based,
+// explicit security-side assertion that the name guard is rejection-based,
 // not a strict identifier allow-list).
 func TestAttrsLegitimateDirectiveNamesPassThrough(t *testing.T) {
 	legit := map[string]string{
@@ -335,7 +335,7 @@ func TestAttrsLegitimateDirectiveNamesPassThrough(t *testing.T) {
 	}
 }
 
-// TestAttrsValueStillEscaped is a non-regression guard: the #1082 key fix
+// TestAttrsValueStillEscaped is a non-regression guard: the key fix
 // must not have weakened the pre-existing value-escaping (a hostile Attrs
 // VALUE must still be HTML-escaped, not just the key validated).
 func TestAttrsValueStillEscaped(t *testing.T) {
@@ -352,8 +352,8 @@ func TestAttrsValueStillEscaped(t *testing.T) {
 	}
 }
 
-// The LoadingState Width/Height CSS-injection backstop (#1085) and the
-// FilterBar sticky-background opacity backstop (#1096) moved to the Tier-2
+// The LoadingState Width/Height CSS-injection backstop and the
+// FilterBar sticky-background opacity backstop moved to the Tier-2
 // builder packages' security tests (view/loadingstate,
 // view/filterbar) — LoadingState and FilterBar were demoted out of
 // the IR in the IR-tier tidy-up (Phase 2).
@@ -414,7 +414,7 @@ func TestPageMetaCanonicalLegitimatePassThrough(t *testing.T) {
 }
 
 // =============================================================================
-// #2189: Script.Body end-tag guard must be case-insensitive.
+// Script.Body end-tag guard must be case-insensitive.
 //
 // The HTML5 RAWTEXT tokenizer closes a <script> element on ANY capitalisation
 // of the end tag — </SCRIPT>, </Script>, </sCrIpT> are all equivalent.
@@ -426,27 +426,27 @@ func TestPageMetaCanonicalLegitimatePassThrough(t *testing.T) {
 // scriptBodyEndTagPayloads lists the end-tag variants that must be rejected.
 var scriptBodyEndTagPayloads = []string{
 	"</script>",   // original lowercase — must stay rejected
-	"</SCRIPT>",   // all-caps bypass vector (#2189)
-	"</Script>",   // mixed-case bypass vector (#2189)
-	"</sCrIpT>",   // random-case bypass vector (#2189)
+	"</SCRIPT>",   // all-caps bypass vector
+	"</Script>",   // mixed-case bypass vector
+	"</sCrIpT>",   // random-case bypass vector
 	"x</SCRIPT>y", // surrounded by content
-	// #2744: HTML5 RAWTEXT end-tag-open rule — whitespace/solidus before '>'.
+	// HTML5 RAWTEXT end-tag-open rule — whitespace/solidus before '>'.
 	"</script >",   // space before '>'
 	"</script\t>",  // TAB before '>'
 	"</script\n>",  // LF before '>'
 	"</script\r>",  // CR before '>'
 	"</script\f>",  // form-feed before '>'
 	"</script/>",   // solidus (self-closing form)
-	"</SCRIPT >",   // all-caps + space (#2744)
-	"</Script\t>",  // mixed-case + TAB (#2744)
-	"x</script >y", // surrounded by content + space (#2744)
+	"</SCRIPT >",   // all-caps + space
+	"</Script\t>",  // mixed-case + TAB
+	"x</script >y", // surrounded by content + space
 }
 
 // TestScriptBodyRejectsEndTagCaseInsensitive asserts that every capitalisation
 // of the </script> end-tag AND every HTML5 RAWTEXT end-tag-open form
 // (whitespace/solidus before '>') in Script.Body causes renderScript to return
-// an error. Pre-fix, only the exact lowercase form was caught (#2189 bypass for
-// case; #2744 bypass for whitespace/solidus forms).
+// an error. Pre-fix, only the exact lowercase form was caught (a bypass for
+// case; a bypass for whitespace/solidus forms).
 func TestScriptBodyRejectsEndTagCaseInsensitive(t *testing.T) {
 	for _, payload := range scriptBodyEndTagPayloads {
 		t.Run(payload, func(t *testing.T) {
@@ -465,7 +465,7 @@ func TestScriptBodyRejectsEndTagCaseInsensitive(t *testing.T) {
 
 // TestScriptBodyLegitimateContentPassThrough guards against over-blocking:
 // a Body that contains the word "script" (but no RAWTEXT end-tag-open form)
-// must render fine. This also guards the #2744 fix: strings like
+// must render fine. This also guards the whitespace/solidus fix: strings like
 // "</scripting>" contain "</script" but NOT followed by a terminator — they
 // must NOT be rejected (the browser does not close the element on them).
 func TestScriptBodyLegitimateContentPassThrough(t *testing.T) {
@@ -473,7 +473,7 @@ func TestScriptBodyLegitimateContentPassThrough(t *testing.T) {
 		`console.log("hello")`,
 		`var x = "script";`,
 		`alert("no end tag here")`,
-		// #2744: these contain '</script' but the next char is NOT a terminator,
+		// these contain '</script' but the next char is NOT a terminator,
 		// so they do NOT close the script element and must NOT be rejected.
 		`</scripting>`,
 		`</scriptx>`,

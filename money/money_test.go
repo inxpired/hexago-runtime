@@ -86,7 +86,7 @@ func TestFormatUSDCents(t *testing.T) {
 }
 
 // TestFormatUSDCentsGrouping is an explicit regression guard for the
-// comma thousands-grouping introduced in #1468.  It covers the exact
+// comma thousands-grouping.  It covers the exact
 // boundary cases that motivated the fix: ≥4-digit dollar amount,
 // exact-thousand, negative with grouping, and zero.
 func TestFormatUSDCentsGrouping(t *testing.T) {
@@ -166,7 +166,7 @@ func TestFormatTotal_NoRedundantISOForKnownCurrencies(t *testing.T) {
 	}
 }
 
-// TestFormatUSDCents_MinInt64 is a regression guard for issue #2027:
+// TestFormatUSDCents_MinInt64 is a regression guard for the int64 overflow:
 // FormatUSDCents(math.MinInt64) overflowed because negating math.MinInt64
 // via int64 arithmetic (-cents where cents==MinInt64) wraps back to MinInt64
 // (two's-complement overflow), producing garbled output.

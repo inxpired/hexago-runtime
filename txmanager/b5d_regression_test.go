@@ -1,4 +1,4 @@
-// Package txmanager — regression tests for batch-5 drain P2s (#2050, #2051, #2052).
+// Package txmanager — regression tests for batch-5 drain P2s.
 // Each test is written failing-first against the un-fixed code and must pass
 // after the corresponding fix is applied.
 package txmanager
@@ -12,7 +12,7 @@ import (
 )
 
 // ---------------------------------------------------------------------------
-// #2050 — pgx Commit must use a non-cancellable context.
+// pgx Commit must use a non-cancellable context.
 //
 // Phantom-write race: tx.Commit(requestCtx) lets the caller's deadline kill
 // the commit round-trip on the network layer even after the server has already
@@ -44,7 +44,7 @@ func (t *cancelSensitivePgxTx) Rollback(context.Context) error {
 	return nil
 }
 
-// TestPostgresTxManager_CommitUsesDetachedCtx_NoPhantomWriteError (#2050)
+// TestPostgresTxManager_CommitUsesDetachedCtx_NoPhantomWriteError
 // cancels the caller ctx while fn is running and asserts that the commit
 // still succeeds (no phantom-write error).
 func TestPostgresTxManager_CommitUsesDetachedCtx_NoPhantomWriteError(t *testing.T) {
@@ -72,7 +72,7 @@ func TestPostgresTxManager_CommitUsesDetachedCtx_NoPhantomWriteError(t *testing.
 }
 
 // ---------------------------------------------------------------------------
-// #2051 — pgx fn-error path must roll back exactly once.
+// pgx fn-error path must roll back exactly once.
 //
 // The current code explicitly calls tx.Rollback in the fn-error arm AND lets
 // the deferred guard call it again (committed==false → defer Rollback).  That
@@ -97,7 +97,7 @@ func (t *countingRollbackPgxTx) Rollback(context.Context) error {
 	return nil
 }
 
-// TestPostgresTxManager_FnErrorRollsBackExactlyOnce (#2051) asserts that a
+// TestPostgresTxManager_FnErrorRollsBackExactlyOnce asserts that a
 // non-nil return from fn triggers exactly one Rollback call.
 func TestPostgresTxManager_FnErrorRollsBackExactlyOnce(t *testing.T) {
 	tx := &countingRollbackPgxTx{}
@@ -119,7 +119,7 @@ func TestPostgresTxManager_FnErrorRollsBackExactlyOnce(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// #2052 — PgxTxFromContext and SQLTx must return ok=false for a typed nil.
+// PgxTxFromContext and SQLTx must return ok=false for a typed nil.
 //
 // context.Value(key).(T) returns (zero-value, true) when the stored value is
 // a typed nil (e.g. (*concreteTx)(nil) converted to PgxTx).  Generated
@@ -138,7 +138,7 @@ type nilablePgxImpl struct{}
 func (*nilablePgxImpl) Commit(context.Context) error   { return nil }
 func (*nilablePgxImpl) Rollback(context.Context) error { return nil }
 
-// TestPgxTxFromContext_TypedNilYieldsFalse (#2052) stores a scope holding a
+// TestPgxTxFromContext_TypedNilYieldsFalse stores a scope holding a
 // typed-nil *nilablePgxImpl as its PgxTx and verifies that PgxTxFromContext
 // returns ok=false.
 func TestPgxTxFromContext_TypedNilYieldsFalse(t *testing.T) {
@@ -153,7 +153,7 @@ func TestPgxTxFromContext_TypedNilYieldsFalse(t *testing.T) {
 	}
 }
 
-// TestSQLTx_TypedNilYieldsFalse (#2052) stores a typed-nil *sql.Tx in context
+// TestSQLTx_TypedNilYieldsFalse stores a typed-nil *sql.Tx in context
 // and verifies that SQLTx returns ok=false.
 func TestSQLTx_TypedNilYieldsFalse(t *testing.T) {
 	// (*sql.Tx)(nil) is a typed nil: when stored as any and then retrieved

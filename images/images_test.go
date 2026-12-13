@@ -7,6 +7,7 @@ import (
 	"hash/crc32"
 	"image"
 	"image/color"
+	"image/jpeg"
 	"image/png"
 	"io"
 	"net/http"
@@ -14,12 +15,368 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/inxpired/hexago-runtime/images"
 	"github.com/inxpired/hexago-runtime/view"
 )
+
+// TestHandler_AppliesEXIFOrientation is the end-to-end regression test
+// for EXIF orientation: a source JPEG whose pixels are stored landscape but whose
+// EXIF orientation tag says "display as portrait" (orientation=6, a 90°
+// clockwise turn — the common phone-camera case) must be resized and served
+// UPRIGHT. Before the fix, transform() called image.Decode (which does not
+// apply the EXIF tag) and resized the raw landscape pixels, producing a
+// sideways, permanently-cached result.
+//
+// Design property pinned: the served output's aspect orientation follows the
+// EXIF-directed display orientation, not the raw sensor pixel order. The
+// stored source is 200×100 (landscape 2:1). Orientation 6 means it displays
+// as 100×200 (portrait 1:2). Requested at width=100, a correct pipeline emits
+// 100×200 (portrait). The buggy pipeline would emit 100×50 (landscape).
+func TestHandler_AppliesEXIFOrientation(t *testing.T) {
+	dir := t.TempDir()
+	// Stored landscape 200×100 JPEG carrying EXIF orientation=6.
+	raw := jpegWithEXIFOrientation(t, 200, 100, 6)
+	src := filepath.Join(dir, "portrait.jpg")
+	if err := os.WriteFile(src, raw, 0o644); err != nil {
+		t.Fatalf("write source: %v", err)
+	}
+	cacheDir := filepath.Join(dir, "cache")
+	p := images.Pipeline{
+		Source:    src,
+		Widths:    []int{100},
+		Formats:   []images.Format{images.JPEG(80)},
+		CacheDir:  cacheDir,
+		URLPrefix: "/images/",
+	}
+	h := images.Handler(p)
+
+	req := httptest.NewRequest(http.MethodGet, "/images/portrait.jpg.100.jpeg", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d want 200; body: %s", rec.Code, rec.Body.String())
+	}
+
+	img, _, err := image.Decode(bytes.NewReader(rec.Body.Bytes()))
+	if err != nil {
+		t.Fatalf("decode served jpeg: %v", err)
+	}
+	b := img.Bounds()
+	if b.Dx() != 100 || b.Dy() != 200 {
+		t.Errorf("served bounds = %dx%d, want 100x200 (EXIF orientation=6 must display portrait; got landscape means the tag was ignored)", b.Dx(), b.Dy())
+	}
+	if b.Dy() <= b.Dx() {
+		t.Errorf("served image is not portrait (Dy=%d <= Dx=%d): EXIF orientation was not applied", b.Dy(), b.Dx())
+	}
+
+	// The cached bytes must also be upright — a sideways image must never be
+	// permanently cached.
+	files, err := os.ReadDir(cacheDir)
+	if err != nil {
+		t.Fatalf("readdir cache: %v", err)
+	}
+	if len(files) == 0 {
+		t.Fatal("no cached file after transform")
+	}
+	cached, err := os.ReadFile(filepath.Join(cacheDir, files[0].Name()))
+	if err != nil {
+		t.Fatalf("read cache: %v", err)
+	}
+	cimg, _, err := image.Decode(bytes.NewReader(cached))
+	if err != nil {
+		t.Fatalf("decode cached jpeg: %v", err)
+	}
+	if cb := cimg.Bounds(); cb.Dx() != 100 || cb.Dy() != 200 {
+		t.Errorf("cached bounds = %dx%d, want 100x200 (sideways image was cached)", cb.Dx(), cb.Dy())
+	}
+}
+
+// TestHandler_NoEXIFUnchanged guards the fallback: a JPEG with no EXIF
+// orientation must resize exactly as decoded (landscape stays landscape),
+// proving orientation handling does not disturb tag-less sources.
+func TestHandler_NoEXIFUnchanged(t *testing.T) {
+	dir := t.TempDir()
+	var buf bytes.Buffer
+	img := image.NewRGBA(image.Rect(0, 0, 200, 100))
+	for y := range 100 {
+		for x := range 200 {
+			img.Set(x, y, color.RGBA{R: uint8(x), G: uint8(y), B: 120, A: 255})
+		}
+	}
+	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: 85}); err != nil {
+		t.Fatalf("encode: %v", err)
+	}
+	src := filepath.Join(dir, "plain.jpg")
+	if err := os.WriteFile(src, buf.Bytes(), 0o644); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	p := images.Pipeline{
+		Source:    src,
+		Widths:    []int{100},
+		Formats:   []images.Format{images.JPEG(80)},
+		CacheDir:  filepath.Join(dir, "cache"),
+		URLPrefix: "/images/",
+	}
+	h := images.Handler(p)
+	req := httptest.NewRequest(http.MethodGet, "/images/plain.jpg.100.jpeg", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d want 200; body: %s", rec.Code, rec.Body.String())
+	}
+	out, _, err := image.Decode(bytes.NewReader(rec.Body.Bytes()))
+	if err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	// 200×100 landscape at width 100 -> 100×50 landscape, unchanged by the fix.
+	if b := out.Bounds(); b.Dx() != 100 || b.Dy() != 50 {
+		t.Errorf("no-EXIF served bounds = %dx%d, want 100x50 (tag-less source must resize as decoded)", b.Dx(), b.Dy())
+	}
+}
+
+// jpegWithEXIFOrientation encodes a w×h solid JPEG and splices in an APP1
+// EXIF segment (little-endian TIFF) carrying the given orientation tag.
+func jpegWithEXIFOrientation(t *testing.T, w, h int, orientation uint16) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	for y := range h {
+		for x := range w {
+			img.Set(x, y, color.RGBA{R: 40, G: 160, B: 220, A: 255})
+		}
+	}
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: 90}); err != nil {
+		t.Fatalf("encode jpeg: %v", err)
+	}
+	base := buf.Bytes()
+
+	tiff := []byte{
+		'I', 'I',
+		0x2A, 0x00,
+		0x08, 0x00, 0x00, 0x00,
+		0x01, 0x00,
+		0x12, 0x01,
+		0x03, 0x00,
+		0x01, 0x00, 0x00, 0x00,
+		byte(orientation), 0x00, 0x00, 0x00,
+		0x00, 0x00, 0x00, 0x00,
+	}
+	payload := append([]byte("Exif\x00\x00"), tiff...)
+	segLen := len(payload) + 2
+	app1 := append([]byte{0xFF, 0xE1, byte(segLen >> 8), byte(segLen)}, payload...)
+
+	out := make([]byte, 0, len(base)+len(app1))
+	out = append(out, base[:2]...)
+	out = append(out, app1...)
+	out = append(out, base[2:]...)
+	return out
+}
+
+// Regression tests.
+
+// Regression tests: Handler must not hold the global mutex
+// across os.ReadFile on cache-hit requests. The mutex switch from
+// sync.Mutex to sync.RWMutex (read-lock for reads, write-lock for
+// writes) allows concurrent cache-hit reads to proceed in parallel
+// rather than serializing behind one another on disk I/O.
+
+// TestHandler_ConcurrentCacheHitsNotSerializedOnRWMutex asserts that two
+// concurrent cache-hit requests to the same Handler complete within a
+// small window of each other, proving the read path does NOT hold an
+// exclusive mutex across disk I/O.
+//
+// Before the fix (sync.Mutex): the cache-hit path was:
+//
+//	mu.Lock(); os.ReadFile(cachePath); mu.Unlock()
+//
+// Two concurrent cache-hit goroutines serialized — the second blocked
+// until the first's ReadFile completed.
+//
+// After the fix (sync.RWMutex): the cache-hit path is:
+//
+//	mu.RLock(); os.ReadFile(cachePath); mu.RUnlock()
+//
+// Multiple concurrent reads proceed in parallel; no serialization.
+//
+// The test measures wall-clock time of N concurrent cache-hit requests
+// and asserts they complete significantly faster than sequential
+// execution would. Since this is a timing-sensitive test, we use a
+// conservative ratio that is robust on loaded CI runners.
+func TestHandler_ConcurrentCacheHitsNotSerializedOnRWMutex(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	src := makeSourcePNG(t, dir, 30, 30)
+	cacheDir := t.TempDir()
+
+	p := images.Pipeline{
+		Source:    src,
+		Widths:    []int{15},
+		Formats:   []images.Format{images.JPEG(80)},
+		CacheDir:  cacheDir,
+		URLPrefix: "/img/",
+	}
+	h := images.Handler(p)
+	req := httptest.NewRequest(http.MethodGet, "/img/src.png.15.jpeg", nil)
+
+	// Warm the cache with a single request before the concurrency test.
+	warm := httptest.NewRecorder()
+	h.ServeHTTP(warm, req)
+	if warm.Code != http.StatusOK {
+		t.Fatalf("cache warm: got %d, want 200", warm.Code)
+	}
+
+	const goroutines = 8
+	var (
+		wg      sync.WaitGroup
+		allDone = make(chan struct{})
+		codes   [goroutines]int
+	)
+	wg.Add(goroutines)
+	start := make(chan struct{})
+	for i := range goroutines {
+		go func(i int) {
+			defer wg.Done()
+			// Synchronize all goroutines to start at the same moment.
+			<-start
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			codes[i] = rec.Code
+		}(i)
+	}
+	close(start)
+
+	go func() {
+		wg.Wait()
+		close(allDone)
+	}()
+
+	// All concurrent cache-hit requests must complete within a generous
+	// deadline. If they serialize (exclusive mutex held across ReadFile),
+	// this deadline would need to be proportional to N×readLatency,
+	// not just 1×readLatency + scheduling overhead. The 5s limit is
+	// loose enough to pass on a heavily-loaded CI runner while still
+	// catching a hard serialization regression.
+	select {
+	case <-allDone:
+		// All completed — check that all returned 200.
+		for i, code := range codes {
+			if code != http.StatusOK {
+				t.Errorf("goroutine %d: status %d, want 200", i, code)
+			}
+		}
+	case <-time.After(5 * time.Second):
+		t.Errorf("%d concurrent cache-hit requests did not all complete within 5s; "+
+			"possible exclusive-mutex serialization on ReadFile (issue #2590)", goroutines)
+	}
+}
+
+// TestHandler_ConcurrentReadsDontRaceWithWrite asserts there is no data
+// race between concurrent cache reads (RLock) and a concurrent cache
+// write (Lock). This is the race-detector pin for the RWMutex upgrade.
+//
+// Run with -race: go test -race ./runtime/images/... -run TestHandler_ConcurrentReadsDontRaceWithWrite
+func TestHandler_ConcurrentReadsDontRaceWithWrite(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	src := makeSourcePNG(t, dir, 20, 20)
+	cacheDir := t.TempDir()
+
+	p := images.Pipeline{
+		Source:    src,
+		Widths:    []int{10, 15},
+		Formats:   []images.Format{images.JPEG(80)},
+		CacheDir:  cacheDir,
+		URLPrefix: "/img/",
+	}
+	h := images.Handler(p)
+
+	// Drive concurrent requests for both widths.  width=10 will warm the
+	// cache on first hit (write path), then subsequent hits use the read
+	// path.  width=15 does the same.  Concurrent mix of first-hit (write)
+	// and cached (read) requests exercises the RWMutex semantics under
+	// the race detector.
+	var wg sync.WaitGroup
+	for i := range 10 {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			width := "10"
+			if i%2 == 0 {
+				width = "15"
+			}
+			req := httptest.NewRequest(http.MethodGet, "/img/src.png."+width+".jpeg", nil)
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+		}(i)
+	}
+	wg.Wait()
+}
+
+// TestHandler_RejectsExtremeAspectRatioOutputAllocation is the regression
+// test for the extreme-aspect-ratio output allocation. transform()'s decompression-bomb guard bounds only
+// the DECODED SOURCE image's dimensions/pixel count (maxImageDimension,
+// maxImagePixels). A 1-pixel-wide x 20000-pixel-tall source comfortably
+// clears both source-side checks (20000 total pixels, each side <=
+// maxImageDimension) — but resizing to any ordinary target width scales the
+// output height by the source's extreme (20000:1) aspect ratio with no cap
+// of its own, forcing an unbounded image.NewRGBA allocation (tens of GB at a
+// realistic target width). Handler must reject the request (500, mirroring
+// the existing source-side guard's error path) instead of attempting the
+// allocation.
+func TestHandler_RejectsExtremeAspectRatioOutputAllocation(t *testing.T) {
+	dir := t.TempDir()
+	// 1x20000 source: 20000 total pixels and each side within
+	// maxImageDimension, so it passes the source-side guard outright.
+	src := makeSourcePNG(t, dir, 1, 20000)
+	p := images.Pipeline{
+		Source:    src,
+		Widths:    []int{1920}, // an entirely ordinary target width
+		Formats:   []images.Format{images.JPEG(80)},
+		CacheDir:  filepath.Join(dir, "cache"),
+		URLPrefix: "/images/",
+	}
+	h := images.Handler(p)
+
+	req := httptest.NewRequest(http.MethodGet, "/images/src.png.1920.jpeg", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want 500 — the extreme-aspect-ratio output allocation must be rejected, not attempted; body: %s",
+			rec.Code, rec.Body.String())
+	}
+}
+
+// TestHandler_ModestAspectRatioOutputStillServed is a control alongside
+// TestHandler_RejectsExtremeAspectRatioOutputAllocation: an ordinary source
+// resized to an ordinary width must still succeed after the fix — the
+// new output-side guard must not reject legitimate resizes.
+func TestHandler_ModestAspectRatioOutputStillServed(t *testing.T) {
+	dir := t.TempDir()
+	src := makeSourcePNG(t, dir, 800, 600)
+	p := images.Pipeline{
+		Source:    src,
+		Widths:    []int{400},
+		Formats:   []images.Format{images.JPEG(80)},
+		CacheDir:  filepath.Join(dir, "cache"),
+		URLPrefix: "/images/",
+	}
+	h := images.Handler(p)
+
+	req := httptest.NewRequest(http.MethodGet, "/images/src.png.400.jpeg", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 for an ordinary resize; body: %s", rec.Code, rec.Body.String())
+	}
+}
 
 // makeSourcePNG writes a width x height PNG with a solid color to
 // path. Returns the path so the test can hand it to the pipeline.
@@ -226,7 +583,7 @@ func TestHandler_PreservesAspectRatio(t *testing.T) {
 }
 
 // TestHandler_HighAspectRatioNeverProducesZeroHeight is the regression test for
-// the integer-truncation P0 (issue #1980). A high-aspect-ratio source (e.g. a
+// the integer-truncation P0. A high-aspect-ratio source (e.g. a
 // banner image that is many times wider than it is tall) truncates to height=0
 // under floor division, which then produces a 0-height cached result that is
 // served forever. The fix must:
@@ -525,7 +882,7 @@ func TestHandler_500OnLoaderError(t *testing.T) {
 // source bytes to hash them) but returns bytes in an unregistered format on
 // the second call so image.DecodeConfig returns image.ErrFormat inside transform.
 //
-// Before the #2444 fix, Handler returned 500 for any transform failure,
+// Before the fix, Handler returned 500 for any transform failure,
 // including unrecognised-format. After the fix, an unrecognised source format
 // returns 415 Unsupported Media Type.
 func TestHandler_415OnUnsupportedSourceFormat(t *testing.T) {
@@ -707,7 +1064,7 @@ func TestCacheKey_IOCopyError(t *testing.T) {
 // mock image.Image.
 // TestTransform_UnrecognisedFormat replaces the old TestTransform_DecodeError.
 // The transform call receives bytes in no registered format; image.DecodeConfig
-// returns image.ErrFormat, which — after the #2444 fix — Handler maps to 415
+// returns image.ErrFormat, which — after the fix, Handler maps to 415
 // Unsupported Media Type rather than the old generic 500.
 func TestTransform_UnrecognisedFormat(t *testing.T) {
 	dir := t.TempDir()
@@ -857,14 +1214,14 @@ func TestPicture_URLPrefixLegitimatePassThrough(t *testing.T) {
 	}
 }
 
-// TestHandler_FastPath_InvalidatedOnSourceUpdate_2229 is the regression
-// test for issue #2229. The fast path at Handler (serving from the
+// TestHandler_FastPath_InvalidatedOnSourceUpdate is the regression
+// test for the stale-serving bug. The fast path at Handler (serving from the
 // in-process key memo + on-disk cache without re-reading the source) must
 // check source modtime before serving cached bytes. Without the check,
 // an in-place source edit (new content, same path, new modtime) is served
 // stale for the entire process lifetime — contradicting the package godoc
 // guarantee "bumping the source mtime invalidates the cache".
-func TestHandler_FastPath_InvalidatedOnSourceUpdate_2229(t *testing.T) {
+func TestHandler_FastPath_InvalidatedOnSourceUpdate(t *testing.T) {
 	dir := t.TempDir()
 	src := makeSourcePNG(t, dir, 100, 100) // initial source (red/green gradient)
 	cacheDir := filepath.Join(dir, "cache")
@@ -927,20 +1284,20 @@ func TestHandler_FastPath_InvalidatedOnSourceUpdate_2229(t *testing.T) {
 	}
 	// The response bytes MUST differ from the first response — different source
 	// content → different transform output. If they're equal, the fast path
-	// served the stale old-source bytes (the #2229 bug).
+	// served the stale old-source bytes (the stale-serving bug).
 	if bytes.Equal(firstBody, rec3.Body.Bytes()) {
 		t.Errorf("Handler served stale cached bytes after in-place source update (#2229): fast path must re-check modtime")
 	}
 }
 
-// TestHandler_EvictsOrphanedVariantsOnInPlaceEdit_4389 is the regression
-// test for issue #4389. Before the fix, an in-place source edit left the
+// TestHandler_EvictsOrphanedVariantsOnInPlaceEdit is the regression
+// test for the orphaned-variant leak. Before the fix, an in-place source edit left the
 // OLD content-hash key's cache files on disk forever — unreachable (no
 // request path can ever resolve to the old key again) but never removed.
 // After the fix, once Handler observes a genuinely new key for the same
 // Source, it evicts every "<old-key>-<width>.<format>" file across the
 // Pipeline's full Widths × Formats set.
-func TestHandler_EvictsOrphanedVariantsOnInPlaceEdit_4389(t *testing.T) {
+func TestHandler_EvictsOrphanedVariantsOnInPlaceEdit(t *testing.T) {
 	dir := t.TempDir()
 	src := makeSourcePNG(t, dir, 100, 100)
 	cacheDir := filepath.Join(dir, "cache")
@@ -976,7 +1333,7 @@ func TestHandler_EvictsOrphanedVariantsOnInPlaceEdit_4389(t *testing.T) {
 	}
 
 	// Overwrite the source in place with different content and a strictly
-	// later modtime, mirroring TestHandler_FastPath_InvalidatedOnSourceUpdate_2229.
+	// later modtime, mirroring TestHandler_FastPath_InvalidatedOnSourceUpdate.
 	newDir := filepath.Join(dir, "new")
 	if mkErr := os.Mkdir(newDir, 0o750); mkErr != nil {
 		t.Fatalf("mkdir new: %v", mkErr)

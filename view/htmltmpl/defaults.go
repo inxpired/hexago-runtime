@@ -42,8 +42,8 @@
 // # Token references (chrome kit)
 //
 // The default strings reference colors `primary-*`, `zinc-*` and `red-*`
-// (the field error list). The Alert defaults carry no colour at all: since
-// #4961 the level's colour lives in the UI kit's stylesheet, keyed on the
+// (the field error list). The Alert defaults carry no colour at all: the
+// level's colour lives in the UI kit's stylesheet, keyed on the
 // `alert alert-<level>` hooks (see defaultAlertStructureClass). The generator's chrome UI kit
 // wires `primary` to `emerald` via CSS custom properties:
 //
@@ -72,7 +72,7 @@ import (
 	"github.com/inxpired/hexago-runtime/viewhelpers"
 )
 
-// --- Semantic-class vocabulary (issue #1478) ---------------------------------
+// --- Semantic-class vocabulary ---------------------------------
 //
 // Every visible/interactive primitive co-emits a SEMANTIC class
 // (framework-agnostic, lowercase-hyphen) FIRST, then its Tier-2
@@ -144,7 +144,7 @@ func mergeSemantic(semantic, defaultClass, caller string) string {
 // a `<button disabled>` looks identical to an enabled one (the browser's
 // default disabled styling is overridden by our background/text classes).
 //
-// `dark:*` variants (#2665) keep Action / Link buttons legible on dark-mode
+// `dark:*` variants keep Action / Link buttons legible on dark-mode
 // pages (shell.go.tmpl installs class-based dark mode; body gets
 // dark:bg-zinc-900). Submit buttons are the primary action in the Nocturne
 // style: a 1px accent OUTLINE on transparent, never an accent flood. Border
@@ -165,7 +165,7 @@ const (
 	defaultButtonLinkClass   = "inline-flex items-center justify-center px-4 py-2 text-sm font-medium rounded-lg bg-zinc-100 text-zinc-900 dark:bg-zinc-700 dark:text-zinc-100 shadow-sm hover:bg-zinc-200 dark:hover:bg-zinc-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2 transition-colors duration-150" + buttonDisabledSuffix
 	// defaultButtonIconClass — the ButtonIcon Tier-2 default: a square ≥44px
 	// centered tap target (WCAG 2.5.5) with muted foreground, foreground-only
-	// hover, the shared opaque primary focus ring (#4963: at 40% it measured
+	// hover, the shared opaque primary focus ring (at 40% it measured
 	// 1.6-1.9:1, under WCAG 1.4.11's 3:1), and NO pill treatment (no
 	// background fill, no px-4/py-2, no shadow) — so a caller's plain-icon
 	// Class never fights the Kind→class merge (W11 adoption r3: the chrome
@@ -180,7 +180,7 @@ const (
 // re-branded ramp the label kept at primary-700 lost AA (orange: 4.41:1 on
 // the hover wash, 3.98:1 pressed, against 5.18:1 for the pre-Nocturne white
 // on primary-700), and even the Nocturne ramp's pressed wash over the page
-// sat at 4.38:1 (#4968). One step deeper clears AA on the washes of every
+// sat at 4.38:1. One step deeper clears AA on the washes of every
 // Tailwind ramp whose accent-strong shade is itself an AA text colour on
 // that surface (TestNocturne_StateInksHoldAAOnRebrandedRamps). A DISABLED
 // button does not react to hover, so its hovered label stays at the rest
@@ -225,7 +225,7 @@ func buttonSubmitDefault(caller string) string {
 // (`btn-primary` for the high-emphasis submit CTA, `btn-secondary` for
 // the neutral Action / Link controls). Co-emitted FIRST, before the
 // Tier-2 Tailwind defaults, so the studio scaffold can style buttons by
-// these stable hooks (issue #1478). ButtonIcon carries `btn-icon`
+// these stable hooks. ButtonIcon carries `btn-icon`
 // ALONE — deliberately without `btn`, so the chrome scaffold's `.btn`
 // pill rule (h-9 px-4 shadow-sm) never reaches icon buttons (the W11
 // adoption-r3 escape the icon Kind exists for). Unknown kinds return
@@ -268,7 +268,7 @@ func defaultButtonClass(kind view.ButtonKind, caller string) string {
 // hover, ring on keyboard focus. Distinct from `ButtonLink` (which renders
 // a <button> with link semantics for in-form Cancel buttons etc.).
 //
-// Issue #625: this constant is NO LONGER auto-injected onto every <a> by
+// this constant is NO LONGER auto-injected onto every <a> by
 // the renderer. It is the backing value for view.LinkClass() — callers
 // that want the standard inline-link appearance opt in explicitly with
 //
@@ -291,17 +291,17 @@ const defaultFormClass = "space-y-4"
 // password/date/month/textarea). Block-level, full-width, rounded-lg,
 // zinc border, primary focus ring.
 //
-// `dark:*` variants (#2665): inputs use zinc-800 background and zinc-100
+// `dark:*` variants: inputs use zinc-800 background and zinc-100
 // text so form fields don't render as blinding white boxes on dark-mode pages
 // (shell.go.tmpl installs class-based dark mode; body gets dark:bg-zinc-900).
 //
-// Placeholder ink (#4962): zinc-500 in light mode (6.0:1 on the Nocturne
+// Placeholder ink: zinc-500 in light mode (6.0:1 on the Nocturne
 // near-white input, 4.8:1 on a stock white one); zinc-400 was 2.6:1, under
 // WCAG 1.4.3's 4.5:1. The dark zinc-400 measures 5.3:1 / 5.8:1 on the
 // zinc-800 input and stays. The code generator's compiled Tailwind class
 // list carries both tokens so a non-vendored app's compiled CSS keeps them.
 //
-// Boundary and focus ring (#4963, WCAG 1.4.11's 3:1): the border is
+// Boundary and focus ring (WCAG 1.4.11's 3:1): the border is
 // zinc-500 / dark zinc-400, at least 4.4:1 against the input, page, card and
 // overlay surfaces on the Nocturne ramp and on stock zinc (zinc-300 measured
 // 1.3-1.9:1 and dark zinc-600 1.8-2.7:1; no ramp step sits between 400 and
@@ -314,7 +314,7 @@ const defaultFieldInputClass = "block w-full rounded-lg border border-zinc-500 d
 // element. Inline-sized native widget (not the block/full-width text
 // input shape) with a small right-margin so the label text reads
 // inline next to it. Primary focus ring matches the text input
-// default (opaque since #4963). Closes #1485.
+// default (opaque).
 const defaultFieldCheckboxInputClass = "inline-block align-middle h-4 w-4 rounded border-zinc-300 text-primary-600 mr-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
 
 // defaultFieldCheckboxWrapperClass — the wrapping <label> on a
@@ -325,13 +325,12 @@ const defaultFieldCheckboxInputClass = "inline-block align-middle h-4 w-4 rounde
 // an inline box, so (a) a trailing checkbox row and the form's Submit button
 // collided on one line, and (b) the form's `space-y-4` margin-top was silently
 // dropped (margin-top is ignored on inline boxes). Block-level `flex` clears
-// both. Closes #1485; UX-B block-clear fix for the checkbox+submit collision.
+// both. UX-B block-clear fix for the checkbox+submit collision.
 const defaultFieldCheckboxWrapperClass = "field flex items-center gap-2"
 
 // defaultFieldCheckboxLabelClass — the <span> wrapping the visible
 // label text on a FieldCheckbox row. Drops the `block` from the
 // generic label default so the text reads inline with the checkbox.
-// Closes #1485.
 const defaultFieldCheckboxLabelClass = "field-label text-sm font-medium text-zinc-700 dark:text-zinc-300"
 
 // defaultFieldSelectClass — <select> inputs. Same shape as the text
@@ -343,8 +342,8 @@ const defaultFieldCheckboxLabelClass = "field-label text-sm font-medium text-zin
 // padded-but-chevronless <select> until they add the CSS rule
 // themselves.
 //
-// `dark:*` variants (#2665), the 3:1 border and the opaque focus ring
-// (#4963): same rationale as defaultFieldInputClass.
+// `dark:*` variants, the 3:1 border and the opaque focus ring
+// same rationale as defaultFieldInputClass.
 const defaultFieldSelectClass = "block w-full rounded-lg border border-zinc-500 dark:border-zinc-400 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 px-3 py-2 pr-9 text-sm shadow-sm appearance-none focus-visible:border-primary-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 transition-colors duration-150"
 
 // defaultFieldRadioGroupClass — the wrapping <fieldset> on a FieldRadio
@@ -362,7 +361,7 @@ const defaultFieldRadioItemClass = "inline-flex items-center gap-1.5 cursor-poin
 // defaultFieldRadioInputClass — the <input type="radio"> element.
 // Native-sized inline widget with the primary focus ring, matching the
 // checkbox input treatment (radio and checkbox are the same widget
-// family; opaque since #4963).
+// family; opaque).
 const defaultFieldRadioInputClass = "h-4 w-4 border-zinc-300 text-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
 
 // defaultFieldRadioOptionLabelClass — the <span> wrapping each option's
@@ -375,7 +374,7 @@ const defaultFieldRadioOptionLabelClass = "field-label text-sm font-medium text-
 // `LabelHidden` (those override entirely). Block-level so the label sits
 // on its own row above the input.
 //
-// `dark:text-zinc-300` (#2665): label text must be legible on dark-mode pages.
+// `dark:text-zinc-300`: label text must be legible on dark-mode pages.
 const defaultFieldLabelClass = "field-label block text-sm font-medium text-zinc-700 dark:text-zinc-300"
 
 // defaultFieldWrapperClass — the wrapping `<label>` element on every
@@ -421,12 +420,12 @@ const defaultIconClass = "inline-block"
 // --- Alert ----------------------------------------------------------------
 
 // Per-level alert defaults: STRUCTURE ONLY (rounded-lg, a 1px border,
-// padding, text size) since #4961. The colour of each level lives in the UI
+// padding, text size). The colour of each level lives in the UI
 // kit's stylesheet, keyed on the `alert alert-<level>` hooks renderAlert
 // co-emits: the chrome fence's .alert-info / -success / -warn / -error ride
 // its self-switching --tone-* tokens (a tone wash, the tone as text and as a
 // 25% border, light and dark), and the studio admin.css styles the same
-// hooks. The pre-#4961 defaults painted sky / emerald / amber / red utilities
+// hooks. The earlier defaults painted sky / emerald / amber / red utilities
 // inline; a utility beats the fence's component rule, so those inline colours
 // kept every chrome alert on the pre-Nocturne palette.
 //
@@ -463,7 +462,7 @@ func defaultAlertClass(level view.AlertLevel) string {
 
 // --- Modal ---------------------------------------------------------------
 
-// `dark:bg-zinc-800` (#2665): modal surface uses zinc-800 on dark pages,
+// `dark:bg-zinc-800`: modal surface uses zinc-800 on dark pages,
 // matching the sidebar and card surfaces in the chrome kit.
 const defaultModalClass = "rounded-xl bg-white dark:bg-zinc-800 shadow-xl p-6 max-w-md mx-auto"
 

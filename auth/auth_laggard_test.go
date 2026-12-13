@@ -26,7 +26,7 @@ package auth
 //     practice every jwt v5 validation failure returns a non-nil err
 //     (which the function already handles). Synthesising the Valid=false,
 //     err=nil combination without modifying the jwt library internals
-//     is not feasible. The existing auth_extra_test.go documents this gap.
+//     is not feasible. The existing auth_test.go documents this gap.
 //
 // These four stmts account for the 7.2% gap (92.8% → genuine ceiling).
 // No fault-injection, bloat, or mocking is warranted per project discipline.

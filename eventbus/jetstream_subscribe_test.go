@@ -1,7 +1,7 @@
 package eventbus
 
 // jetstream_subscribe_test.go — the durable-consumer subscribe side of
-// #4562 Phase 2 (design §5, §8 PR-9), against a JetStream-enabled
+// Phase 2 (design §5, §8 PR-9), against a JetStream-enabled
 // embedded NATS server:
 //
 //   - Subscribe under a JetStream config binds a durable consumer:
@@ -230,7 +230,7 @@ func TestNATSBus_JetStream_TermOnUndecodablePayload(t *testing.T) {
 	}
 }
 
-// TestNATSBus_JetStream_DistinctQueueGroupsEachReceive pins the #3451
+// TestNATSBus_JetStream_DistinctQueueGroupsEachReceive pins the
 // cross-context fan-in mapping onto durables: two buses with DIFFERENT
 // queue groups (distinct durables) each receive every message.
 func TestNATSBus_JetStream_DistinctQueueGroupsEachReceive(t *testing.T) {

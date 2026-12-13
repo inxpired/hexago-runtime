@@ -11,7 +11,7 @@ import (
 
 // addrListener stands in for a listener in the writePortFile tests. The
 // function reads only Addr, so no socket is opened and the tests also run
-// where socket creation is denied (#5925). The embedded Listener is nil: any
+// where socket creation is denied. The embedded Listener is nil: any
 // other call panics.
 type addrListener struct {
 	net.Listener
@@ -118,7 +118,7 @@ func TestWritePortFile_RenameFails(t *testing.T) {
 }
 
 // TestWritePortFile_UniqueTempNames is a regression test for the shared
-// deterministic pf+".tmp" bug (issue #2915). It calls writePortFile from
+// deterministic pf+".tmp" bug. It calls writePortFile from
 // two goroutines concurrently and verifies that each writer creates its
 // own uniquely-named temp file (not the same shared pf+".tmp"), so a
 // concurrent truncate+write by one cannot corrupt the other's in-flight

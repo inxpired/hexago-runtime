@@ -1,7 +1,7 @@
 package htmltmpl_test
 
 // Regression tests for the fe/ui-chrome-dark-a11y cluster.
-// Issues covered: #2654 #2665 #2681 #2704
+// Cases covered: dark-mode and a11y defaults.
 //
 // Each test:
 //   1. asserts the PROPERTY (dark: variant present / aria attr present)
@@ -9,15 +9,15 @@ package htmltmpl_test
 //      pre-fix defaults.go which had 0 dark: occurrences)
 //   3. PASSES after the fix
 //
-// Exception — the Alert tests. #2654 first made alerts legible in dark mode by
-// painting per-level dark: utilities inline. #4961 moved the level colour into
+// Exception — the Alert tests. The first pass made alerts legible in dark mode by
+// painting per-level dark: utilities inline. A later change moved the level colour into
 // the UI kit's stylesheet (the chrome fence's .alert-<level> rules on the
-// self-switching --tone-* tokens; studio's admin.css styles the same hooks),
-// because an inline colour utility beats any stylesheet rule and kept chrome
+// self-switching --tone-* tokens; studio's admin.css styles the same
+// hooks), because an inline colour utility beats any stylesheet rule and kept chrome
 // alerts off the Nocturne palette. The Alert tests below therefore pin the
 // opposite shape: the level hooks lead, and no colour utility rides along.
-// The dark-mode contrast #2654 cared about is measured through the fence by
-// TestChromeFence_AlertsAA_4961 in the code generator's test suite.
+// The dark-mode contrast the first pass cared about is measured through the fence by
+// TestChromeFence_AlertsAA in the code generator's test suite.
 
 import (
 	"regexp"
@@ -29,11 +29,11 @@ import (
 )
 
 // =============================================================================
-// #2654 + #4961 — Alert defaults: level hooks, no inline colour
+// Alert defaults: level hooks, no inline colour
 // =============================================================================
 
-// alertLevels4961 is every AlertLevel the renderer accepts.
-var alertLevels4961 = []struct {
+// alertLevels is every AlertLevel the renderer accepts.
+var alertLevels = []struct {
 	name  string
 	level view.AlertLevel
 }{
@@ -43,10 +43,10 @@ var alertLevels4961 = []struct {
 	{"Error", view.AlertError},
 }
 
-// alertClass4961 renders one alert and returns its class attribute.
-func alertClass4961(t *testing.T, level view.AlertLevel) string {
+// alertClass renders one alert and returns its class attribute.
+func alertClass(t *testing.T, level view.AlertLevel) string {
 	t.Helper()
-	got := renderFrag2702(t, view.Alert{Level: level, Message: "msg"})
+	got := renderViewFragment(t, view.Alert{Level: level, Message: "msg"})
 	m := regexp.MustCompile(`^<div class="([^"]*)" role="alert">`).FindStringSubmatch(got)
 	if m == nil {
 		t.Fatalf("alert %s: not a <div class=… role=\"alert\"> element: %s", level, got)
@@ -59,7 +59,7 @@ func alertClass4961(t *testing.T, level view.AlertLevel) string {
 // utilities that set no colour (sizes, alignment, wrapping, border width /
 // style / side, background attachment / position / repeat / size / image),
 // with arbitrary values only in their unambiguous length / url forms. It
-// mirrors the code generator's nonColorUtility4961: every other token of these
+// mirrors the code generator's nonColorUtility: every other token of these
 // families — arbitrary values like bg-[#fff], keywords like border-transparent
 // or text-current, semantic names like text-primary — can set a colour.
 var alertNonColorUtility = regexp.MustCompile(`^(?:` +
@@ -106,11 +106,11 @@ func alertColorUtility(tok string) bool {
 // TestAlertDefaultsLeadWithLevelHooks asserts that every Alert level's class
 // leads with the `alert alert-<level>` hooks, the selectors the UI kit's
 // stylesheet paints the level's colour on (chrome fence .alert-<level>,
-// studio admin.css). #2654, #4961.
+// studio admin.css).
 func TestAlertDefaultsLeadWithLevelHooks(t *testing.T) {
-	for _, tc := range alertLevels4961 {
+	for _, tc := range alertLevels {
 		t.Run(tc.name, func(t *testing.T) {
-			cls := alertClass4961(t, tc.level)
+			cls := alertClass(t, tc.level)
 			f := strings.Fields(cls)
 			if want := "alert-" + string(tc.level); len(f) < 2 || f[0] != "alert" || f[1] != want {
 				t.Errorf("Alert %s: class %q must lead with `alert %s`", tc.name, cls, want)
@@ -122,11 +122,11 @@ func TestAlertDefaultsLeadWithLevelHooks(t *testing.T) {
 // TestAlertDefaultsCarryNoColourUtility asserts that no Alert level's default
 // paints a bg- / text- / border- colour utility, in any mode (dark: included).
 // An inline utility beats the stylesheet's .alert-<level> rule, so any colour
-// left here would override the kit's tone. #4961.
+// left here would override the kit's tone.
 func TestAlertDefaultsCarryNoColourUtility(t *testing.T) {
-	for _, tc := range alertLevels4961 {
+	for _, tc := range alertLevels {
 		t.Run(tc.name, func(t *testing.T) {
-			cls := alertClass4961(t, tc.level)
+			cls := alertClass(t, tc.level)
 			for tok := range strings.FieldsSeq(cls) {
 				if alertColorUtility(tok) {
 					t.Errorf("Alert %s: default paints %q inline, which beats the kit's .alert-%s rule\n class: %s", tc.name, tok, tc.level, cls)
@@ -156,9 +156,9 @@ func TestAlertColorUtilityClassifier(t *testing.T) {
 
 // TestFieldInputDefaultHasDarkVariant asserts that the default class for
 // FieldText (and by extension all text-shaped inputs) contains dark: tokens
-// so form inputs don't render as white boxes on a dark-mode page. Closes #2665.
+// so form inputs don't render as white boxes on a dark-mode page.
 func TestFieldInputDefaultHasDarkVariant(t *testing.T) {
-	got := renderFrag2702(t, view.Field{
+	got := renderViewFragment(t, view.Field{
 		Name:  "title",
 		Label: "Title",
 		Type:  view.FieldText,
@@ -171,9 +171,9 @@ func TestFieldInputDefaultHasDarkVariant(t *testing.T) {
 	}
 }
 
-// TestFieldSelectDefaultHasDarkVariant asserts dark: tokens on <select>. Closes #2665.
+// TestFieldSelectDefaultHasDarkVariant asserts dark: tokens on <select>.
 func TestFieldSelectDefaultHasDarkVariant(t *testing.T) {
-	got := renderFrag2702(t, view.Field{
+	got := renderViewFragment(t, view.Field{
 		Name:  "status",
 		Label: "Status",
 		Type:  view.FieldSelect,
@@ -186,9 +186,9 @@ func TestFieldSelectDefaultHasDarkVariant(t *testing.T) {
 	}
 }
 
-// TestFieldTextareaDefaultHasDarkVariant asserts dark: tokens on <textarea>. Closes #2665.
+// TestFieldTextareaDefaultHasDarkVariant asserts dark: tokens on <textarea>.
 func TestFieldTextareaDefaultHasDarkVariant(t *testing.T) {
-	got := renderFrag2702(t, view.Field{
+	got := renderViewFragment(t, view.Field{
 		Name:  "notes",
 		Label: "Notes",
 		Type:  view.FieldTextarea,
@@ -199,9 +199,9 @@ func TestFieldTextareaDefaultHasDarkVariant(t *testing.T) {
 }
 
 // TestButtonActionDefaultHasDarkVariant asserts dark: tokens on ButtonAction
-// so secondary buttons are legible in dark mode. Closes #2665.
+// so secondary buttons are legible in dark mode.
 func TestButtonActionDefaultHasDarkVariant(t *testing.T) {
-	got := renderFrag2702(t, view.Button{
+	got := renderViewFragment(t, view.Button{
 		Kind:  view.ButtonAction,
 		Label: "Cancel",
 	})
@@ -211,9 +211,9 @@ func TestButtonActionDefaultHasDarkVariant(t *testing.T) {
 }
 
 // TestFieldLabelDefaultHasDarkVariant asserts that field labels have dark: text
-// variant so they are readable in dark mode. Closes #2665.
+// variant so they are readable in dark mode.
 func TestFieldLabelDefaultHasDarkVariant(t *testing.T) {
-	got := renderFrag2702(t, view.Field{
+	got := renderViewFragment(t, view.Field{
 		Name:  "email",
 		Label: "Email",
 		Type:  view.FieldEmail,
@@ -224,16 +224,16 @@ func TestFieldLabelDefaultHasDarkVariant(t *testing.T) {
 }
 
 // TestModalDefaultHasDarkVariant asserts that the modal surface uses
-// zinc-800 on dark pages. Closes #2665.
+// zinc-800 on dark pages.
 func TestModalDefaultHasDarkVariant(t *testing.T) {
-	got := renderFrag2702(t, view.Modal{})
+	got := renderViewFragment(t, view.Modal{})
 	if !strings.Contains(got, "dark:bg-zinc-800") {
 		t.Errorf("Modal: missing dark:bg-zinc-800\n got: %s", got)
 	}
 }
 
 // =============================================================================
-// #2681 — Icon* SVG helpers in atoms.go.tmpl lack aria-hidden / focusable
+// Icon* SVG helpers in atoms.go.tmpl lack aria-hidden / focusable
 //
 // The renderer's renderSVG passes Attrs verbatim (no auto aria-hidden injection,
 // unlike renderIcon which hardcodes it). We test that the passthrough works so
@@ -243,9 +243,9 @@ func TestModalDefaultHasDarkVariant(t *testing.T) {
 
 // TestRendererSVG_PassthroughAriaHidden asserts that when the caller includes
 // aria-hidden="true" in Attrs, the renderer passes it through verbatim.
-// This is the mechanism atoms.go.tmpl relies on after the fix. Closes #2681.
+// This is the mechanism atoms.go.tmpl relies on after the fix.
 func TestRendererSVG_PassthroughAriaHidden(t *testing.T) {
-	got := renderFrag2702(t, view.SVG{
+	got := renderViewFragment(t, view.SVG{
 		Class: "w-4 h-4",
 		Attrs: map[string]string{
 			"xmlns":       "http://www.w3.org/2000/svg",
@@ -267,9 +267,9 @@ func TestRendererSVG_PassthroughAriaHidden(t *testing.T) {
 // TestRendererSVG_WithoutAriaHiddenEmitsNone asserts that a view.SVG with
 // no aria-hidden in Attrs produces output without it — the renderer does NOT
 // auto-inject it. This confirms the fix must live in the caller's Attrs map
-// (i.e., in atoms.go.tmpl), not in the renderer itself. Closes #2681.
+// (i.e., in atoms.go.tmpl), not in the renderer itself.
 func TestRendererSVG_WithoutAriaHiddenEmitsNone(t *testing.T) {
-	got := renderFrag2702(t, view.SVG{
+	got := renderViewFragment(t, view.SVG{
 		Class: "w-4 h-4",
 		Attrs: map[string]string{
 			"xmlns":   "http://www.w3.org/2000/svg",
@@ -285,7 +285,7 @@ func TestRendererSVG_WithoutAriaHiddenEmitsNone(t *testing.T) {
 }
 
 // =============================================================================
-// #2704 — app.css.tmpl calendar picker selector
+// app.css.tmpl calendar picker selector
 //
 // The CSS fix is in app.css.tmpl (template file) and is not exercised by
 // the Go renderer tests. The assertion here pins the FieldDateTimeLocal and
@@ -296,7 +296,7 @@ func TestRendererSVG_WithoutAriaHiddenEmitsNone(t *testing.T) {
 // TestDateFamilyFieldTypesExist asserts that FieldDate, FieldDateTimeLocal,
 // and FieldMonth are all defined and render distinct <input type="..."> values.
 // These are the three types whose ::-webkit-calendar-picker-indicator the
-// app.css.tmpl fix now covers. Closes #2704.
+// app.css.tmpl fix now covers.
 func TestDateFamilyFieldTypesExist(t *testing.T) {
 	r := htmltmpl.New()
 	_ = r
@@ -310,7 +310,7 @@ func TestDateFamilyFieldTypesExist(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(string(tc.fieldType), func(t *testing.T) {
-			got := renderFrag2702(t, view.Field{
+			got := renderViewFragment(t, view.Field{
 				Name:  "f",
 				Label: "F",
 				Type:  tc.fieldType,

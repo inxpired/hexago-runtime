@@ -22,11 +22,11 @@ func inAmbientTx(ctx context.Context) bool {
 }
 
 // skippedPublishError is what Publish returns when it skipped dispatch
-// because ctx was already done (#3889, #4258, #5416). Outside a
+// because ctx was already done. Outside a
 // transaction it is nil: request-scoped code gets "silently skipped, the
 // request is gone anyway", the same on every Bus. Inside an ambient
 // transaction it is ctxErr, wrapped: the txmanager managers commit on a
-// detached context (#2568), so a nil here would let the enclosing
+// detached context, so a nil here would let the enclosing
 // transaction commit its write WITHOUT the event — an awaits row flipped
 // to pending with no request ever published. Returning the error rolls
 // the whole unit of work back instead.

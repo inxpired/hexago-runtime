@@ -12,6 +12,51 @@ import (
 	"github.com/inxpired/hexago-runtime/view/htmltmpl"
 )
 
+type boolDateRow struct {
+	Active bool   `json:"active"`
+	Born   string `json:"born" view:"date"`
+	Epoch  int64  `json:"epoch" view:"datetime"`
+}
+
+// TestRender_UntaggedBoolAndNonTimeDate pins the untagged-bool case: false renders "No" (not an
+// em dash) and a date-tagged non-time field shows its own text.
+func TestRender_UntaggedBoolAndNonTimeDate(t *testing.T) {
+	t.Parallel()
+	got := renderNode(t, autotable.Render([]boolDateRow{{true, "2026-01-02", 5}, {false, "2026-02-03", 6}}, autotable.Opts{}))
+	for _, want := range []string{"<td>Yes</td>", "<td>No</td>", "<td>2026-01-02</td>", "<td>2026-02-03</td>", "<td>5</td>"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "<td>—</td>") || strings.Contains(got, "<td>true</td>") {
+		t.Errorf("unexpected em dash / true\n%s", got)
+	}
+}
+
+type ptrRow struct {
+	Amount *int64     `json:"amount" view:"money,IDR"`
+	Plain  *int64     `json:"plain"`
+	When   *time.Time `json:"when" view:"date"`
+	Label  *string    `json:"label" view:"badge"`
+}
+
+// TestRender_PointerCells pins the pointer-cell case: pointer-typed cells deref (non-nil) or
+// show the empty display (nil) under every renderer, never a fake zero.
+func TestRender_PointerCells(t *testing.T) {
+	t.Parallel()
+	amt, plain := int64(150000), int64(3)
+	when := time.Date(2026, 3, 4, 0, 0, 0, 0, time.UTC)
+	label := "paid"
+	full := renderNode(t, autotable.Render([]ptrRow{{&amt, &plain, &when, &label}}, autotable.Opts{}))
+	if strings.Contains(full, "Rp 0") || !strings.Contains(full, "150") || !strings.Contains(full, "<td>3</td>") {
+		t.Errorf("non-nil pointers must deref\n%s", full)
+	}
+	nilRow := renderNode(t, autotable.Render([]ptrRow{{}}, autotable.Opts{}))
+	if strings.Count(nilRow, "<td>—</td>") != 4 {
+		t.Errorf("nil pointers must all be em dash, got\n%s", nilRow)
+	}
+}
+
 // renderNode renders n via the htmltmpl renderer into a string so the
 // assertions can inspect the emitted markup.
 func renderNode(t *testing.T, n view.Node) string {
@@ -207,7 +252,7 @@ func TestRender_ViewTagRenderers(t *testing.T) {
 		OpenedOn  time.Time `json:"opened_on" view:"date-long"` // RenderDateLong
 		SeenAt    time.Time `json:"seen_at" view:"datetime"`    // RenderDateTime
 		Active    bool      `json:"active" view:"bool"`         // RenderBoolYesNo
-		NotADate  string    `json:"not_a_date" view:"date"`     // date tag on a non-time field → its own text (#5463)
+		NotADate  string    `json:"not_a_date" view:"date"`     // date tag on a non-time field → its own text
 	}
 	when := time.Date(2026, 3, 4, 9, 30, 0, 0, time.UTC)
 	got := renderNode(t, autotable.Render([]row{{
@@ -233,7 +278,7 @@ func TestRender_ViewTagRenderers(t *testing.T) {
 		}
 	}
 	// A `view:"date"` tag on a non-time field falls back to the field's own
-	// text rather than an em dash (#5463).
+	// text rather than an em dash.
 	if !strings.Contains(got, "<td>nope</td>") {
 		t.Errorf("date tag on a non-time field must show its text\n%s", got)
 	}

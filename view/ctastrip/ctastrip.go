@@ -59,7 +59,7 @@
 //     because a CTA strip is composed many times per page — a static
 //     heading id would produce duplicate-id defects; an aria-label
 //     carrying the heading is an equivalent, collision-free accessible
-//     name.) The sibling-sink gap this closed was issue #1111.
+//     name.)
 //
 // Build IR via [github.com/inxpired/hexago-runtime/view] node types
 // only — no raw-HTML string concatenation. Scoped class names use the
@@ -167,7 +167,7 @@ const mobileOverflowStyle = "<style>" +
 // and class "ctastrip" (plus optional modifier classes — see
 // [CTAStripOpts]). When Heading is non-empty the section also carries
 // aria-label=Heading so it is exposed as a named region landmark
-// (WCAG 1.3.1, issue #1111). It contains:
+// (WCAG 1.3.1). It contains:
 //
 //   - A defensive inline <style> block that prevents horizontal overflow
 //     on the inner wrapper at ≤767.98px (flex-wrap: wrap; overflow-x: hidden).
@@ -207,7 +207,7 @@ func Strip(opts CTAStripOpts) view.Node {
 	mobileGuard := view.RawHTML{HTML: mobileOverflowStyle}
 
 	// aria-label gives the self-emitted <section> an accessible name so
-	// it is exposed as a navigable region landmark (WCAG 1.3.1, #1111).
+	// it is exposed as a navigable region landmark (WCAG 1.3.1).
 	// Use the Heading text; when empty, no label is emitted (an unnamed
 	// region beats a blank-named one).
 	var attrs map[string]string

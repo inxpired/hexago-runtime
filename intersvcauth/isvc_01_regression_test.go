@@ -7,12 +7,12 @@ import (
 	"time"
 )
 
-// isvc_01_regression_test.go — regression tests for #2159 (isvc-01):
+// isvc_01_regression_test.go — regression tests for the empty-string issuer list:
 // WithAllowedIssuers("") creates a non-nil empty allow-list, silently
 // rejecting ALL inbound inter-service tokens.
 
 // TestWithAllowedIssuers_EmptyString_DoesNotRejectAllTokens is the
-// primary regression test for #2159.
+// primary regression test for the empty-string issuer list.
 //
 // Design property: WithAllowedIssuers("") (one or more empty strings)
 // must NOT create a non-nil empty allow-list that causes VerifyFull to

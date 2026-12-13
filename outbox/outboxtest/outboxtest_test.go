@@ -11,7 +11,7 @@ import (
 )
 
 // TestHostLoad_ReadsLoadavgOrReportsNA pins the failure diagnostic Run
-// logs (#4627): on a host with /proc/loadavg it is that file's single
+// logs: on a host with /proc/loadavg it is that file's single
 // trimmed line (five whitespace-separated fields), elsewhere the literal
 // "n/a" — never empty, never an error.
 func TestHostLoad_ReadsLoadavgOrReportsNA(t *testing.T) {

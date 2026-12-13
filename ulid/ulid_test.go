@@ -77,7 +77,7 @@ func TestNew_Sortable(t *testing.T) {
 
 // TestNewWithError_HappyPath asserts the success path returns nil. The
 // failing-entropy path is exercised with an injected reader in
-// ulid_vectors_test.go (#5459).
+// ulid_vectors_test.go.
 func TestNewWithError_HappyPath(t *testing.T) {
 	id, err := ulid.NewWithError()
 	if err != nil {
@@ -88,7 +88,7 @@ func TestNewWithError_HappyPath(t *testing.T) {
 	}
 }
 
-// TestNew_StrictlyMonotonicWithinProcess (#5458): a tight loop emits many
+// TestNew_StrictlyMonotonicWithinProcess: a tight loop emits many
 // IDs inside one millisecond; they must be strictly increasing, not
 // randomly ordered.
 func TestNew_StrictlyMonotonicWithinProcess(t *testing.T) {
@@ -102,7 +102,7 @@ func TestNew_StrictlyMonotonicWithinProcess(t *testing.T) {
 	}
 }
 
-// TestNew_MonotonicAcrossGoroutines (#5458): concurrent callers never see
+// TestNew_MonotonicAcrossGoroutines: concurrent callers never see
 // a duplicate ID.
 func TestNew_MonotonicAcrossGoroutines(t *testing.T) {
 	const workers, per = 8, 2000

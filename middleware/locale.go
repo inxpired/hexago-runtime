@@ -243,7 +243,7 @@ func LocaleResolver(opts LocaleResolverOpts) func(http.Handler) http.Handler {
 					// target is same-origin by construction (path +
 					// query, no scheme/host), and safeRedirectPath
 					// collapses the protocol-relative "//host/…" shape.
-					//nolint:gosec // G710: target is r.URL's own path+query with the switch param excised — no scheme/host can enter, and safeRedirectPath neutralizes the scheme-relative form (regression-tested in locale_switch_test.go).
+					//nolint:gosec // G710: target is r.URL's own path+query with the switch param excised — no scheme/host can enter, and safeRedirectPath neutralizes the scheme-relative form (regression-tested in locale_test.go).
 					http.Redirect(w, r, stripSwitchParam(r.URL, opts.QueryParam), http.StatusSeeOther)
 					return
 				}

@@ -95,7 +95,7 @@ func (f *failingWriter) Write(p []byte) (int, error) {
 
 // Tripped reports whether this failingWriter's injected failure was
 // actually reached — i.e. Write was called more times than failAt, so at
-// least one call returned errBoom. Added for issue #4390: without this,
+// least one call returned errBoom. Added because without this,
 // nothing in the writer-error-propagation test family confirmed that
 // errBoom was ever genuinely observed by the render call under test.
 func (f *failingWriter) Tripped() bool {
@@ -117,7 +117,7 @@ func renderFragmentVia(t *testing.T, w io.Writer, n view.Node) error {
 // error), AND at least one failAt value across the whole range must
 // actually observe errBoom.
 //
-// The second half is the fix for issue #4390: before this helper existed,
+// The second half closes a gap: before this helper existed,
 // ~55 near-identical hand-rolled loops across this test family only
 // checked the first half ("if err is non-nil, it must be errBoom") and
 // silently accepted err == nil on every single iteration as a passing run.
@@ -195,12 +195,12 @@ func TestRenderParagraphRejectsBlockChild(t *testing.T) {
 }
 
 func TestRenderParagraphAcceptsLinkChild(t *testing.T) {
-	// Regression for #485. <p> wrapping <a> is valid HTML5 phrasing
+	// Regression: <p> wrapping <a> is valid HTML5 phrasing
 	// content; rejecting it broke perfectly normal copy with embedded
 	// links (e.g. brand footers like "© 2026 Acme. <Link>.").
 	// The conformance fixture pins the byte shape across renderers;
 	// this test pins the no-error path locally for fast feedback.
-	// Issue #625: bare Link renders without a class attribute.
+	// bare Link renders without a class attribute.
 	var buf bytes.Buffer
 	err := renderFragmentVia(t, &buf, view.Paragraph{
 		Children: []view.Node{
@@ -395,8 +395,7 @@ func TestRenderFieldCheckboxChecked(t *testing.T) {
 	// The checkbox uses the checkbox-specific default classes
 	// (inline-flex wrapper + native-sized input + non-block label) so
 	// the rendered widget reads as a checkbox row, not a full-width
-	// bordered text-input box stacked on top of the label. Closes
-	// #1485 (CSS half).
+	// bordered text-input box stacked on top of the label. This is the CSS half.
 	var buf bytes.Buffer
 	if err := renderFragmentVia(t, &buf, view.Field{
 		Name:     "agree",
@@ -422,7 +421,7 @@ func TestRenderFieldCheckboxChecked(t *testing.T) {
 		// `block w-full rounded-lg border …` text-input class).
 		`class="field-checkbox inline-block align-middle h-4 w-4`,
 		// Label span without `block` so the label reads inline with
-		// the checkbox. Required marker appended (Closes #2742).
+		// the checkbox. Required marker appended.
 		`<span class="field-label text-sm font-medium text-zinc-700 dark:text-zinc-300">Agree<span aria-hidden="true" class="ml-0.5 text-red-500">*</span><span class="sr-only"> (required)</span></span>`,
 	} {
 		if !strings.Contains(got, want) {
@@ -430,7 +429,7 @@ func TestRenderFieldCheckboxChecked(t *testing.T) {
 		}
 	}
 	// The text-input shape must NOT appear on the checkbox input —
-	// that was the #1485 regression (checkbox rendered as a full-width
+	// that was the regression (checkbox rendered as a full-width
 	// bordered box).
 	if strings.Contains(got, `type="checkbox" name="agree" value="true" checked required class="block w-full rounded-lg`) {
 		t.Errorf("checkbox carrying text-input class string (#1485 regression):\n got: %s", got)
@@ -797,7 +796,7 @@ func TestLinkClass_ReturnsCanonicalString(t *testing.T) {
 	// string for inline anchors. The returned value must be non-empty
 	// and must produce the standard visual treatment when applied as
 	// Link.Class. This test locks the helper's return value to the
-	// same string that was previously auto-injected (before #625).
+	// same string that was previously auto-injected.
 	got := view.LinkClass()
 	if got == "" {
 		t.Fatal("view.LinkClass() must not return an empty string")
@@ -823,7 +822,7 @@ func TestLinkClass_ReturnsCanonicalString(t *testing.T) {
 	}
 }
 
-// TestRenderLinkChildrenComposesIconAndLabel covers the #401 Link
+// TestRenderLinkChildrenComposesIconAndLabel covers the Link
 // expansion: when Children is non-empty, the renderer emits each
 // child node inside the <a> in order and ignores Label. Sidebar nav
 // links (icon SVG + label text inside the same anchor) are the
@@ -841,7 +840,7 @@ func TestRenderLinkChildrenComposesIconAndLabel(t *testing.T) {
 		t.Fatalf("render: %v", err)
 	}
 	got := buf.String()
-	// Issue #625: Link.Class is emitted verbatim — no default prefix.
+	// Link.Class is emitted verbatim — no default prefix.
 	wantClass := `class="flex items-center p-3"`
 	for _, want := range []string{
 		`<a`,
@@ -865,7 +864,7 @@ func TestRenderLinkChildrenComposesIconAndLabel(t *testing.T) {
 
 // TestRenderLinkLabelFallbackWhenChildrenEmpty pins backward-compat:
 // when Children is empty (zero-value or explicit nil), the renderer
-// falls back to Label exactly as before #401. Any existing
+// falls back to Label exactly as it did before Children was added. Any existing
 // view.Link{Label: "..."} call site keeps producing byte-stable
 // output.
 func TestRenderLinkLabelFallbackWhenChildrenEmpty(t *testing.T) {
@@ -960,7 +959,7 @@ func TestRenderPageWithHeadAndBody(t *testing.T) {
 	// children inside <body>. Pins that the for-loops over Head and
 	// Body actually iterate (the loop bodies are coverage gaps when
 	// Head/Body are empty). The head child here is a Meta node — one
-	// of the head-legal IR primitives added in #393.
+	// of the head-legal IR primitives.
 	var buf bytes.Buffer
 	err := htmltmpl.New().RenderPage(context.Background(), &buf, view.Page{
 		Title: "T",
@@ -1477,7 +1476,7 @@ func TestRenderPageEmpty(t *testing.T) {
 	}
 }
 
-// TestRenderFieldClassMinMaxStep covers the #402 Field expansion:
+// TestRenderFieldClassMinMaxStep covers the Field expansion:
 // Class lands on the input element; Min/Max/Step land as attributes
 // on number/date inputs; all are HTML-escaped for the double-quoted
 // attribute context.
@@ -1626,7 +1625,7 @@ func TestRenderFieldClassMinMaxStep(t *testing.T) {
 // Min / Max / Step values produce no min= / max= / step= attribute
 // (no extra whitespace). The Class attribute is now ALWAYS emitted
 // (it carries the Tier-2 renderer default per the design-language
-// commitments) — the pre-#402 "no class attr when Class==\"\"" shape is
+// commitments) — the earlier "no class attr when Class==\"\"" shape is
 // intentionally retired alongside the Tier-2 refresh.
 func TestRenderFieldClassMinMaxStepEmptySkipsEmission(t *testing.T) {
 	var buf bytes.Buffer
@@ -1814,8 +1813,7 @@ func TestRenderLinkAttrsValuesEscaped(t *testing.T) {
 
 func TestRenderButtonChildrenComposesIconAndLabel(t *testing.T) {
 	// Property: Button.Children non-empty emits each child between
-	// <button>...</button> and IGNORES Label. Mirrors Link.Children
-	// (#401).
+	// <button>...</button> and IGNORES Label. Mirrors Link.Children.
 	var buf bytes.Buffer
 	if err := renderFragmentVia(t, &buf, view.Button{
 		Kind:  view.ButtonAction,
@@ -1844,7 +1842,7 @@ func TestRenderButtonChildrenComposesIconAndLabel(t *testing.T) {
 }
 
 func TestRenderButtonLabelFallbackWhenChildrenEmpty(t *testing.T) {
-	// Property: pre-#427 callers (Label only) keep producing the same
+	// Property: callers that set only Label keep producing the same
 	// output. Backward-compat pin.
 	var buf bytes.Buffer
 	if err := renderFragmentVia(t, &buf, view.Button{
@@ -1940,14 +1938,14 @@ func TestRenderFormExplicitEnctypeOverridesAutoDetect(t *testing.T) {
 	}
 }
 
-// G3b: nested FieldFile enctype auto-detect (issue #785).
+// G3b: nested FieldFile enctype auto-detect.
 // A FieldFile inside a Section nested inside Form.Fields must still
 // trigger enctype="multipart/form-data" auto-detection.
 // -----------------------------------------------------------------------------
 
 func TestRenderFormAutoDetectMultipartFileNestedOneLevel(t *testing.T) {
 	// Property: FieldFile one level deep inside a Section in Form.Fields
-	// triggers enctype="multipart/form-data" auto-detect (regression for #785).
+	// triggers enctype="multipart/form-data" auto-detect (regression guard).
 	var buf bytes.Buffer
 	if err := renderFragmentVia(t, &buf, view.Form{
 		Method: "POST",
@@ -1970,7 +1968,7 @@ func TestRenderFormAutoDetectMultipartFileNestedOneLevel(t *testing.T) {
 
 func TestRenderFormAutoDetectMultipartFileNestedTwoLevels(t *testing.T) {
 	// Property: FieldFile two levels deep inside nested Sections in Form.Fields
-	// still triggers enctype="multipart/form-data" auto-detect (regression for #785).
+	// still triggers enctype="multipart/form-data" auto-detect (regression guard).
 	var buf bytes.Buffer
 	if err := renderFragmentVia(t, &buf, view.Form{
 		Method: "POST",
@@ -2120,7 +2118,7 @@ func TestRenderFieldMultipleOmittedWhenFalse(t *testing.T) {
 
 func TestRenderFieldSelectSelectSize(t *testing.T) {
 	// Property: FieldSelect + SelectSize > 0 emits size="N" on <select>.
-	// Closes #1928: multi-select listboxes need an explicit size so the
+	// multi-select listboxes need an explicit size so the
 	// browser renders them as a scrollable list rather than a collapsed
 	// dropdown.
 	var buf bytes.Buffer
@@ -2161,7 +2159,7 @@ func TestRenderFieldSelectSizeZeroOmitted(t *testing.T) {
 func TestRenderFieldSelectHelperText(t *testing.T) {
 	// Property: FieldSelect + HelperText non-empty emits a <p> with the
 	// field-helper-text semantic class below the <select> and above any
-	// Errors. Closes #1928: multi-select fields need visible guidance
+	// Errors. Multi-select fields need visible guidance
 	// ("Hold Ctrl/Cmd to select multiple items").
 	var buf bytes.Buffer
 	if err := renderFragmentVia(t, &buf, view.Field{
@@ -2190,7 +2188,7 @@ func TestRenderFieldSelectHelperText(t *testing.T) {
 
 func TestRenderFieldSelectHelperTextEmptyOmitted(t *testing.T) {
 	// Property: empty HelperText emits nothing extra (backward-compat
-	// with pre-#1928 callers that don't set HelperText).
+	// with older callers that don't set HelperText).
 	var buf bytes.Buffer
 	if err := renderFragmentVia(t, &buf, view.Field{
 		Name:    "s",
@@ -2228,10 +2226,10 @@ func TestRenderFieldSelectHelperTextIsHTMLEscaped(t *testing.T) {
 	}
 }
 
-// ─── #2137: HelperText for non-select field types ─────────────────────────────
+// ─── HelperText for non-select field types ─────────────────────────────
 
 // TestRenderFieldTextareaHelperText asserts that HelperText is emitted for
-// FieldTextarea — closes #2137 (HelperText was previously only wired in the
+// FieldTextarea (HelperText was previously only wired in the
 // FieldSelect arm).
 func TestRenderFieldTextareaHelperText(t *testing.T) {
 	// Property: FieldTextarea + HelperText non-empty emits a <p class="field-helper-text …">
@@ -2261,7 +2259,7 @@ func TestRenderFieldTextareaHelperText(t *testing.T) {
 }
 
 // TestRenderFieldFileHelperText asserts that HelperText is emitted for
-// FieldFile — part of #2137.
+// FieldFile.
 func TestRenderFieldFileHelperText(t *testing.T) {
 	var buf bytes.Buffer
 	if err := renderFragmentVia(t, &buf, view.Field{
@@ -2282,7 +2280,7 @@ func TestRenderFieldFileHelperText(t *testing.T) {
 }
 
 // TestRenderFieldCheckboxHelperText asserts that HelperText is emitted for
-// FieldCheckbox — part of #2137.
+// FieldCheckbox.
 func TestRenderFieldCheckboxHelperText(t *testing.T) {
 	var buf bytes.Buffer
 	if err := renderFragmentVia(t, &buf, view.Field{
@@ -2303,7 +2301,7 @@ func TestRenderFieldCheckboxHelperText(t *testing.T) {
 }
 
 // TestRenderFieldRangeHelperText asserts that HelperText is emitted for
-// FieldRange — part of #2137.
+// FieldRange.
 func TestRenderFieldRangeHelperText(t *testing.T) {
 	var buf bytes.Buffer
 	if err := renderFragmentVia(t, &buf, view.Field{
@@ -2326,7 +2324,7 @@ func TestRenderFieldRangeHelperText(t *testing.T) {
 }
 
 // TestRenderFieldRadioHelperText asserts that HelperText is emitted for
-// FieldRadio — part of #2137.
+// FieldRadio.
 func TestRenderFieldRadioHelperText(t *testing.T) {
 	var buf bytes.Buffer
 	if err := renderFragmentVia(t, &buf, view.Field{
@@ -2351,7 +2349,7 @@ func TestRenderFieldRadioHelperText(t *testing.T) {
 }
 
 // TestRenderFieldTextHelperText asserts that HelperText is emitted for
-// the default-text path (FieldText) — part of #2137.
+// the default-text path (FieldText).
 func TestRenderFieldTextHelperText(t *testing.T) {
 	var buf bytes.Buffer
 	if err := renderFragmentVia(t, &buf, view.Field{
@@ -2374,7 +2372,7 @@ func TestRenderFieldTextHelperText(t *testing.T) {
 // TestRenderFieldHelperTextHTMLEscaped_NonSelect checks that HelperText is
 // HTML-escaped in non-select field arms (same property as the FieldSelect
 // test, applied to FieldTextarea to ensure the shared writeFieldHelperText
-// helper escapes consistently). Part of #2137.
+// helper escapes consistently).
 func TestRenderFieldHelperTextHTMLEscaped_NonSelect(t *testing.T) {
 	var buf bytes.Buffer
 	if err := renderFragmentVia(t, &buf, view.Field{
@@ -2631,7 +2629,7 @@ func TestRenderModalClosed(t *testing.T) {
 func TestRenderModalOpen(t *testing.T) {
 	// Property: Open=true emits data-open="true" and a companion showModal()
 	// script — NOT the boolean `open` attribute — so the browser promotes the
-	// dialog to the top layer with native focus-trap / backdrop / ESC. Closes #2664.
+	// dialog to the top layer with native focus-trap / backdrop / ESC.
 	var buf bytes.Buffer
 	if err := renderFragmentVia(t, &buf, view.Modal{
 		ID:   "x",
@@ -2655,7 +2653,7 @@ func TestRenderModalEmpty(t *testing.T) {
 	// Property: zero-value Modal emits <dialog class="{Tier-2 default}"
 	// aria-modal="true"></dialog> — no id, no open, no children, but the
 	// class attribute always carries the Tier-2 modal panel default and
-	// aria-modal="true" is always emitted for legacy AT (Closes #2800).
+	// aria-modal="true" is always emitted for legacy AT.
 	var buf bytes.Buffer
 	if err := renderFragmentVia(t, &buf, view.Modal{}); err != nil {
 		t.Fatalf("render: %v", err)
@@ -2723,7 +2721,7 @@ func TestRenderFieldTextareaValidation(t *testing.T) {
 
 func TestRenderFieldValidationOmittedWhenZero(t *testing.T) {
 	// Property: empty Pattern / zero MinLength / zero MaxLength emit
-	// nothing. Backward-compat for pre-#427 callers.
+	// nothing. Backward-compat for older callers.
 	var buf bytes.Buffer
 	if err := renderFragmentVia(t, &buf, view.Field{
 		Name: "n", Label: "N", Type: view.FieldText,
@@ -2898,7 +2896,7 @@ func TestRenderHeadingChildren(t *testing.T) {
 }
 
 func TestRenderHeadingTextFallback(t *testing.T) {
-	// Property: pre-#427 callers (Text only) keep producing the same
+	// Property: older callers (Text only) keep producing the same
 	// output. Backward-compat pin.
 	var buf bytes.Buffer
 	if err := renderFragmentVia(t, &buf, view.Heading{
@@ -2942,7 +2940,7 @@ func TestRenderAvatarInitials(t *testing.T) {
 	// Property: Avatar with empty ImageURL emits a <div> with the
 	// default circle-styling classes plus the Initials as element
 	// text. role="img" + aria-label expose the avatar as a labelled
-	// image to AT (closes #1917).
+	// image to AT.
 	var buf bytes.Buffer
 	if err := renderFragmentVia(t, &buf, view.Avatar{
 		Initials: "AB",
@@ -3002,7 +3000,7 @@ func TestRenderAvatarCustomClass(t *testing.T) {
 }
 
 // -----------------------------------------------------------------------------
-// G15: view.Accordion (issue #439).
+// G15: view.Accordion.
 // -----------------------------------------------------------------------------
 
 func TestRenderAccordionEmpty(t *testing.T) {
@@ -3023,7 +3021,7 @@ func TestRenderAccordionEmpty(t *testing.T) {
 func TestRenderAccordionSingleClosed(t *testing.T) {
 	// Property: a single closed item emits <details name="..."><summary>...</summary>BODY</details>
 	// without the `open` attribute. The name= attribute is now always emitted for
-	// exclusive-open grouping (HTML5 named <details> accordion). Closes #2702.
+	// exclusive-open grouping (HTML5 named <details> accordion).
 	var buf bytes.Buffer
 	if err := renderFragmentVia(t, &buf, view.Accordion{
 		Items: []view.AccordionItem{
@@ -3049,7 +3047,7 @@ func TestRenderAccordionSingleClosed(t *testing.T) {
 }
 
 func TestRenderAccordionOpenByDefault(t *testing.T) {
-	// Property: OpenByDefault=true emits <details name="..." open>. Closes #2702.
+	// Property: OpenByDefault=true emits <details name="..." open>.
 	var buf bytes.Buffer
 	if err := renderFragmentVia(t, &buf, view.Accordion{
 		Items: []view.AccordionItem{
@@ -3195,7 +3193,7 @@ func TestRenderFieldErrors(t *testing.T) {
 }
 
 func TestRenderFieldErrorsEmpty(t *testing.T) {
-	// Property: empty Errors emits nothing — back-compat with pre-#447
+	// Property: empty Errors emits nothing — back-compat with older
 	// callers. No <ul class="field-errors"> in output.
 	var buf bytes.Buffer
 	if err := renderFragmentVia(t, &buf, view.Field{
@@ -3505,7 +3503,7 @@ func TestRenderImageSrcset(t *testing.T) {
 	}
 	got := buf.String()
 	// Note: safeSrcset always tokenises every candidate (no fast-path shortcut
-	// — see issue #2949), which normalises inter-candidate whitespace: the
+	// — see the note on safeSrcset), which normalises inter-candidate whitespace: the
 	// space after the comma separator is consumed by TrimSpace. The semantic
 	// srcset content (URLs + descriptors) is preserved; only the cosmetic
 	// intra-list whitespace changes.
@@ -3545,7 +3543,7 @@ func TestRenderImageSrcsetWinsOverAttrs(t *testing.T) {
 }
 
 func TestRenderImageSrcsetBackCompatAttrs(t *testing.T) {
-	// Property: pre-#451 callers that wired srcset via Attrs["srcset"]
+	// Property: callers that wired srcset via Attrs["srcset"]
 	// (no typed Srcset) keep producing the same output.
 	var buf bytes.Buffer
 	if err := renderFragmentVia(t, &buf, view.Image{
@@ -3568,7 +3566,7 @@ func TestRenderImageSrcsetBackCompatAttrs(t *testing.T) {
 func TestRenderIconDefault(t *testing.T) {
 	// Property: default Size is 20; default class is "inline-block";
 	// the matching Lucide path data is embedded. aria-hidden="true"
-	// hides the decorative glyph from AT (closes #1916).
+	// hides the decorative glyph from AT.
 	var buf bytes.Buffer
 	if err := renderFragmentVia(t, &buf, view.Icon{Name: view.IconCheck}); err != nil {
 		t.Fatalf("render: %v", err)
@@ -3612,7 +3610,7 @@ func TestRenderIconCustomSizeAndClass(t *testing.T) {
 func TestRenderIconUnknownName(t *testing.T) {
 	// Property: unknown Name renders an empty <svg> fallback AND logs a
 	// warning via slog so operators can catch typos in application logs
-	// without breaking the page (issue #599).
+	// without breaking the page.
 	withSlogCapture(func(h *captureSlogHandler) {
 		var buf bytes.Buffer
 		if err := renderFragmentVia(t, &buf, view.Icon{Name: view.IconName("nope-not-a-real-icon")}); err != nil {
@@ -3674,14 +3672,14 @@ func renderPageVia(t *testing.T, w io.Writer, n view.Node) error {
 }
 
 func TestRenderPageMetaNilEmitsNothingExtra(t *testing.T) {
-	// Property: Page.Meta == nil emits a default viewport (closes #2685)
+	// Property: Page.Meta == nil emits a default viewport
 	// but no SEO / OpenGraph / twitter / canonical / JSON-LD tags.
 	var buf bytes.Buffer
 	if err := renderPageVia(t, &buf, view.Page{Title: "X"}); err != nil {
 		t.Fatalf("render: %v", err)
 	}
 	got := buf.String()
-	// Viewport MUST be present as a fallback (#2685).
+	// Viewport MUST be present as a fallback.
 	if !strings.Contains(got, `name="viewport"`) {
 		t.Errorf("expected fallback viewport for nil Meta\n got: %s", got)
 	}
@@ -3865,7 +3863,7 @@ func TestRenderPageMetaUserHeadWinsByPosition(t *testing.T) {
 
 func TestRenderPageMetaViewportDefault(t *testing.T) {
 	// Property: PageMeta set with empty Viewport emits the sensible
-	// default "width=device-width, initial-scale=1" — closes #871.
+	// default "width=device-width, initial-scale=1".
 	var buf bytes.Buffer
 	if err := renderPageVia(t, &buf, view.Page{
 		Title: "Mobile",
@@ -3880,8 +3878,7 @@ func TestRenderPageMetaViewportDefault(t *testing.T) {
 }
 
 func TestRenderPageMetaViewportOverride(t *testing.T) {
-	// Property: a non-empty Viewport field overrides the default value —
-	// closes #871.
+	// Property: a non-empty Viewport field overrides the default value.
 	var buf bytes.Buffer
 	if err := renderPageVia(t, &buf, view.Page{
 		Title: "Custom",
@@ -3901,7 +3898,7 @@ func TestRenderPageMetaViewportOverride(t *testing.T) {
 
 func TestRenderPageMetaViewportNilMetaFallback(t *testing.T) {
 	// Property: when Meta is nil the renderer now emits a fallback viewport
-	// so bare view.Page{} doesn't lose mobile scaling. Closes #2685.
+	// so bare view.Page{} doesn't lose mobile scaling.
 	var buf bytes.Buffer
 	if err := renderPageVia(t, &buf, view.Page{Title: "NoMeta"}); err != nil {
 		t.Fatalf("render: %v", err)
@@ -3914,7 +3911,7 @@ func TestRenderPageMetaViewportNilMetaFallback(t *testing.T) {
 
 func TestRenderPageMetaTwitterCardSummaryLargeImage(t *testing.T) {
 	// Property: when OGImage is set, twitter:card is "summary_large_image"
-	// and twitter:image mirrors OGImage — closes #873.
+	// and twitter:image mirrors OGImage.
 	var buf bytes.Buffer
 	if err := renderPageVia(t, &buf, view.Page{
 		Title: "Article",
@@ -3935,7 +3932,7 @@ func TestRenderPageMetaTwitterCardSummaryLargeImage(t *testing.T) {
 
 func TestRenderPageMetaTwitterCardSummaryNoImage(t *testing.T) {
 	// Property: when OGImage is empty, twitter:card is "summary" and
-	// twitter:image is not emitted — closes #873.
+	// twitter:image is not emitted.
 	var buf bytes.Buffer
 	if err := renderPageVia(t, &buf, view.Page{
 		Title: "Landing",
@@ -3954,7 +3951,7 @@ func TestRenderPageMetaTwitterCardSummaryNoImage(t *testing.T) {
 
 func TestRenderPageMetaTwitterTitleAlwaysEmits(t *testing.T) {
 	// Property: twitter:title always emits when PageMeta is set,
-	// mirroring the resolved og:title value — closes #873.
+	// mirroring the resolved og:title value.
 	var buf bytes.Buffer
 	if err := renderPageVia(t, &buf, view.Page{
 		Title: "Page-Title",
@@ -3983,7 +3980,7 @@ func TestRenderPageMetaTwitterTitleAlwaysEmits(t *testing.T) {
 
 func TestRenderPageMetaTwitterDescriptionConditional(t *testing.T) {
 	// Property: twitter:description emits when Description is non-empty,
-	// does not emit when empty — no empty-content spam — closes #873.
+	// does not emit when empty — no empty-content spam.
 	var buf bytes.Buffer
 	if err := renderPageVia(t, &buf, view.Page{
 		Title: "X",
@@ -4011,7 +4008,7 @@ func TestRenderPageMetaTwitterDescriptionConditional(t *testing.T) {
 
 func TestRenderPageMetaOGURL(t *testing.T) {
 	// Property: OGURL non-empty emits og:url; empty OGURL emits nothing —
-	// no empty-content spam — closes #873.
+	// no empty-content spam.
 	var buf bytes.Buffer
 	if err := renderPageVia(t, &buf, view.Page{
 		Title: "X",
@@ -4070,7 +4067,7 @@ func TestRenderPageMetaInjectionEscaping(t *testing.T) {
 
 // TestRenderFieldCheckbox_LabelClassOverride pins that a caller-set
 // LabelClass takes precedence over the checkbox-specific label
-// default (#1485). Mirrors the LabelClass override for text inputs;
+// default. Mirrors the LabelClass override for text inputs;
 // the checkbox arm must honor it too.
 func TestRenderFieldCheckbox_LabelClassOverride(t *testing.T) {
 	var buf bytes.Buffer
@@ -4112,7 +4109,7 @@ func TestRenderFieldCheckbox_LabelHiddenScreenReader(t *testing.T) {
 }
 
 // -----------------------------------------------------------------------------
-// #1888 — Page.Dir attribute
+// Page.Dir attribute
 // -----------------------------------------------------------------------------
 
 // TestRenderPage_DirAttr verifies that Page.Dir is emitted as dir="..." on
@@ -4141,7 +4138,7 @@ func TestRenderPage_DirAttr(t *testing.T) {
 }
 
 // -----------------------------------------------------------------------------
-// #1882 — Field.Values multi-select pre-population
+// Field.Values multi-select pre-population
 // -----------------------------------------------------------------------------
 
 // TestRenderField_MultiSelectPreSelection verifies that Field.Values marks
@@ -4221,7 +4218,7 @@ func TestRenderField_MultiSelectPreSelection(t *testing.T) {
 }
 
 // -----------------------------------------------------------------------------
-// #1875 — hx-encoding auto-sync for file forms with HTMXBehavior
+// hx-encoding auto-sync for file forms with HTMXBehavior
 // -----------------------------------------------------------------------------
 
 // TestRenderForm_FileAutoHXEncoding verifies that a Form containing a FieldFile

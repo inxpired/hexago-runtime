@@ -2,7 +2,7 @@ package urlsafe_test
 
 // urlsafe_test.go — full corpus regression guard for view/urlsafe.
 //
-// Issue #1793: SIX copy-paste safeHref/safeURL functions all used a naive
+// SIX copy-paste safeHref/safeURL functions all used a naive
 // HasPrefix check on un-normalised input. Browsers strip ASCII control chars
 // and whitespace when normalising a URL scheme, so "java<TAB>script:" becomes
 // "javascript:" after normalisation — a bypass of the raw-string check.
@@ -36,7 +36,7 @@ var dangerousInputs = []struct {
 	{"javascript mixed", "JaVaScRiPt:alert(1)"},
 	{"javascript void", "javascript:void(0)"},
 
-	// --- control-char bypass vectors (issue #1793) ---
+	// --- control-char bypass vectors ---
 	{"tab before javascript:", "\tjavascript:alert(1)"},
 	{"tab inside javascript:", "java\tscript:alert(1)"},
 	{"NUL before javascript:", "\x00javascript:alert(1)"},
@@ -71,7 +71,7 @@ var dangerousInputs = []struct {
 	{"NUL inside vbscript:", "vbs\x00cript:msgbox(1)"},
 	{"space before vbscript:", " vbscript:msgbox(1)"},
 
-	// --- Unicode format/zero-width bypass (issue #3196) ---
+	// --- Unicode format/zero-width bypass ---
 	// strings.TrimSpace does NOT strip Cf runes; browsers do strip them during
 	// URL normalisation, so "\ufeffjavascript:" normalises to "javascript:" in
 	// the browser but defeats a TrimSpace+HasPrefix check on the raw string.
@@ -105,7 +105,7 @@ var legitimateInputs = []struct {
 }
 
 // TestSanitizeHrefBlocksDangerousSchemes asserts every dangerous input is
-// neutralised to "#" by SanitizeHref (issue #1793 regression guard).
+// neutralised to "#" by SanitizeHref (regression guard).
 func TestSanitizeHrefBlocksDangerousSchemes(t *testing.T) {
 	for _, tc := range dangerousInputs {
 		t.Run("SanitizeHref/"+tc.name, func(t *testing.T) {
@@ -119,7 +119,7 @@ func TestSanitizeHrefBlocksDangerousSchemes(t *testing.T) {
 }
 
 // TestSanitizeURLBlocksDangerousSchemes asserts every dangerous input is
-// neutralised to "#" by SanitizeURL (issue #1793 regression guard).
+// neutralised to "#" by SanitizeURL (regression guard).
 func TestSanitizeURLBlocksDangerousSchemes(t *testing.T) {
 	for _, tc := range dangerousInputs {
 		t.Run("SanitizeURL/"+tc.name, func(t *testing.T) {
@@ -184,7 +184,7 @@ func TestSanitizeHrefAndURLAreEquivalent(t *testing.T) {
 }
 
 // TestSanitizeSrcsetNeutralisesDangerousCandidates asserts that each
-// comma-separated candidate URL is scheme-blocked (issue #3243). A dangerous
+// comma-separated candidate URL is scheme-blocked. A dangerous
 // scheme in ANY candidate — including one hidden behind an ASCII control char
 // that a browser strips during normalisation — must be replaced by "#", while
 // the width/density descriptor after the URL survives.
@@ -219,7 +219,7 @@ func TestSanitizeSrcsetNeutralisesDangerousCandidates(t *testing.T) {
 }
 
 // TestSanitizeSrcsetPassesThroughLegitimate asserts safe candidate URLs and
-// their descriptors survive (issue #3243 — scheme-block, not strip). The comma
+// their descriptors survive (scheme-block, not strip). The comma
 // tokeniser trims inter-candidate whitespace, so each safe "url descriptor"
 // token must survive as a substring; empty input round-trips byte-identically.
 func TestSanitizeSrcsetPassesThroughLegitimate(t *testing.T) {
@@ -261,7 +261,7 @@ func TestPlaceholderIsHash(t *testing.T) {
 
 // TestStripSchemeBypassPrefix pins the exported leading-edge normalisation used
 // by the view builder packages' hx-vals/hx-headers JS-sink sanitisers
-// (issue #3295). It must strip leading Unicode whitespace AND Cf-category
+// It must strip leading Unicode whitespace AND Cf-category
 // format/zero-width runes (U+FEFF BOM, U+200B ZWSP, U+200D ZWJ, U+00AD soft
 // hyphen) so a scheme/prefix check operates on the browser-normalised string —
 // but must NOT strip interior runes or non-Cf leading characters.

@@ -240,7 +240,7 @@ func TestRenderListResponse_VaryHXRequestSetOnBothPaths(t *testing.T) {
 }
 
 // TestRenderListResponse_CacheControlPrivateNoStore is a regression test for
-// #2983: RenderListResponse must always emit Cache-Control: private, no-store
+// RenderListResponse must always emit Cache-Control: private, no-store
 // so that an operator who refactors from the generated inline list/show handler
 // to this helper does not silently lose the cache-safety guarantee. Both the
 // htmx fragment path and the full-page path render per-owner authenticated data;
@@ -269,7 +269,7 @@ func TestRenderListResponse_CacheControlPrivateNoStore(t *testing.T) {
 
 // TestRenderListResponse_CacheControlSetEvenOnRenderError verifies that the
 // Cache-Control: private, no-store header is set even when the renderer
-// returns an error, so that the onErr response is also cache-safe (#2983).
+// returns an error, so that the onErr response is also cache-safe.
 func TestRenderListResponse_CacheControlSetEvenOnRenderError(t *testing.T) {
 	for _, partial := range []bool{false, true} {
 		t.Run(map[bool]string{false: "full-page", true: "partial"}[partial], func(t *testing.T) {
@@ -300,7 +300,7 @@ func TestRenderListResponse_CacheControlSetEvenOnRenderError(t *testing.T) {
 // partialWriteRenderer writes some bytes to w and THEN returns an error,
 // simulating a real renderer that has already committed a partial body
 // before encountering an error mid-render. This is the mechanism that
-// makes the pre-fix onErr silently drop the error status (#2003).
+// makes the pre-fix onErr silently drop the error status.
 type partialWriteRenderer struct {
 	partialBody string
 	renderErr   error
@@ -325,7 +325,7 @@ func (p *partialWriteRenderer) RenderFragment(_ context.Context, w io.Writer, _ 
 }
 
 // TestRenderListResponse_MidRenderError_StatusNotCommittedAt200 is a
-// regression test for #2003: when the renderer writes partial bytes and
+// regression test: when the renderer writes partial bytes and
 // THEN returns an error, the response status must NOT be 200; the onErr
 // handler must be able to set a non-200 status (the old code passed the
 // raw w directly, so the renderer's first write committed an implicit 200

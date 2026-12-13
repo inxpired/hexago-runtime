@@ -24,7 +24,7 @@ const (
 // non-zero value would kill SSE streams and large uploads), and
 // MaxBodyBytes bounds a body's SIZE, not its TIME. Without this middleware a
 // client can open many connections, announce a body, and drip-feed or stall
-// it so each pins a goroutine and a file descriptor indefinitely (#5307).
+// it so each pins a goroutine and a file descriptor indefinitely.
 //
 //   - idle is the longest gap allowed between body bytes: the deadline is
 //     re-armed to now+idle before every Read. Zero disables the idle bound.
@@ -47,7 +47,7 @@ const (
 // with ServerConfig.ReadTimeout > 0) already bounds the whole request,
 // body included, and the app chose that bound: the request passes through
 // unchanged, so the server's deadline is neither loosened nor tightened
-// (#5564). Re-arming the read deadline there overwrote the server's bound:
+// Re-arming the read deadline there overwrote the server's bound:
 // a drip-fed body was held for up to total instead of ReadTimeout, and a
 // pause ReadTimeout allowed was cut at idle. The server is read from the
 // request context ([http.ServerContextKey]).

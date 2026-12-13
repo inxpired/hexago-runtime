@@ -57,9 +57,9 @@ func Chain(mws ...Middleware) Middleware {
 //   - BodyReadDeadline is innermost: it bounds how long a handler may spend
 //     reading a request body (30 s idle gap, 10 min total), closing the
 //     slow-body hole left by the server's deliberately unbounded
-//     ReadTimeout (#5307). On a server that sets its own ReadTimeout
+//     ReadTimeout. On a server that sets its own ReadTimeout
 //     (server.NewWithConfig) it stands aside and the server's bound
-//     applies unchanged (#5564).
+//     applies unchanged.
 //
 // If logger is nil, slog.Default() is used in each middleware that needs it,
 // matching the nil-fallback convention established by eventbus.
@@ -89,7 +89,7 @@ func Tracing(next http.Handler) http.Handler {
 // to suppress its own WriteHeader call when the handler already began writing —
 // a second WriteHeader after body bytes produces a net/http "superfluous
 // WriteHeader" warning and corrupts the partial response the client already
-// received (#2291).
+// received.
 type recoverWriter struct {
 	http.ResponseWriter
 	committed bool
@@ -117,7 +117,7 @@ func (rw *recoverWriter) Write(b []byte) (int, error) {
 // callers (streaming.Shell asserts w.(http.Flusher) before writing SSE
 // events) would fall back to the non-streaming path and return
 // streaming.ErrNoFlusher for every SSE handler behind middleware.Default.
-// Fixes #2960. It is [recoverWriter.FlushError] with the error dropped, so
+// It is [recoverWriter.FlushError] with the error dropped, so
 // a no-op when no writer underneath can flush.
 func (rw *recoverWriter) Flush() {
 	_ = rw.FlushError()
@@ -128,7 +128,7 @@ func (rw *recoverWriter) Flush() {
 // when nothing underneath can flush). It is the method
 // http.ResponseController calls on this wrapper: with Flush alone a flush
 // that never happened read as success, so idempotency.HTTPMiddleware
-// recorded a 200 nobody received (#5931).
+// recorded a 200 nobody received.
 func (rw *recoverWriter) FlushError() error {
 	return http.NewResponseController(rw.ResponseWriter).Flush()
 }
@@ -148,9 +148,9 @@ func (rw *recoverWriter) Unwrap() http.ResponseWriter {
 // If the handler began writing the response before panicking (committed
 // state), Recover logs the panic but does NOT attempt to write a 500
 // body — doing so would produce a superfluous WriteHeader call and
-// corrupt the partial response the client already received (#2291).
+// corrupt the partial response the client already received.
 //
-// http.ErrAbortHandler carve-out (#4020). net/http documents
+// http.ErrAbortHandler carve-out. net/http documents
 // http.ErrAbortHandler as a sentinel a handler panics with to abort the
 // response WITHOUT net/http logging a stack trace. Recover sits ahead of
 // net/http's own recover in the call stack, so without a carve-out that
@@ -172,7 +172,7 @@ func Recover(logger *slog.Logger) Middleware {
 			rw := &recoverWriter{ResponseWriter: w}
 			defer func() {
 				if rec := recover(); rec != nil {
-					// http.ErrAbortHandler carve-out (#4020): net/http documents
+					// http.ErrAbortHandler carve-out: net/http documents
 					// this sentinel as a way for a handler to abort the response
 					// WITHOUT a logged stack trace — its own recover special-cases
 					// it. Recover sits ahead of that stdlib recover, so without
@@ -186,7 +186,7 @@ func Recover(logger *slog.Logger) Middleware {
 					// Stamp the same trace-correlation fields the SlogLogger
 					// access line carries (request_id / trace_id / span_id) so
 					// an operator filtering on level=ERROR can correlate the
-					// panic with its trace, not just its path (#3456).
+					// panic with its trace, not just its path.
 					attrs := []any{
 						"panic_type", fmt.Sprintf("%T", rec),
 						"stack", string(debug.Stack()),
@@ -209,7 +209,7 @@ func Recover(logger *slog.Logger) Middleware {
 						// httperr.Write — line-delimited JSON consumers and
 						// downstream parsers see a consistent body format regardless
 						// of whether the 500 was produced by a panic or a domain
-						// error. Fixes #2199.
+						// error.
 						_, _ = rw.ResponseWriter.Write([]byte("{\"error\":\"internal server error\"}\n"))
 					}
 				}
@@ -284,7 +284,7 @@ func RequestIDFromContext(ctx context.Context) string {
 // upper 8 bytes carry the counter; the lower 8 bytes carry the timestamp).
 // The counter is process-global and intentionally never wraps back to produce
 // a prior value within a single process lifetime. Mirrors the identical guard
-// in grpcserver (issue #2439, backported under #3313).
+// in grpcserver (backported).
 var requestIDFallbackCounter atomic.Uint64
 
 // newRequestIDFallback generates a request ID using only the timestamp+counter
@@ -296,7 +296,7 @@ var requestIDFallbackCounter atomic.Uint64
 //	b[:8]  — big-endian UnixNano (lower 8 bytes of time entropy)
 //	b[8:]  — big-endian atomic counter (upper 8 bytes; differentiates same-ns calls)
 //
-// Before issue #2439/#3313 was fixed, only b[:8] was written; b[8:16] stayed
+// Before the fix, only b[:8] was written; b[8:16] stayed
 // zero, so two goroutines calling at the same nanosecond produced the same
 // 32-char hex ID — contradicting the request-ID uniqueness guarantee.
 func newRequestIDFallback() string {
@@ -315,7 +315,7 @@ func newRequestID() string {
 	if _, err := rand.Read(b[:]); err != nil {
 		// crypto/rand failure is extremely rare (OS entropy exhausted).
 		// Delegate to newRequestIDFallback which fills ALL 16 bytes (timestamp
-		// in b[:8], atomic counter in b[8:]) — the pre-#3313 code filled only
+		// in b[:8], atomic counter in b[8:]) — the older code filled only
 		// b[:8], leaving b[8:16] zero and allowing concurrent same-nanosecond
 		// callers to produce identical IDs.
 		return newRequestIDFallback()
@@ -360,7 +360,7 @@ func SlogLogger(logger *slog.Logger) Middleware {
 				// Server errors (5xx) are emitted at ERROR level so severity-based
 				// log routing (Datadog/Loki/GCP level=ERROR filters) surfaces a
 				// non-panic 500 the same way it surfaces a panic; 4xx and 2xx stay
-				// at INFO (#3457).
+				// at INFO.
 				level := slog.LevelInfo
 				if sw.status >= http.StatusInternalServerError {
 					level = slog.LevelError
@@ -392,7 +392,7 @@ type statusWriter struct {
 
 // RecordError implements httperr.ErrorRecorder: it keeps the cause of the
 // error the adapter is encoding so the "http" access-log line of a 5xx names
-// it. A 500 that logs only its status is undiagnosable from the log (#4775).
+// it. A 500 that logs only its status is undiagnosable from the log.
 func (s *statusWriter) RecordError(err error) {
 	s.err = err
 }
@@ -450,7 +450,7 @@ func (s *statusWriter) Flush() {
 // FlushError flushes the underlying writer through
 // [http.ResponseController] and returns its error ([http.ErrNotSupported]
 // when nothing underneath can flush), so a flush that did not happen is
-// never reported as success (#5931).
+// never reported as success.
 func (s *statusWriter) FlushError() error {
 	return http.NewResponseController(s.ResponseWriter).Flush()
 }

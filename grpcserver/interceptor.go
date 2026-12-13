@@ -102,7 +102,7 @@ func LoggingInterceptor(logger *slog.Logger) grpc.UnaryServerInterceptor {
 			attrs = appendCorrelation(ctx, attrs)
 			// Server-fault codes (codes.Internal etc.) surface at ERROR so a
 			// non-panic Internal response is distinguishable from a 200-equivalent
-			// OK by severity-based log routing (#3457).
+			// OK by severity-based log routing.
 			logger.LogAttrs(ctx, levelForCode(code), "grpc", toAttrs(attrs)...)
 		}()
 		return handler(ctx, req)
@@ -124,7 +124,7 @@ func RecoveryInterceptor(logger *slog.Logger) grpc.UnaryServerInterceptor {
 			if rec := recover(); rec != nil {
 				// Stamp the same trace-correlation fields the LoggingInterceptor
 				// access line carries so a panic filtered by level=ERROR is
-				// trace-correlatable, not just method-correlatable (#3456).
+				// trace-correlatable, not just method-correlatable.
 				attrs := []any{
 					"panic_type", fmt.Sprintf("%T", rec),
 					"stack", string(debug.Stack()),
@@ -161,7 +161,7 @@ func DefaultInterceptors(logger *slog.Logger) []grpc.UnaryServerInterceptor {
 // error and logs the panic value + stack. Symmetric with [RecoveryInterceptor]
 // for the unary chain: without this interceptor, a panic in any hand-wired
 // streaming handler would propagate unrecovered — no [codes.Internal] to the
-// client and no structured log line (sec-grpc-01 / issue #2452).
+// client and no structured log line.
 //
 // If logger is nil, slog.Default() is used, matching the nil-fallback
 // convention established by eventbus.
@@ -174,7 +174,7 @@ func StreamRecoveryInterceptor(logger *slog.Logger) grpc.StreamServerInterceptor
 			if rec := recover(); rec != nil {
 				// Same trace-correlation fields as StreamLoggingInterceptor's
 				// access line so a stream panic is trace-correlatable at
-				// level=ERROR (#3456).
+				// level=ERROR.
 				attrs := []any{
 					"panic_type", fmt.Sprintf("%T", rec),
 					"stack", string(debug.Stack()),
@@ -258,7 +258,7 @@ func (s *streamWithContext) Context() context.Context { return s.ctx }
 // log reads the request_id from the enriched ctx), StreamRecovery (innermost,
 // so panics are converted to codes.Internal before the chain returns). This
 // brings the stream chain to parity with the unary [DefaultInterceptors] chain
-// for request-ID propagation and access logging (issue #2791).
+// for request-ID propagation and access logging.
 //
 // Hexago generates zero streaming RPCs today, so the blast radius is latent —
 // but the defense-in-depth gap is real and worth closing additively.
@@ -290,7 +290,7 @@ var requestIDFallbackCounter atomic.Uint64
 //	b[:8]  — big-endian UnixNano (lower 8 bytes of time entropy)
 //	b[8:]  — big-endian atomic counter (upper 8 bytes; differentiates same-ns calls)
 //
-// Before issue #2439 was fixed, only b[:8] was written; b[8:16] stayed zero,
+// Before the fix, only b[:8] was written; b[8:16] stayed zero,
 // so two goroutines calling at the same nanosecond produced the same 32-char hex
 // ID — contradicting the function's uniqueness guarantee.
 func newRequestIDFallback() string {
@@ -298,7 +298,7 @@ func newRequestIDFallback() string {
 	ns := uint64(time.Now().UnixNano()) //nolint:gosec // G703: nanosecond timestamp, no secrets
 	binary.BigEndian.PutUint64(b[:8], ns)
 	// Upper half: per-call counter guarantees uniqueness even when two goroutines
-	// race to the same nanosecond (the pre-#2439 zero-upper-half collision case).
+	// race to the same nanosecond (the old zero-upper-half collision case).
 	seq := requestIDFallbackCounter.Add(1)
 	binary.BigEndian.PutUint64(b[8:], seq)
 	return hex.EncodeToString(b[:])
@@ -309,7 +309,7 @@ func newRequestID() string {
 	if _, err := rand.Read(b[:]); err != nil {
 		// crypto/rand failure is extremely rare (OS entropy exhausted).
 		// Delegate to newRequestIDFallback which fills ALL 16 bytes (timestamp
-		// in b[:8], atomic counter in b[8:]) — before issue #2439 only b[:8]
+		// in b[:8], atomic counter in b[8:]) — before the fix only b[:8]
 		// was filled, leaving b[8:16] zero and allowing concurrent same-nanosecond
 		// callers to produce identical IDs.
 		return newRequestIDFallback()
@@ -320,7 +320,7 @@ func newRequestID() string {
 // appendCorrelation appends request_id (when present) and trace_id/span_id
 // (when the context carries a valid OTEL span) to a log-attr key/value slice.
 // Shared by the logging and recovery interceptors so panic ERROR lines carry
-// the same trace-correlation fields as the INFO access lines (#3456).
+// the same trace-correlation fields as the INFO access lines.
 func appendCorrelation(ctx context.Context, attrs []any) []any {
 	if id := RequestIDFromContext(ctx); id != "" {
 		attrs = append(attrs, "request_id", id)
@@ -339,7 +339,6 @@ func appendCorrelation(ctx context.Context, attrs []any) []any {
 // DeadlineExceeded, Unimplemented, Internal, Unavailable, DataLoss) surface at
 // ERROR so severity-based log routing distinguishes an Internal failure from a
 // 200-equivalent OK; OK and client-fault codes (4xx equivalents) stay at INFO
-// (#3457).
 func levelForCode(code codes.Code) slog.Level {
 	switch code {
 	case codes.Unknown, codes.DeadlineExceeded, codes.Unimplemented,

@@ -1,40 +1,19 @@
 package htmltmpl_test
 
-// Regression tests for the P3 batch: #2742 #2743 #2745 #2799 #2800 #2883 #2962 #2963.
+// Regression tests for the P3 batch.
 // Each test:
 //  1. names the exact property that was broken before the fix
 //  2. asserts it after the fix
 
 import (
-	"bytes"
-	"context"
 	"strings"
 	"testing"
 
 	"github.com/inxpired/hexago-runtime/view"
-	"github.com/inxpired/hexago-runtime/view/htmltmpl"
 )
 
-func renderFragP3(t *testing.T, n view.Node) string {
-	t.Helper()
-	var buf bytes.Buffer
-	if err := htmltmpl.New().RenderFragment(context.Background(), &buf, n); err != nil {
-		t.Fatalf("RenderFragment: %v", err)
-	}
-	return buf.String()
-}
-
-func renderPageP3(t *testing.T, p view.Page) string {
-	t.Helper()
-	var buf bytes.Buffer
-	if err := htmltmpl.New().RenderPage(context.Background(), &buf, p); err != nil {
-		t.Fatalf("RenderPage: %v", err)
-	}
-	return buf.String()
-}
-
 // =============================================================================
-// #2742 — FieldRadio <legend> and FieldCheckbox label omit the required marker
+// FieldRadio <legend> and FieldCheckbox label omit the required marker
 // =============================================================================
 
 func TestFieldRadioRequiredLegend(t *testing.T) {
@@ -42,7 +21,7 @@ func TestFieldRadioRequiredLegend(t *testing.T) {
 	// aria-hidden asterisk + sr-only "(required)" that writeFieldLabelSpan
 	// appends for every other field type (WCAG 3.3.2 advisory). Before the
 	// fix, the <legend> was emitted via raw fmt.Fprintf with no suffix.
-	got := renderFragP3(t, view.Field{
+	got := renderViewFragment(t, view.Field{
 		Name:     "plan",
 		Label:    "Plan",
 		Type:     view.FieldRadio,
@@ -66,7 +45,7 @@ func TestFieldRadioRequiredLegend(t *testing.T) {
 func TestFieldRadioNotRequiredLegendNoMarker(t *testing.T) {
 	// Property: when Required=false the required marker must not appear
 	// in the <legend>.
-	got := renderFragP3(t, view.Field{
+	got := renderViewFragment(t, view.Field{
 		Name:  "plan",
 		Label: "Plan",
 		Type:  view.FieldRadio,
@@ -83,7 +62,7 @@ func TestFieldCheckboxRequiredLabelMarker(t *testing.T) {
 	// Property: when Required=true, FieldCheckbox's label span must carry
 	// the required marker. Before the fix, writeFieldCheckboxLabelSpan
 	// omitted it in all three LabelClass/LabelHidden/default branches.
-	got := renderFragP3(t, view.Field{
+	got := renderViewFragment(t, view.Field{
 		Name:     "agree",
 		Label:    "I agree",
 		Type:     view.FieldCheckbox,
@@ -100,7 +79,7 @@ func TestFieldCheckboxRequiredLabelMarker(t *testing.T) {
 func TestFieldCheckboxNotRequiredNoMarker(t *testing.T) {
 	// Property: when Required=false, the required marker must not appear
 	// in the checkbox label.
-	got := renderFragP3(t, view.Field{
+	got := renderViewFragment(t, view.Field{
 		Name:  "agree",
 		Label: "I agree",
 		Type:  view.FieldCheckbox,
@@ -111,7 +90,7 @@ func TestFieldCheckboxNotRequiredNoMarker(t *testing.T) {
 }
 
 // =============================================================================
-// #2743 — renderPageMeta double-emits <meta name="viewport"> when caller
+// renderPageMeta double-emits <meta name="viewport"> when caller
 //          also supplied one via Page.Head
 // =============================================================================
 
@@ -120,7 +99,7 @@ func TestPageMetaAndHeadViewportNoDuplicate(t *testing.T) {
 	// <meta name="viewport">, only one viewport meta must appear in the
 	// output. Before the fix, both renderPageMeta (which unconditionally
 	// emits viewport) and the hand-declared head entry fired.
-	got := renderPageP3(t, view.Page{
+	got := renderFullPage(t, view.Page{
 		Title: "Dupe",
 		Meta:  &view.PageMeta{Description: "hello"},
 		Head: []view.Node{
@@ -139,7 +118,7 @@ func TestPageMetaAndHeadViewportNoDuplicate(t *testing.T) {
 func TestPageMetaNoHeadViewportStillEmits(t *testing.T) {
 	// Property: when p.Meta != nil and Page.Head has NO viewport, the
 	// renderer must still emit one (regression guard — meta path unchanged).
-	got := renderPageP3(t, view.Page{
+	got := renderFullPage(t, view.Page{
 		Title: "MetaNoHead",
 		Meta:  &view.PageMeta{Description: "world"},
 	})
@@ -149,13 +128,13 @@ func TestPageMetaNoHeadViewportStillEmits(t *testing.T) {
 }
 
 // =============================================================================
-// #2745 — Modal IR lacks Attrs escape hatch
+// Modal IR lacks Attrs escape hatch
 // =============================================================================
 
 func TestModalAttrsEscapeHatch(t *testing.T) {
 	// Property: Modal.Attrs entries must be emitted on the <dialog> element
 	// so callers can wire Alpine @click.outside, data-controller, etc.
-	got := renderFragP3(t, view.Modal{
+	got := renderViewFragment(t, view.Modal{
 		Attrs: map[string]string{
 			"data-controller": "modal",
 			"x-data":          "{}",
@@ -172,8 +151,8 @@ func TestModalAttrsEscapeHatch(t *testing.T) {
 func TestModalAttrsNoDoubleID(t *testing.T) {
 	// Property: when both Modal.ID and Attrs["id"] are set, the id
 	// attribute must appear exactly once (typed field wins, Attrs["id"]
-	// is dropped). Closes #2963 for Modal.
-	got := renderFragP3(t, view.Modal{
+	// is dropped). Covers the Modal case.
+	got := renderViewFragment(t, view.Modal{
 		ID: "typed-id",
 		Attrs: map[string]string{
 			"id": "attrs-id",
@@ -188,7 +167,7 @@ func TestModalAttrsNoDoubleID(t *testing.T) {
 }
 
 // =============================================================================
-// #2799 — Avatar with empty Initials emits role=img aria-label="" (WCAG 1.1.1)
+// Avatar with empty Initials emits role=img aria-label="" (WCAG 1.1.1)
 // =============================================================================
 
 func TestAvatarEmptyInitialsAriaHidden(t *testing.T) {
@@ -196,7 +175,7 @@ func TestAvatarEmptyInitialsAriaHidden(t *testing.T) {
 	// instead of role="img" aria-label="" — empty accessible name on role=img
 	// violates WCAG 1.1.1. Before the fix, the initials path always emitted
 	// role="img" aria-label="{Initials}" regardless of whether Initials was empty.
-	got := renderFragP3(t, view.Avatar{})
+	got := renderViewFragment(t, view.Avatar{})
 	if strings.Contains(got, `role="img"`) {
 		t.Errorf("#2799 empty avatar: must not emit role=img when Initials empty\n got: %s", got)
 	}
@@ -210,8 +189,8 @@ func TestAvatarEmptyInitialsAriaHidden(t *testing.T) {
 
 func TestAvatarNonEmptyInitialsRoleImg(t *testing.T) {
 	// Property: Avatar with non-empty Initials must still emit
-	// role="img" aria-label="{Initials}" (regression guard — #1917).
-	got := renderFragP3(t, view.Avatar{Initials: "AB"})
+	// role="img" aria-label="{Initials}" (regression guard).
+	got := renderViewFragment(t, view.Avatar{Initials: "AB"})
 	if !strings.Contains(got, `role="img"`) {
 		t.Errorf("#2799 regression: non-empty avatar missing role=img\n got: %s", got)
 	}
@@ -221,7 +200,7 @@ func TestAvatarNonEmptyInitialsRoleImg(t *testing.T) {
 }
 
 // =============================================================================
-// #2800 — view.Modal omits aria-modal="true" on <dialog>
+// view.Modal omits aria-modal="true" on <dialog>
 // =============================================================================
 
 func TestModalAriaModalAttribute(t *testing.T) {
@@ -239,7 +218,7 @@ func TestModalAriaModalAttribute(t *testing.T) {
 		{"with-aria-label", view.Modal{AriaLabel: "Delete"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := renderFragP3(t, tc.m)
+			got := renderViewFragment(t, tc.m)
 			if !strings.Contains(got, `aria-modal="true"`) {
 				t.Errorf("#2800 %s: missing aria-modal=true\n got: %s", tc.name, got)
 			}
@@ -248,7 +227,7 @@ func TestModalAriaModalAttribute(t *testing.T) {
 }
 
 // =============================================================================
-// #2883 — FieldSelect / Select marks multiple options selected when Multiple=false
+// FieldSelect / Select marks multiple options selected when Multiple=false
 // =============================================================================
 
 func TestFieldSelectSingleSelectNoMultiSelected(t *testing.T) {
@@ -257,7 +236,7 @@ func TestFieldSelectSingleSelectNoMultiSelected(t *testing.T) {
 	// Value (single-select string) may carry `selected`. Before the fix,
 	// writeSelectOptions used selectedAll whenever len(Values)>0, regardless
 	// of Multiple.
-	got := renderFragP3(t, view.Field{
+	got := renderViewFragment(t, view.Field{
 		Name:     "status",
 		Label:    "Status",
 		Type:     view.FieldSelect,
@@ -284,7 +263,7 @@ func TestFieldSelectMultipleSelectAllSelected(t *testing.T) {
 	// Property: Field{Type:FieldSelect, Multiple:true} with Values set
 	// must mark all matching options selected (regression guard — multi-select
 	// still works).
-	got := renderFragP3(t, view.Field{
+	got := renderViewFragment(t, view.Field{
 		Name:     "tags",
 		Label:    "Tags",
 		Type:     view.FieldSelect,
@@ -305,7 +284,7 @@ func TestSelectSingleSelectNoMultiSelected(t *testing.T) {
 	// Property: view.Select{Multiple:false} with SelectedValues set must NOT
 	// mark multiple options selected. The standalone Select path shares
 	// writeSelectOptions with FieldSelect; the fix must guard both.
-	got := renderFragP3(t, view.Select{
+	got := renderViewFragment(t, view.Select{
 		Name:           "size",
 		Multiple:       false,
 		Selected:       "m",
@@ -322,15 +301,15 @@ func TestSelectSingleSelectNoMultiSelected(t *testing.T) {
 }
 
 // =============================================================================
-// #2962 — Accordion always emits shared name= group, silently breaking
+// Accordion always emits shared name= group, silently breaking
 //          per-item OpenByDefault when 2+ items are open
 // =============================================================================
 
 func TestAccordionSingleOpenKeepsName(t *testing.T) {
 	// Property: when only one item has OpenByDefault=true, the exclusive-open
 	// name= attribute must still be emitted on every <details> (regression
-	// guard — #2702 behaviour preserved for the common single-open case).
-	got := renderFragP3(t, view.Accordion{
+	// guard: behaviour preserved for the common single-open case).
+	got := renderViewFragment(t, view.Accordion{
 		Items: []view.AccordionItem{
 			{Title: "A", OpenByDefault: true},
 			{Title: "B"},
@@ -348,7 +327,7 @@ func TestAccordionMultiOpenSuppressesName(t *testing.T) {
 	// both items remain open. Before the fix, name= was unconditional so
 	// the browser closed all-but-last at parse, silently breaking the
 	// per-item contract.
-	got := renderFragP3(t, view.Accordion{
+	got := renderViewFragment(t, view.Accordion{
 		Items: []view.AccordionItem{
 			{Title: "A", OpenByDefault: true},
 			{Title: "B", OpenByDefault: true},
@@ -367,7 +346,7 @@ func TestAccordionMultiOpenSuppressesName(t *testing.T) {
 func TestAccordionNoOpenPreservesName(t *testing.T) {
 	// Property: an Accordion with no open items must still emit name=
 	// on all <details> (exclusive-open enforced even for all-closed starts).
-	got := renderFragP3(t, view.Accordion{
+	got := renderViewFragment(t, view.Accordion{
 		Items: []view.AccordionItem{
 			{Title: "A"},
 			{Title: "B"},
@@ -379,14 +358,14 @@ func TestAccordionNoOpenPreservesName(t *testing.T) {
 }
 
 // =============================================================================
-// #2963 — Attrs escape-hatch keys colliding with typed attrs double-emitted
+// Attrs escape-hatch keys colliding with typed attrs double-emitted
 // =============================================================================
 
 func TestSectionAttrsDedupRole(t *testing.T) {
 	// Property: Section with both s.Role and Attrs["role"] must emit
 	// role= exactly once (typed field wins). Before the fix, writeExtraAttrs
 	// emitted the Attrs entry unconditionally after the typed attrs.
-	got := renderFragP3(t, view.Section{
+	got := renderViewFragment(t, view.Section{
 		Tag:  view.SectionDiv,
 		Role: "navigation",
 		Attrs: map[string]string{
@@ -404,7 +383,7 @@ func TestSectionAttrsDedupRole(t *testing.T) {
 func TestSectionAttrsDedupID(t *testing.T) {
 	// Property: Section with both s.ID and Attrs["id"] must emit
 	// id= exactly once.
-	got := renderFragP3(t, view.Section{
+	got := renderViewFragment(t, view.Section{
 		Tag: view.SectionDiv,
 		ID:  "typed-id",
 		Attrs: map[string]string{
@@ -419,7 +398,7 @@ func TestSectionAttrsDedupID(t *testing.T) {
 func TestLinkAttrsDedupAriaLabel(t *testing.T) {
 	// Property: Link with both l.AriaLabel and Attrs["aria-label"] must
 	// emit aria-label= exactly once (typed field wins).
-	got := renderFragP3(t, view.Link{
+	got := renderViewFragment(t, view.Link{
 		Href:      "/home",
 		AriaLabel: "typed-label",
 		Attrs: map[string]string{
@@ -437,7 +416,7 @@ func TestLinkAttrsDedupAriaLabel(t *testing.T) {
 func TestFormAttrsDedupAriaLabel(t *testing.T) {
 	// Property: Form with both f.AriaLabel and Attrs["aria-label"] must
 	// emit aria-label= exactly once.
-	got := renderFragP3(t, view.Form{
+	got := renderViewFragment(t, view.Form{
 		AriaLabel: "typed-form-label",
 		Attrs: map[string]string{
 			"aria-label": "attrs-form-label",
@@ -451,7 +430,7 @@ func TestFormAttrsDedupAriaLabel(t *testing.T) {
 func TestSectionAttrsUntypedKeyPassThrough(t *testing.T) {
 	// Property: Attrs keys that do NOT conflict with typed fields must still
 	// be emitted (dedup must not drop non-conflicting entries).
-	got := renderFragP3(t, view.Section{
+	got := renderViewFragment(t, view.Section{
 		Tag: view.SectionDiv,
 		Attrs: map[string]string{
 			"data-testid": "sidebar",

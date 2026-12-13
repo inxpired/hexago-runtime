@@ -29,7 +29,7 @@
 // aria-labelledby because the heading is built by the sectionhead
 // package, which owns its own element ids — an aria-label carrying the
 // title is an equivalent accessible name and keeps the package boundary
-// clean.) The sibling-sink gap this closed was issue #1111.
+// clean.) The sibling-sink gap this closed was found separately.
 //
 // The eyebrow and heading bits are rendered by composing
 // [github.com/inxpired/hexago-runtime/view/sectionhead.BandHead]
@@ -234,7 +234,7 @@ func bandHeadNode(eyebrow, title string, level int) view.Node {
 // The returned node is a [view.Section] with tag section and class
 // "sectionhero" (plus "sectionhero--no-anim" when NoAnim is true). When
 // Title is non-empty the section also carries aria-label=Title so it is
-// exposed as a named region landmark (WCAG 1.3.1, issue #1111).
+// exposed as a named region landmark (WCAG 1.3.1).
 // Its children are, in order:
 //
 //  1. An inline [view.RawHTML] <style> block scoped to "sectionhero-*"
@@ -292,7 +292,7 @@ func SectionHero(opts SectionHeroOpts) view.Node {
 	})
 
 	// aria-label gives the self-emitted <section> an accessible name so
-	// it is exposed as a navigable region landmark (WCAG 1.3.1, #1111).
+	// it is exposed as a navigable region landmark (WCAG 1.3.1).
 	// Use the Title text; when Title is empty no label is emitted (an
 	// unnamed region is still better than a label="" that announces a
 	// blank name).

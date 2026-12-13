@@ -10,12 +10,12 @@
 // pub/sub (fire-and-forget / at-most-once) and never redelivers a wire
 // message on its own; under NATSConfig.JetStream (--delivery jetstream)
 // the durable consumers DO redeliver (nak, AckWait expiry), up to a
-// finite per-message MaxDeliver budget (#5419). Over a [TwoPhaseStore]
+// finite per-message MaxDeliver budget. Over a [TwoPhaseStore]
 // ConsumerWrap tells those redeliveries apart: a duplicate of a
 // completed event is skipped, and one that meets a live in-flight lease
 // returns eventbus.RetryLater, which the JetStream consumer naks with a
-// delay instead of acking (#5116). See [ConsumerWrap]'s doc for the full
-// distinction (#2438, #3882, #4562, #5145).
+// delay instead of acking. See [ConsumerWrap]'s doc for the full
+// distinction.
 //
 // # Design
 //
@@ -23,7 +23,7 @@
 // and a default in-process implementation [MemoryStore]. HTTP
 // middleware, the gRPC interceptors and eventbus
 // consumer wraps build on top, and one Store instance serves them
-// all. It does NOT give them one key space (#5586): a key a client
+// all. It does NOT give them one key space: a key a client
 // chooses (the HTTP Idempotency-Key header, gRPC idempotency-key
 // metadata) is stored in a client namespace of its own, so a client can
 // never complete, or hold in flight, the key an event consumer dedupes
@@ -31,7 +31,7 @@
 // `Idempotency-Key: payment.settled:p-123` that got any non-transient
 // answer made the consumer skip that event. HTTP and gRPC share the
 // client namespace, so one client key still dedupes across both. Consumer
-// keys are unchanged; a client record written before #5586 still dedupes
+// keys are unchanged; a client record written before the change still dedupes
 // its retries (see HTTPMiddleware).
 //
 // # Transient-failure semantics (Stripe-style)
@@ -64,7 +64,7 @@
 //
 // Plain [Releaser.Unmark] is a blind delete-by-key with no ownership
 // check: a stale or late release call can clobber an ACTIVE mark held by
-// a different logical holder (issue #3989 -- see [Fencer]'s docs for the
+// a different logical holder (see [Fencer]'s docs for the
 // full failure sequence). The optional [Fencer] interface closes this gap
 // with a fencing-token compare-and-delete, the same idiom Redlock-style
 // distributed locks use. [HTTPMiddleware], [ConsumerWrap],
@@ -78,7 +78,7 @@
 // [Store.Mark] records a key BEFORE the work runs, so it cannot tell an
 // in-flight key from a completed one: a duplicate that sees the mark
 // must guess "done", and a consumer that crashes mid-handler turns every
-// broker redelivery into a silent skip (#5116). The optional
+// broker redelivery into a silent skip. The optional
 // [TwoPhaseStore] interface records a short in-flight lease first
 // ([TwoPhaseStore.Begin]) and promotes it to a completed recording only
 // after the work succeeded ([TwoPhaseStore.Complete]); a failure aborts
@@ -96,7 +96,7 @@
 // [ConsumerWrap]'s dedup key is the [EventKeyFn] result alone, with no
 // handler identity. Two handlers on one event that share a store and a
 // key function therefore share one recording, and the first to run
-// suppresses the other (#5429). Wrap each sibling with
+// suppresses the other. Wrap each sibling with
 // [ConsumerWrapNamed] and a distinct name: its key is
 // name+"\x00"+key, so every sibling keeps its own dedup state. A
 // JetStream redelivery (including an in-flight retry-later nak) reaches
@@ -107,7 +107,7 @@
 //
 // Over a [TwoPhaseStore], [HTTPMiddleware] and [UnaryServerInterceptor]
 // record the outcome of a completed request and answer a same-key retry
-// with it, instead of a bare 409 / codes.AlreadyExists (#5430): the HTTP
+// with it, instead of a bare 409 / codes.AlreadyExists: the HTTP
 // status, allow-listed headers and body (marked [HTTPReplayedHeader]), or
 // the gRPC reply or non-transient status (marked
 // [GRPCReplayedMetadataKey]). That is what makes a retry after a LOST
@@ -118,7 +118,7 @@
 // duplicate and stores without TwoPhaseStore keep the 409 /
 // AlreadyExists answer.
 //
-// A replay never crosses principals (#5559). A response is recorded, and
+// A replay never crosses principals. A response is recorded, and
 // replayed, only when the request is bound to an end-user principal —
 // HTTP: an authenticated user on the context when [HTTPMiddleware] runs
 // (the auth middleware wrapped outside it); gRPC: an end-user scope token
@@ -128,7 +128,7 @@
 // fan-out peer forwarding no token) shares its key with every caller
 // presenting it, so its response is never stored and a completed
 // duplicate gets the 409 / AlreadyExists, never another caller's
-// response. Records written before #5559 carry no binding and are never
+// response. Records written before the binding was added carry no binding and are never
 // replayed.
 //
 // # Backend abstraction
@@ -140,7 +140,7 @@
 // wrappers. Hexago intentionally doesn't bake a vendor opinion
 // here: cache-shaped backends are a separate concern.
 //
-// Issue #975 corrected transient-failure key-release semantics.
+// Corrected transient-failure key-release semantics.
 package idempotency
 
 import (
@@ -205,7 +205,7 @@ type Releaser interface {
 	// effort operation: if the key has already expired naturally,
 	// Unmark is a no-op (not an error).
 	//
-	// Caller-ctx cancellation does NOT prevent the release (#1984):
+	// Caller-ctx cancellation does NOT prevent the release:
 	// Unmark is invoked from the transient-failure path (5xx defer,
 	// deadline, disconnect) where the caller ctx is frequently
 	// already Done — yet that is exactly when the key MUST be freed
@@ -219,7 +219,7 @@ type Releaser interface {
 // Fencer is an optional extension to [Store] that closes a lease-fencing
 // gap in [Releaser]: [Releaser.Unmark] is a blind delete-by-key with no
 // ownership check, so a stale or late release call can clobber an ACTIVE
-// mark held by a different logical holder. Concretely (issue #3989): holder
+// mark held by a different logical holder. Concretely: holder
 // A Marks key K and begins processing; A's recording lapses (TTL elapses, or
 // A is superseded) while A is still in-flight, so a legitimate retry --
 // holder B -- Marks K fresh (firstTime=true) and begins its own processing;
@@ -270,7 +270,7 @@ type Fencer interface {
 	//
 	// Like [Releaser.Unmark], caller-ctx cancellation must NOT prevent
 	// the release -- see [Releaser.Unmark]'s docs for the rationale
-	// (#1984); the same transient-failure release path applies here.
+	// the same transient-failure release path applies here.
 	UnmarkFenced(ctx context.Context, key, token string) error
 }
 
@@ -293,7 +293,7 @@ func newFenceToken() (string, error) {
 // (token=="") for stores that only implement the unfenced contract. Used
 // by [HTTPMiddleware], [ConsumerWrap], [UnaryServerInterceptor], and
 // [StreamServerInterceptor] so all four transports share one Mark/Unmark
-// upgrade path -- issue #3989.
+// upgrade path.
 func markKey(ctx context.Context, store Store, key string, ttl time.Duration) (firstTime bool, token string, err error) {
 	if fencer, ok := store.(Fencer); ok {
 		return fencer.MarkFenced(ctx, key, ttl)
@@ -358,7 +358,7 @@ type MemoryStore struct {
 // [MemoryStore.Mark] carry an empty token — [MemoryStore.UnmarkFenced]
 // never matches an empty token, so a fenced release can't accidentally
 // clobber an unfenced entry. phase tells a legacy mark (the zero value)
-// from a two-phase in-flight lease or completed recording (#5116), and
+// from a two-phase in-flight lease or completed recording, and
 // result is the payload a completed recording stores.
 type memEntry struct {
 	expiry time.Time
@@ -456,7 +456,7 @@ func (s *MemoryStore) markLocked(now time.Time, key string, ttl time.Duration, t
 // the same key within the TTL and the handler will re-execute.
 //
 // Unmark is a no-op (not an error) if the key is absent or already
-// expired. Per the [Releaser] contract (#1984), caller-ctx cancellation
+// expired. Per the [Releaser] contract, caller-ctx cancellation
 // does NOT prevent the release: the map delete is non-blocking, so there
 // is no I/O to cancel and the ctx is intentionally ignored — honoring it
 // would leave the key marked on the exact transient-failure path Unmark
@@ -465,7 +465,7 @@ func (s *MemoryStore) markLocked(now time.Time, key string, ttl time.Duration, t
 //
 // Unmark is a BLIND delete — it does not check ownership, so a stale or
 // late call can clobber an active recording written by a different
-// holder (issue #3989). Callers that hold a token from
+// holder. Callers that hold a token from
 // [MemoryStore.MarkFenced] should call [MemoryStore.UnmarkFenced] instead,
 // which only releases key when the token still matches the current
 // holder. Unmark is retained unchanged for callers using the plain
@@ -489,7 +489,7 @@ func (s *MemoryStore) Unmark(_ context.Context, key string) error {
 // Like [MemoryStore.Unmark], caller-ctx cancellation does NOT prevent the
 // release — the map operation is non-blocking, so there is no I/O to
 // cancel, and honoring cancellation would reproduce the same
-// silent-no-release bug #1984 fixed for the unfenced path.
+// silent-no-release bug that was fixed for the unfenced path.
 func (s *MemoryStore) UnmarkFenced(_ context.Context, key, token string) error {
 	if token == "" {
 		return nil
@@ -516,7 +516,6 @@ func (s *MemoryStore) UnmarkFenced(_ context.Context, key, token string) error {
 // monotonically — the lazy-on-access path in [Mark] only reclaims a
 // key when THAT SAME key is re-Marked after expiry, which rarely
 // happens for write-once idempotency keys (payment/webhook/RPC dedup)
-// (issue #4198).
 func (s *MemoryStore) Sweep() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -546,7 +545,7 @@ const defaultSweepInterval = 15 * time.Minute
 // [MemoryStore.StartSweep] with [defaultSweepInterval]. This is what the
 // generated composition root calls at the `@hexago:wire:idempotency`
 // marker so [MemoryStore.Sweep] actually runs somewhere instead of being
-// caller-owned-and-never-invoked (issue #4198) — under steady traffic
+// caller-owned-and-never-invoked — under steady traffic
 // with distinct one-shot idempotency keys, s.entries would otherwise
 // grow without bound for the life of the process.
 func (s *MemoryStore) StartSweepDefault(ctx context.Context) {
@@ -571,7 +570,7 @@ func (s *MemoryStore) StartSweepDefault(ctx context.Context) {
 //
 // The goroutine cannot be waited for. A composition root that must not
 // return while a sweep is running uses [MemoryStore.RunSweep] /
-// [MemoryStore.RunSweepDefault] on its own goroutine instead (#5549).
+// [MemoryStore.RunSweepDefault] on its own goroutine instead.
 func (s *MemoryStore) StartSweep(ctx context.Context, interval time.Duration) {
 	if interval <= 0 {
 		return
@@ -581,7 +580,7 @@ func (s *MemoryStore) StartSweep(ctx context.Context, interval time.Duration) {
 
 // RunSweepDefault is the blocking form of [MemoryStore.StartSweepDefault]:
 // [MemoryStore.RunSweep] with [defaultSweepInterval]. Generated projects
-// scaffolded since #5549 run it on a goroutine counted in the composition
+// scaffolded since the sweep wiring change run it on a goroutine counted in the composition
 // root's sweep WaitGroup:
 //
 //	sweepWG.Add(1)
@@ -595,7 +594,7 @@ func (s *MemoryStore) RunSweepDefault(ctx context.Context) {
 
 // RunSweep calls [MemoryStore.Sweep] every interval until ctx is
 // cancelled, then returns once no sweep is running. It is the blocking form
-// of [MemoryStore.StartSweep] (#5549): the caller owns the goroutine, so it
+// of [MemoryStore.StartSweep]: the caller owns the goroutine, so it
 // can wait for it on shutdown — cancel ctx, then wait — the way the
 // generated main.go waits for the outbox relay's Run. A non-positive
 // interval returns at once.

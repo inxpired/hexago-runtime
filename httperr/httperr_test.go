@@ -51,7 +51,7 @@ func TestStatus_FromCategorisedSentinels(t *testing.T) {
 }
 
 // timeParseErr returns a real *time.ParseError, the error time.Parse yields on
-// a malformed time query-param / JSON field (the #2096 aggregate decode path).
+// a malformed time query-param / JSON field (the aggregate decode path).
 func timeParseErr() error {
 	_, err := time.Parse(time.RFC3339, "not-a-timestamp")
 	return err
@@ -71,7 +71,7 @@ func TestStatus_StdlibDecodeErrorsAlways400(t *testing.T) {
 		{"time ParseError", timeParseErr()},
 		{"wrapped time ParseError", fmt.Errorf("invalid since: %w", timeParseErr())},
 		{"unknown field message", errors.New(`json: unknown field "stray_field"`)},
-		// #2006: isClientDecodeError's unknown-field prefix check used to match
+		// isClientDecodeError's unknown-field prefix check used to match
 		// only the outermost err.Error(); a wrapped unknown-field error whose outer
 		// message is "parsing body: json: unknown field …" does NOT start with the
 		// prefix, so it fell through to the errcat switch and mapped to 500.
@@ -86,7 +86,7 @@ func TestStatus_StdlibDecodeErrorsAlways400(t *testing.T) {
 	}
 }
 
-// TestStatus_WrappedUnknownFieldIs400 is a targeted regression test for #2006.
+// TestStatus_WrappedUnknownFieldIs400 is a targeted regression test for the wrapped unknown-field case.
 // json.Decoder.DisallowUnknownFields wraps the "json: unknown field" error in
 // caller code (fmt.Errorf("parsing body: %w", ...)). The old string-prefix check
 // ran only against err.Error() of the outermost error, so the wrapper message
@@ -139,12 +139,12 @@ func TestStatus_NilIs500(t *testing.T) {
 	}
 }
 
-// TestWrite_ContextSentinelMessage_2266 is the failing-first regression test
-// for issue #2266. Write must emit actionable messages for context-cancellation
+// TestWrite_ContextSentinelMessage is the failing-first regression test
+// for the context-sentinel message. Write must emit actionable messages for context-cancellation
 // and context-deadline errors — NOT the generic "internal server error" that
 // errcat.Internal fallback would produce. Status() already maps these correctly
 // (499/504); friendlyMessage must match so the body is consistent with the code.
-func TestWrite_ContextSentinelMessage_2266(t *testing.T) {
+func TestWrite_ContextSentinelMessage(t *testing.T) {
 	cases := []struct {
 		name     string
 		err      error
@@ -194,7 +194,7 @@ func TestWrite_ContextSentinelMessage_2266(t *testing.T) {
 	}
 }
 
-// TestStatus_ContextSentinels guards #1680: a server-side deadline must
+// TestStatus_ContextSentinels guards the context-sentinel mapping: a server-side deadline must
 // map to 504 (Gateway Timeout) and a client cancellation to 499 (Client
 // Closed Request), not the bare 500 they'd otherwise fall through to.
 // Mirrors grpcerr.Code's DeadlineExceeded/Canceled handling so the two
@@ -219,7 +219,7 @@ func TestStatus_ContextSentinels(t *testing.T) {
 	}
 }
 
-// TestWrite_InternalErrorBodySanitized guards #1680: an uncategorised
+// TestWrite_InternalErrorBodySanitized guards the internal-error body: an uncategorised
 // error (a raw DB-driver string, a bare fmt.Errorf) must NOT echo its
 // internals to the client. The status stays 500 and the body collapses
 // to a fixed "internal server error" — the raw driver text never appears.
@@ -254,7 +254,7 @@ func TestWrite_InternalErrorBodySanitized(t *testing.T) {
 }
 
 // TestWrite_CategorisedSentinelKeepsMessage guards the other half of
-// #1680: a client-visible domain sentinel carries a non-Internal errcat
+// a client-visible domain sentinel carries a non-Internal errcat
 // category, so its human message must survive verbatim — only Internal
 // (crash-class) errors are flattened.
 func TestWrite_CategorisedSentinelKeepsMessage(t *testing.T) {
@@ -416,12 +416,12 @@ func TestJSONErrors_NormalResponsePassThrough(t *testing.T) {
 	}
 }
 
-// TestJSONErrors_captureWriterUnwrap_2198 is the regression test for
-// issue #2198. captureWriter must implement Unwrap() http.ResponseWriter
+// TestJSONErrors_captureWriterUnwrap is the regression test for
+// the Unwrap chain. captureWriter must implement Unwrap() http.ResponseWriter
 // so http.NewResponseController can traverse the chain to reach net.Conn
 // for per-write deadlines. Without Unwrap, SetWriteDeadline returns
 // http.ErrNotSupported for streaming handlers behind JSONErrors.
-func TestJSONErrors_captureWriterUnwrap_2198(t *testing.T) {
+func TestJSONErrors_captureWriterUnwrap(t *testing.T) {
 	// Build a handler that wraps w in a ResponseController and calls
 	// SetWriteDeadline. Before the fix, this would return ErrNotSupported
 	// because captureWriter did not implement Unwrap.
@@ -455,7 +455,7 @@ func TestJSONErrors_captureWriterUnwrap_2198(t *testing.T) {
 	}
 }
 
-// TestWrite_UnavailableJoinedWithRawTransportDoesNotLeak guards #2870:
+// TestWrite_UnavailableJoinedWithRawTransportDoesNotLeak guards the joined-transport leak:
 // errors.Join(port.ErrUnavailable, rawDialErr) carries errcat.Unavailable
 // so it previously fell through the Internal-category guard and emitted
 // err.Error() verbatim — which includes the raw transport string (host/IP/
@@ -498,7 +498,7 @@ func TestWrite_UnavailableJoinedWithRawTransportDoesNotLeak(t *testing.T) {
 }
 
 // TestWrite_UnavailableJoinedStatus guards that the HTTP status for a
-// joined (unavailable+raw) error is still 503, not 500 (#2870).
+// joined (unavailable+raw) error is still 503, not 500.
 func TestWrite_UnavailableJoinedStatus(t *testing.T) {
 	errUnavail := errcat.New("producer down", errcat.Unavailable)
 	rawErr := errors.New("dial tcp 192.168.1.100:9090: connection refused")
@@ -509,14 +509,14 @@ func TestWrite_UnavailableJoinedStatus(t *testing.T) {
 	}
 }
 
-// TestIsClientDecodeError_JoinedUnknownField_2795 is the regression test for
-// issue #2795. isClientDecodeError's "json: unknown field" check previously
+// TestIsClientDecodeError_JoinedUnknownField is the regression test for
+// the joined unknown-field case. isClientDecodeError's "json: unknown field" check previously
 // used a manual errors.Unwrap loop that only traverses single-parent chains,
 // skipping errors.Join's Unwrap() []error. A joined error where the unknown-
 // field node is one of the joined children was incorrectly returned as NOT a
 // client decode error (→ 500). walkErrors now traverses the full error graph,
 // matching errors.As/errors.Is behaviour.
-func TestIsClientDecodeError_JoinedUnknownField_2795(t *testing.T) {
+func TestIsClientDecodeError_JoinedUnknownField(t *testing.T) {
 	unknownField := errors.New(`json: unknown field "stray"`)
 	otherErr := errors.New("some other validation error")
 	joined := errors.Join(unknownField, otherErr)
@@ -539,8 +539,8 @@ func TestIsClientDecodeError_JoinedUnknownField_2795(t *testing.T) {
 	}
 }
 
-// TestJSONErrors_HandlerDomain404KeepsMessage_2972 is the regression test for
-// issue #2972. When a handler registered in the mux calls httperr.Write with a
+// TestJSONErrors_HandlerDomain404KeepsMessage is the regression test for
+// the handler-domain 404 message. When a handler registered in the mux calls httperr.Write with a
 // domain sentinel (e.g. errNotFound with message "article: not found"), that
 // handler-chosen message must reach the client. Previously captureWriter
 // intercepted ANY 404 WriteHeader call and replaced the body with the generic
@@ -548,7 +548,7 @@ func TestIsClientDecodeError_JoinedUnknownField_2795(t *testing.T) {
 // checks whether the handler already set Content-Type: application/json before
 // WriteHeader — if so, the response is the handler's own and must not be
 // intercepted.
-func TestJSONErrors_HandlerDomain404KeepsMessage_2972(t *testing.T) {
+func TestJSONErrors_HandlerDomain404KeepsMessage(t *testing.T) {
 	domainErr := errcat.New("article: not found", errcat.NotFound)
 
 	mux := http.NewServeMux()
@@ -574,9 +574,9 @@ func TestJSONErrors_HandlerDomain404KeepsMessage_2972(t *testing.T) {
 	}
 }
 
-// TestJSONErrors_HandlerDomain405KeepsMessage_2972 mirrors the 404 case for
+// TestJSONErrors_HandlerDomain405KeepsMessage mirrors the 404 case for
 // method-not-allowed emitted by the handler (not the mux).
-func TestJSONErrors_HandlerDomain405KeepsMessage_2972(t *testing.T) {
+func TestJSONErrors_HandlerDomain405KeepsMessage(t *testing.T) {
 	domainErr := errcat.New("method not supported for this resource state", errcat.BadRequest)
 
 	mux := http.NewServeMux()
@@ -601,7 +601,7 @@ func TestJSONErrors_HandlerDomain405KeepsMessage_2972(t *testing.T) {
 	}
 }
 
-// TestStatus_ServerDataError_2897 is the regression test for issue #2897.
+// TestStatus_ServerDataError is the regression test for server-side data errors.
 //
 // # Security property asserted
 //
@@ -615,7 +615,7 @@ func TestJSONErrors_HandlerDomain405KeepsMessage_2972(t *testing.T) {
 // The test also verifies that the body is sanitized to "internal server error"
 // and does NOT leak the raw stored value, the RFC3339Nano layout string, or any
 // other internal detail via err.Error().
-func TestStatus_ServerDataError_2897(t *testing.T) {
+func TestStatus_ServerDataError(t *testing.T) {
 	// Simulate a *time.ParseError from an SQL adapter parsing a corrupt
 	// timestamp column (e.g. SQLite stores timestamps as TEXT).
 	_, rawTimeErr := time.Parse(time.RFC3339Nano, "CORRUPT_TIMESTAMP_VALUE_XY7")
@@ -647,7 +647,7 @@ func TestStatus_ServerDataError_2897(t *testing.T) {
 	}
 }
 
-// TestWrite_ServerDataError_2897 guards the information-disclosure half of #2897.
+// TestWrite_ServerDataError guards the information-disclosure half of the server-data error case.
 //
 // # Security property asserted
 //
@@ -656,7 +656,7 @@ func TestStatus_ServerDataError_2897(t *testing.T) {
 // stored value (e.g. a corrupt timestamp), the RFC3339Nano layout string, and
 // any internal detail in the raw error must all be suppressed. The body must be
 // the fixed "internal server error" string.
-func TestWrite_ServerDataError_2897(t *testing.T) {
+func TestWrite_ServerDataError(t *testing.T) {
 	// Produce a real *time.ParseError whose .Error() includes both the bad
 	// value ("CORRUPT_2897") and the RFC3339Nano layout — exactly what would
 	// leak to the client without the WrapServerData guard.
@@ -699,11 +699,11 @@ func TestWrite_ServerDataError_2897(t *testing.T) {
 	}
 }
 
-// TestStatus_ClientDecodeErrorsStillWork_2897 ensures the #2897 WrapServerData
+// TestStatus_ClientDecodeErrorsStillWork ensures the WrapServerData
 // guard does NOT break the existing client-decode-error classification: untagged
 // *time.ParseError, *json.SyntaxError, *strconv.NumError, and unknown-field errors
 // from client input must still map to 400.
-func TestStatus_ClientDecodeErrorsStillWork_2897(t *testing.T) {
+func TestStatus_ClientDecodeErrorsStillWork(t *testing.T) {
 	_, clientTimeErr := time.Parse(time.RFC3339, "not-a-timestamp")
 	cases := []struct {
 		name string
@@ -731,10 +731,10 @@ func TestWrapServerData_NilIsNil(t *testing.T) {
 	}
 }
 
-// TestJSONErrors_StdlibMux404StillIntercepted_2972 ensures the #2972 fix does
+// TestJSONErrors_StdlibMux404StillIntercepted ensures the handler-domain fix does
 // NOT break the primary use-case: stdlib mux no-route 404 must still be
 // rewritten to JSON.
-func TestJSONErrors_StdlibMux404StillIntercepted_2972(t *testing.T) {
+func TestJSONErrors_StdlibMux404StillIntercepted(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /known", func(w http.ResponseWriter, r *http.Request) {})
 	h := httperr.JSONErrors(mux)
@@ -771,13 +771,13 @@ func TestJSONErrors_500PassThrough(t *testing.T) {
 	}
 }
 
-// TestWrite_RequiredFieldMissingNamesTheField_3437 guards #3437: a
+// TestWrite_RequiredFieldMissingNamesTheField guards the required-field name: a
 // required-field error is a categorised sentinel wrapped by a SINGLE linear
 // fmt.Errorf("%w: <field>", sentinel). friendlyMessage previously extracted the
 // Categorizer and returned its FIXED message ("required field missing"),
 // discarding the ": <field>" suffix, so the caller never learned WHICH field
 // was missing. categorizedMessage now surfaces the single-wrap suffix.
-func TestWrite_RequiredFieldMissingNamesTheField_3437(t *testing.T) {
+func TestWrite_RequiredFieldMissingNamesTheField(t *testing.T) {
 	// Mirrors the generated inputport.ErrRequiredFieldMissing sentinel.
 	sentinel := errcat.New("required field missing", errcat.BadRequest)
 
@@ -806,7 +806,7 @@ func TestWrite_RequiredFieldMissingNamesTheField_3437(t *testing.T) {
 	})
 
 	// A join of the SAME sentinel with a raw transport error must NOT surface
-	// the raw half — the #2870 guarantee must hold for BadRequest too, proving
+	// the raw half — the joined-transport guarantee must hold for BadRequest too, proving
 	// categorizedMessage's single-wrap gate excludes errors.Join.
 	t.Run("errors.Join does not leak the raw half", func(t *testing.T) {
 		raw := errors.New("dial tcp 10.0.0.9:5432: connection refused")
@@ -839,7 +839,7 @@ func TestWrite_RequiredFieldMissingNamesTheField_3437(t *testing.T) {
 	})
 }
 
-// --- Regression test for #3997: captureWriter breaks http.Flusher ---
+// --- Regression test: captureWriter breaks http.Flusher ---
 
 // e2eFlushRecorder wraps httptest.ResponseRecorder and additionally
 // implements http.Flusher — the stock ResponseRecorder does not.
@@ -850,8 +850,8 @@ type e2eFlushRecorder struct {
 
 func (f *e2eFlushRecorder) Flush() { f.flushed = true }
 
-// TestJSONErrors_PreservesHTTPFlusher_3997 is the end-to-end regression
-// test for issue #3997, through the exact composition a generated
+// TestJSONErrors_PreservesHTTPFlusher is the end-to-end regression
+// test, through the exact composition a generated
 // project's main.go wires: mw(httperr.JSONErrors(handler)). Before the
 // fix, the inner handler saw w.(http.Flusher) == false (captureWriter had
 // no Flush method), so streaming.Shell would return ErrNoFlusher
@@ -860,7 +860,7 @@ func (f *e2eFlushRecorder) Flush() { f.flushed = true }
 // RED before fix: gotFlusher == false.
 // GREEN after fix: gotFlusher == true, and calling Flush forwards through
 // captureWriter to the underlying recorder.
-func TestJSONErrors_PreservesHTTPFlusher_3997(t *testing.T) {
+func TestJSONErrors_PreservesHTTPFlusher(t *testing.T) {
 	inner := &e2eFlushRecorder{ResponseRecorder: httptest.NewRecorder()}
 
 	var gotFlusher bool
@@ -882,14 +882,14 @@ func TestJSONErrors_PreservesHTTPFlusher_3997(t *testing.T) {
 	}
 }
 
-// --- Regression tests for #4228: Message must sanitize identically to Write ---
+// --- Regression tests: Message must sanitize identically to Write ---
 
 // TestMessage_MirrorsWriteBody guards the exported Message wrapper: for
 // every case Write's body sanitization already covers (Internal-flatten,
 // stdlib-decode rewrites, categorized-sentinel passthrough), Message(err)
 // must return exactly the string Write serialized into the JSON body's
 // "error" field — proving Message is not a second, divergent sanitizer.
-// Motivated by the generated batch-grid REST/HTMX handlers (#4228), which
+// Motivated by the generated batch-grid REST/HTMX handlers, which
 // call Message directly to sanitize each row's error instead of duplicating
 // friendlyMessage's guards in generated code.
 func TestMessage_MirrorsWriteBody(t *testing.T) {
@@ -922,7 +922,7 @@ func TestMessage_MirrorsWriteBody(t *testing.T) {
 	}
 }
 
-// TestMessage_InternalErrorSanitized is the direct #4228 regression teeth:
+// TestMessage_InternalErrorSanitized is the direct regression teeth:
 // a raw driver/connection error routed through Message — the exact shape
 // the generated batch-grid handler now applies to a failing unique-
 // constraint probe's *BatchRowError.Err — collapses to the generic
@@ -953,7 +953,7 @@ func TestMessage_CategorizedSentinelKeepsMessage(t *testing.T) {
 }
 
 // TestMessage_EveryNonInternalCategoryAvoidsUnreachableFallback is the
-// exhaustiveness regression test for issue #4388. friendlyMessage's final
+// exhaustiveness regression test for the dead-fallback removal. friendlyMessage's final
 // line (`return err.Error()`) is unreachable by construction:
 // errcat.CategoryOf(err) != errcat.Internal (checked just above it) only
 // happens when errors.As(err, &errcat.Categorizer{}) succeeds — and
@@ -1017,7 +1017,7 @@ func (p *plainWrapper) Unwrap() http.ResponseWriter { return p.ResponseWriter }
 // TestWrite_RecordsCauseThroughUnwrapChain pins that Write hands the raw
 // cause to an ErrorRecorder even when a non-recording wrapper sits between
 // the handler and it (the generated app's Recover→Logger order), and that the
-// client body still carries only the flattened message (#4775).
+// client body still carries only the flattened message.
 func TestWrite_RecordsCauseThroughUnwrapChain(t *testing.T) {
 	cause := errors.New("database is locked (5) (SQLITE_BUSY)")
 	rec := &recordingWriter{ResponseRecorder: httptest.NewRecorder()}

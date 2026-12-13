@@ -160,8 +160,7 @@ type EmptyStateOpts struct {
 	// TitleAs selects the title heading level.  2 (default, zero value) renders
 	// <h2>, keeping the h1 → h2 heading outline valid on a generated list page.
 	// Set TitleAs explicitly when the EmptyState is inside a section that
-	// already has an h2.  Values outside [1,6] fall back to 2 silently
-	// (issue #1136).
+	// already has an h2.  Values outside [1,6] fall back to 2 silently.
 	//
 	// [Embedded] is the declarative shorthand for the common "one level deeper"
 	// case: an EmptyState rendered inside a parent section that already owns an
@@ -262,7 +261,7 @@ func EmptyState(opts EmptyStateOpts) view.Node {
 
 	// A resolved-empty title (a caller that sets Description alone under the
 	// both-empty default rule) omits the heading entirely — an empty <hN> is
-	// the WCAG empty-heading defect (#985), never emitted.
+	// the WCAG empty-heading defect, never emitted.
 	if title != "" {
 		children = append(children, view.Heading{
 			Level: titleLevel,

@@ -153,9 +153,9 @@ func CategoryOf(err error) Category {
 // …) — the pattern generated presence checks use to append a missing
 // field name (fmt.Errorf("%w: <field>", ErrRequiredFieldMissing)) — the
 // fuller message is returned instead, so the appended detail (e.g. which
-// field was missing) reaches the caller (#3437). Transport adapters
+// field was missing) reaches the caller. Transport adapters
 // (httperr, grpcerr) share this helper so callers get the same level of
-// detail regardless of transport (#3861).
+// detail regardless of transport.
 //
 // Everything after the sentinel's message is therefore CLIENT-VISIBLE, and
 // must never carry a raw dependency error: the check reads only the shape of
@@ -166,7 +166,7 @@ func CategoryOf(err error) Category {
 // A multi-error errors.Join(cat, rawErr) is EXCLUDED — it exposes
 // Unwrap() []error, not Unwrap() error — so it collapses to cat.Error()
 // and never leaks a joined raw-error half (e.g. host/IP/port detail from
-// a wrapped transport error, #2870). A wrap that PREFIXES the sentinel
+// a wrapped transport error). A wrap that PREFIXES the sentinel
 // (err.Error() is not a suffix-preserving extension of cat.Error(), e.g.
 // fmt.Errorf("dialing %s: %w", addr, cat)) is likewise excluded.
 func DetailedMessage(err error, cat Categorizer) string {

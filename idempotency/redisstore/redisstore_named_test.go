@@ -1,7 +1,7 @@
 package redisstore_test
 
 // redisstore_named_test.go — ConsumerWrapNamed over the Redis store
-// (#5429): two sibling handlers on one event, sharing the store and a key
+// two sibling handlers on one event, sharing the store and a key
 // function, each run once per event, and each sibling's recording lives
 // under its own name-prefixed Redis key.
 

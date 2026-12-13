@@ -12,7 +12,7 @@ type HTTPTransportOption func(*resilientTransport)
 
 // WithAttemptTimeout gives every attempt of an [HTTPTransport] a
 // breaker-owned budget d, from the start of the attempt to the response
-// headers (#5630). Each attempt gets min(d, the caller's remaining time):
+// headers. Each attempt gets min(d, the caller's remaining time):
 // the budget arms only when the caller has strictly more time left than d
 // and the request body is absent or replayable ([http.Request.GetBody]).
 // When d expires first, the attempt fails with an error that
@@ -33,7 +33,7 @@ type attemptTimeoutKey struct{}
 
 // ContextWithAttemptTimeout overrides the attempt budget for calls made
 // under ctx, on BOTH transports: [WithAttemptTimeout] for HTTP and
-// [UnaryClientDeadlineInterceptor] for unary gRPC (#5630, #5631). d <= 0
+// [UnaryClientDeadlineInterceptor] for unary gRPC. d <= 0
 // switches the budget off for these calls. A d above the client's budget
 // raises it, for an RPC known to run long. A d below the client's budget is
 // IGNORED: to bound a call tighter, set a deadline on ctx, whose expiry

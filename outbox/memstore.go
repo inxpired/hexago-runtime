@@ -108,7 +108,7 @@ func WithLeaseTTL(d time.Duration) MemOption {
 // permanently-failing ("poison") record stops being re-served rather than
 // looping forever. The row stays in the store for operator inspection —
 // parking is never a silent drop, and nothing ever removes a parked row
-// (#5437). n <= 0 (the default) disables parking.
+// n <= 0 (the default) disables parking.
 func WithParkAfter(n int) MemOption {
 	return func(s *MemStore) { s.parkAfter = n }
 }
@@ -191,7 +191,7 @@ func (s *MemStore) WithTx(ctx context.Context, fn func(ctx context.Context) erro
 // own copy of Payload and Headers. Re-enqueueing a pending ID follows the
 // [Store] rule: identical content changes nothing, different content (from
 // the pending record, or from one buffered in the same scope) returns an
-// error wrapping [ErrRecordConflict] (#5930). It fails in no other way.
+// error wrapping [ErrRecordConflict]. It fails in no other way.
 func (s *MemStore) Enqueue(ctx context.Context, rec Record) error {
 	rec = cloneRecord(rec)
 	tx, inTx := ctx.Value(memTxKey{s.memBacking}).(*memTx)
@@ -319,7 +319,7 @@ func (s *MemStore) MarkDelivered(_ context.Context, leaseToken string, ids []str
 
 // Release clears the lease and its token on the ids still leased under
 // leaseToken without bumping Attempts, so they are claimable on the next
-// drain (#5442). Delivered, unknown, or no-longer-owned ids are ignored;
+// drain. Delivered, unknown, or no-longer-owned ids are ignored;
 // an empty leaseToken is a no-op.
 func (s *MemStore) Release(_ context.Context, leaseToken string, ids []string) error {
 	if leaseToken == "" {

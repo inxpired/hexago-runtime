@@ -58,14 +58,14 @@
 // self-emitted as the first child of the form, making the bar sticky at the
 // top of its scroll container with a mobile-unstick guard
 // (≤[view.MobileCollapseMaxWidth] → position:static). This follows the
-// post-#829/#858 self-emitting-CSS precedent and avoids the #829 anti-pattern
+// self-emitting-CSS precedent and avoids the anti-pattern
 // of bare position:sticky without a mobile guard.
 //
 // # Security
 //
-// [FilterBarOpts.Action] is routed through the protocol allow-list (issue
-// #1086): a javascript: / data: / vbscript: action is neutralised to "#".
-// [FilterBarOpts.Attrs] keys are validated by [safeAttrName] (issue #1082) —
+// [FilterBarOpts.Action] is routed through the protocol allow-list: a
+// javascript: / data: / vbscript: action is neutralised to "#".
+// [FilterBarOpts.Attrs] keys are validated by [safeAttrName] —
 // a key carrying an attribute-name-breakout byte is dropped, not emitted.
 // Every emitted attribute value is HTML-escaped.
 package filterbar
@@ -89,7 +89,7 @@ import (
 const (
 	// defaultFilterBarClass is the horizontal filter-strip layout on a
 	// neutral background. Mirrors htmltmpl.defaultFilterBarClass.
-	// `dark:*` partners (#4964): the bg utility wins over the chrome fence's
+	// `dark:*` partners: the bg utility wins over the chrome fence's
 	// .filter-bar surface-card rule, so without dark:bg-zinc-800 the light
 	// bg-zinc-50 slab stayed in dark mode and the fence's dark radio labels
 	// sat at 1.7:1 on it. The dark ground and border match the fence's
@@ -98,14 +98,14 @@ const (
 
 	// defaultFilterBarInputClass is the inline filter input style.
 	// Mirrors htmltmpl.defaultFilterBarInputClass.
-	// `dark:*` variants (#2927): the #2665/#2725 dark sweep added dark:
+	// `dark:*` variants: the dark sweep added dark:
 	// variants to the htmltmpl renderer's field defaults but missed this
 	// package's own inline constants. FilterBar emits raw HTML via its own
 	// Tier-2 builder and does NOT route through the renderer defaults, so
 	// it must carry its own dark: variants. These match the dark: tokens on
 	// defaultFieldInputClass in view/htmltmpl/defaults.go.
 	// The border (zinc-500 / dark zinc-400) and the opaque primary-500 focus
-	// ring match it too (#4963, WCAG 1.4.11's 3:1): the dark zinc-600 border
+	// ring match it too (WCAG 1.4.11's 3:1): the dark zinc-600 border
 	// measured 1.8-2.7:1 and the 30% ring 1.4-1.6:1.
 	defaultFilterBarInputClass = "rounded-lg border border-zinc-500 dark:border-zinc-400 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-500 dark:placeholder:text-zinc-400 px-3 py-2 text-sm shadow-sm focus-visible:border-primary-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 transition-colors duration-150"
 
@@ -132,19 +132,19 @@ const (
 
 // StickyScopedCSS is the inline <style> block self-emitted as the leading
 // child of a FilterBar when [FilterBarOpts.Sticky] is true. It makes the form
-// sticky at the top of its scroll container, with a mobile-unstick guard at
-// ≤[view.MobileCollapseMaxWidth] (the post-#829/#858 precedent: bare
-// position:sticky without the mobile-unstick is the #829 anti-pattern this
+// sticky at the top of its scroll container, with a mobile-unstick guard
+// at ≤[view.MobileCollapseMaxWidth] (the precedent: bare
+// position:sticky without the mobile-unstick is the anti-pattern this
 // avoids). The selector targets `.filterbar-sticky` so it does not interfere
 // with other sticky elements.
 //
-// #1096: the background is an explicit OPAQUE token, never `background:inherit`
+// the background is an explicit OPAQUE token, never `background:inherit`
 // (which resolves to `transparent` when the ancestor has no explicit
 // background, letting page content scroll visibly through the bar). The
 // background is a CSS custom property (--filterbar-sticky-bg) so consumers can
 // override it.
 //
-// #2675: dark-mode background is declared via BOTH @media(prefers-color-scheme:dark)
+// dark-mode background is declared via BOTH @media(prefers-color-scheme:dark)
 // AND [data-theme="dark"] so that the sticky bar stays opaque and surface-
 // appropriate regardless of whether dark mode is driven by OS preference or by
 // the studio scaffold's [data-theme="dark"] attribute on <html>. A light-OS user
@@ -164,7 +164,7 @@ const StickyScopedCSS = "<style>" +
 
 // safeHref returns href unchanged when its scheme is safe or unknown, and
 // returns [urlsafe.Placeholder] ("#") when the scheme is known-dangerous (or
-// when the input contains an ASCII control character — issue #1793 hardening).
+// when the input contains an ASCII control character).
 // Delegates to [urlsafe.SanitizeHref] — the single hardened sanitiser for
 // all view builder packages.
 func safeHref(href string) string {
@@ -173,7 +173,7 @@ func safeHref(href string) string {
 
 // safeAttrName reports whether name is safe to emit verbatim into HTML
 // attribute-name position. Mirrors safeAttrName in view/htmltmpl
-// (issue #1082): a name carrying an attribute-name-breakout byte (ASCII
+// a name carrying an attribute-name-breakout byte (ASCII
 // whitespace, quote, `=`, `>`, `<`, `/`, `&`, control) — or an empty name —
 // is rejected, so a hostile Attrs map key cannot break out into a live
 // event handler. Legitimate directive names (`@click`, `hx-get`, `data-*`)
@@ -181,35 +181,35 @@ func safeHref(href string) string {
 //
 // Additionally, attribute names matching the HTML intrinsic event-handler
 // pattern (on[a-zA-Z]+, e.g. onclick, onerror, onload) are rejected
-// (issue #2971). See isEventHandlerAttrName.
+// See isEventHandlerAttrName.
 //
 // The hx-on family (hx-on:*, hx-on::*, hx-on-*, and their data- prefixed
-// variants data-hx-on:*, data-hx-on-*) is also blocked (issue #3197).
+// variants data-hx-on:*, data-hx-on-*) is also blocked.
 // htmx evaluates hx-on attribute values as JavaScript — they are an XSS
 // sink in caller-controlled Attrs. See isHTMXOnAttrName.
 //
-// The value-dangerous names srcdoc and formaction are blocked (issue #3245,
-// mirroring htmltmpl issue #3095): see isDangerousAttrName. hx-vars /
+// The value-dangerous names srcdoc and formaction are blocked
+// (mirroring htmltmpl): see isDangerousAttrName. hx-vars /
 // data-hx-vars is blocked because htmx evaluates its entire value as
-// JavaScript with no "js:" gate (issue #3226): see isHTMXVarsAttrName.
+// JavaScript with no "js:" gate: see isHTMXVarsAttrName.
 func safeAttrName(name string) bool {
 	if name == "" {
 		return false
 	}
-	// #2971: block intrinsic event-handler attribute names (on[a-zA-Z]+).
+	// block intrinsic event-handler attribute names (on[a-zA-Z]+).
 	if isEventHandlerAttrName(name) {
 		return false
 	}
-	// #3245: block attribute names dangerous regardless of value (srcdoc,
-	// formaction) — mirrors htmltmpl.safeAttrName (issue #3095).
+	// block attribute names dangerous regardless of value (srcdoc,
+	// formaction) — mirrors htmltmpl.safeAttrName.
 	if isDangerousAttrName(name) {
 		return false
 	}
-	// #3197: block the hx-on family — htmx evaluates these values as JS.
+	// block the hx-on family — htmx evaluates these values as JS.
 	if isHTMXOnAttrName(name) {
 		return false
 	}
-	// #3226: block hx-vars / data-hx-vars — htmx evaluates its ENTIRE value
+	// block hx-vars / data-hx-vars — htmx evaluates its ENTIRE value
 	// as a JavaScript expression with no "js:" gate, so no caller value is
 	// safe and there is no framework-controlled typed path.
 	if isHTMXVarsAttrName(name) {
@@ -231,7 +231,7 @@ func safeAttrName(name string) bool {
 // isEventHandlerAttrName reports whether name matches the HTML intrinsic
 // event-handler attribute pattern: the two-byte ASCII prefix "on" (case-
 // insensitive) followed by at least one ASCII letter. Examples: onclick,
-// onerror, ONCLICK, OnLoad (issue #2971).
+// onerror, ONCLICK, OnLoad.
 func isEventHandlerAttrName(name string) bool {
 	if len(name) < 3 {
 		return false
@@ -245,7 +245,7 @@ func isEventHandlerAttrName(name string) bool {
 }
 
 // isHTMXOnAttrName reports whether name belongs to the hx-on family of
-// event-handler attributes that htmx evaluates as JavaScript (issue #3197).
+// event-handler attributes that htmx evaluates as JavaScript.
 // Mirrors isHTMXOnAttrName in view/htmltmpl/href_safety.go.
 //
 // Blocked forms (case-insensitive, with or without a leading "data-" prefix):
@@ -276,8 +276,8 @@ func isHTMXOnAttrName(name string) bool {
 }
 
 // isDangerousAttrName reports whether name must be blocked in the dynamic
-// Attrs path regardless of its value (issue #3245). Mirrors
-// isDangerousAttrName in view/htmltmpl/href_safety.go (issue #3095).
+// Attrs path regardless of its value. Mirrors
+// isDangerousAttrName in view/htmltmpl/href_safety.go.
 // The check is case-insensitive (HTML attribute names are case-insensitive).
 //
 // Blocked:
@@ -301,7 +301,7 @@ func isDangerousAttrName(name string) bool {
 
 // isHTMXVarsAttrName reports whether name is hx-vars / data-hx-vars — htmx's
 // deprecated predecessor to hx-vals, which evaluates its ENTIRE value as a
-// JavaScript expression with no "js:" gate (issue #3226). No caller value is
+// JavaScript expression with no "js:" gate. No caller value is
 // safe, so safeAttrName drops it. Mirrors isHTMXVarsAttrName in
 // view/htmltmpl/href_safety.go.
 func isHTMXVarsAttrName(name string) bool {
@@ -315,7 +315,7 @@ func isHTMXVarsAttrName(name string) bool {
 // JavaScript (the request-config object) — the same convention as hx-vals, so
 // writeExtraAttrs value-sanitises it through sanitiseHTMXJSValSinkValue rather
 // than blocking it by name (a non-"js:" JSON config value is safe). Mirrors
-// isHTMXRequestAttrName in view/htmltmpl/href_safety.go (issue #3226).
+// isHTMXRequestAttrName in view/htmltmpl/href_safety.go.
 func isHTMXRequestAttrName(name string) bool {
 	lower := strings.ToLower(name)
 	s := strings.TrimPrefix(lower, "data-")
@@ -325,10 +325,10 @@ func isHTMXRequestAttrName(name string) bool {
 // safeSrcset sanitises a srcset attribute value — a comma-separated list of
 // image candidate descriptors ("<url> <descriptor>, …") — by routing each
 // candidate's URL through safeHref so a javascript:/data:/vbscript: candidate
-// is neutralised to "#" (issue #3247). Mirrors safeSrcset in
+// is neutralised to "#". Mirrors safeSrcset in
 // view/htmltmpl/href_safety.go: it always tokenises and validates every
 // candidate (no substring fast-path) because a control-char-obfuscated scheme
-// defeats a literal-scheme scan but is still rejected by safeHref (#2949).
+// defeats a literal-scheme scan but is still rejected by safeHref.
 func safeSrcset(srcset string) string {
 	if srcset == "" {
 		return srcset
@@ -376,7 +376,7 @@ func esc(s string) string {
 // [view.FieldSelect] with [Multiple] true, use [Values] (a slice) instead of
 // Value to restore all the selected options — a browser multi-select submits
 // repeated query params (name=a&name=b&name=c) so a single string cannot
-// represent more than one selection (#2663).
+// represent more than one selection.
 //
 // [Values] is the multi-value companion to Value for multi-select fields
 // (Multiple: true on FieldSelect). Populate it from the repeated URL query
@@ -404,7 +404,7 @@ type FilterField struct {
 	// string so the form stays sticky after submission. For a Multiple FieldSelect
 	// use Values ([]string) to preserve all selected values across re-renders.
 	Value string
-	// Values holds pre-selected values for a Multiple FieldSelect (issue #2663).
+	// Values holds pre-selected values for a Multiple FieldSelect.
 	// Populate from r.URL.Query()[ff.Name] so every selected option is marked
 	// `selected` on re-render. When non-empty, Values takes precedence over Value
 	// for option matching on Multiple selects. Ignored on non-Multiple fields.
@@ -427,7 +427,7 @@ type FilterField struct {
 // [Action] is the form's `action` attribute — typically the current list-page
 // URL path so submission re-loads the same page with the new filter values as
 // query params. Empty Action omits the attribute (browser posts to current URL).
-// Action is sanitised through the protocol allow-list (issue #1086): a
+// Action is sanitised through the protocol allow-list: a
 // javascript: action is neutralised to "#" so it cannot execute JS on submit.
 //
 // [Class] is appended to the default class set
@@ -445,7 +445,7 @@ type FilterField struct {
 //
 // [Attrs] is the arbitrary-attribute escape hatch on the <form> element — use
 // it for hx-get / hx-trigger / hx-target for live-filter, Alpine x-data, etc.
-// Keys are validated by [safeAttrName] (issue #1082).
+// Keys are validated by [safeAttrName].
 //
 // [Behavior] is the transport-level interactivity for the filter form. Use
 // [view.HTMXBehavior]{Get: "/list", Target: "#results", Trigger: "change"}
@@ -512,7 +512,7 @@ type FilterBarOpts struct {
 // "Filter" / "All" rather than the literal "filterbar.submit" /
 // "filterbar.placeholder.all" in its UI (the raw-key output looks broken). It mirrors the tc(ctx, key, fallback) helper the
 // generated htmx handler/views already use for the same raw-key-passthrough
-// guard (#2695 / #1864).
+// guard.
 //
 // A catalog that DOES resolve the key wins: its translation differs from the
 // key, so it is used. An explicit non-empty opts.Submit / Placeholder always
@@ -526,7 +526,7 @@ type FilterBarOpts struct {
 //
 // The generated views template uses FilterBarCtx (passing r.Context()) so the
 // submit label and "All" placeholder are automatically localised for every
-// request locale set by the middleware.LocaleResolver (issue #1918).
+// request locale set by the middleware.LocaleResolver.
 func FilterBarCtx(ctx context.Context, opts FilterBarOpts) view.Node {
 	if opts.Submit == "" {
 		opts.Submit = tcDefault(ctx, "filterbar.submit", "Filter")
@@ -579,10 +579,10 @@ func tcDefault(ctx context.Context, key, fallback string) string {
 // validated; a key carrying an attribute-name-breakout byte is dropped. Every
 // attribute value is HTML-escaped.
 func FilterBar(opts FilterBarOpts) view.Node {
-	// Semantic-class vocabulary (issue #1478): the `filter-bar` hook LEADS
+	// Semantic-class vocabulary: the `filter-bar` hook LEADS
 	// so the no-build studio scaffold styles the bar by a stable selector;
 	// the legacy `filterbar` hook is retained for back-compat with any
-	// pre-#1478 consumer CSS, and the Tier-2 Tailwind default + caller Class
+	// older consumer CSS, and the Tier-2 Tailwind default + caller Class
 	// follow so the chrome scaffold renders unchanged. When Sticky is set,
 	// `filterbar-sticky` is appended for the scoped CSS selector.
 	baseClass := "filter-bar filterbar " + defaultFilterBarClass
@@ -595,7 +595,7 @@ func FilterBar(opts FilterBarOpts) view.Node {
 	b.WriteString("<form")
 	b.WriteString(attr("method", "get"))
 	if opts.Action != "" {
-		// #1086: a javascript: form action executes JS on submit. Route
+		// a javascript: form action executes JS on submit. Route
 		// through the same protocol allow-list as Link.Href / Image.Src.
 		b.WriteString(attr("action", safeHref(opts.Action)))
 	}
@@ -691,7 +691,7 @@ func writeFilterField(b *strings.Builder, ff FilterField) {
 			}
 			fmt.Fprintf(b, `<option value="">%s</option>`, esc(placeholder))
 		}
-		// #2663: for Multiple selects, prefer the Values slice (populated
+		// for Multiple selects, prefer the Values slice (populated
 		// from repeated URL params: r.URL.Query()[name]) so all pre-selected
 		// options are marked on re-render. Fall back to a single-element
 		// slice from Value when Values is empty (backward-compat). For
@@ -799,7 +799,7 @@ func writeFilterField(b *strings.Builder, ff FilterField) {
 		if label == "" {
 			label = ff.Name
 		}
-		// dark:text-zinc-300 (#4964): the span's own ink overrides the
+		// dark:text-zinc-300: the span's own ink overrides the
 		// fence's .filterbar-bool dark ink, so it carries the dark partner
 		// itself (zinc-700 on the dark bar is 1.5:1).
 		fmt.Fprintf(b, `<span class="text-sm text-zinc-700 dark:text-zinc-300">%s</span>`, esc(label))
@@ -830,7 +830,7 @@ func writeFilterField(b *strings.Builder, ff FilterField) {
 // writeSelectOptions emits one <option> per entry, marking every option whose
 // Value appears in selectedValues with the `selected` attribute. Accepts a
 // []string so that multi-select (Multiple: true) fields can pre-select all
-// chosen values — a single-value string representation loses selections #2663.
+// chosen values — a single-value string representation loses selections.
 // For single-select callers, pass a one-element slice.
 func writeSelectOptions(b *strings.Builder, opts []view.SelectOption, selectedValues []string) {
 	// Build a fast O(1) lookup for the selected set.
@@ -850,15 +850,15 @@ func writeSelectOptions(b *strings.Builder, opts []view.SelectOption, selectedVa
 
 // order. Keys carrying an attribute-name-breakout byte — or a name-blocked
 // sink (event handlers, hx-on:*, hx-vars, srcdoc, formaction) — are dropped via
-// [safeAttrName] (issues #1082, #3245, #3226). Values are then sanitised by
+// [safeAttrName]. Values are then sanitised by
 // attribute class, mirroring writeExtraAttrs in htmltmpl/renderer.go:
 //
-//   - srcset                      → safeSrcset (per-candidate safeHref)  (#3247)
-//   - URL-bearing (hx-get/href/…, → safeHref                        (#3244/#3298)
+//   - srcset                      → safeSrcset (per-candidate safeHref)
+//   - URL-bearing (hx-get/href/…, → safeHref
 //     incl. hx-push-url/hx-replace-url)
-//   - hx-vals / hx-headers        → sanitiseHTMXJSValSinkValue ("js:")   (#3221)
-//   - hx-request                  → sanitiseHTMXJSValSinkValue ("js:")   (#3226)
-//   - hx-trigger                  → sanitiseHTMXTriggerValue ("[expr]")  (#3221)
+//   - hx-vals / hx-headers        → sanitiseHTMXJSValSinkValue ("js:")
+//   - hx-request                  → sanitiseHTMXJSValSinkValue ("js:")
+//   - hx-trigger                  → sanitiseHTMXTriggerValue ("[expr]")
 //
 // Mirrors writeExtraAttrs in htmltmpl/renderer.go.
 func writeExtraAttrs(b *strings.Builder, attrs map[string]string) {
@@ -877,26 +877,26 @@ func writeExtraAttrs(b *strings.Builder, attrs map[string]string) {
 		val := attrs[k]
 		lower := strings.ToLower(k)
 		if lower == "srcset" {
-			// #3247: srcset is a comma-separated candidate list, not a single
+			// srcset is a comma-separated candidate list, not a single
 			// URL — route each candidate's URL through safeHref via safeSrcset.
 			val = safeSrcset(val)
 		} else if isURLBearingAttrName(k) {
-			// #3244 / #2836 / #3095 / #3298: URL-bearing attrs (hx-get/hx-post/
+			// URL-bearing attrs (hx-get/hx-post/
 			// href/src/action/…/hx-push-url/hx-replace-url) must have their value
 			// scheme-checked so a javascript: value on the <form> live-filter
 			// wire point is neutralised to "#".
 			val = safeHref(val)
 		} else if isHTMXJSValSinkAttrName(k) {
-			// #3221: hx-vals / hx-headers with a "js:" prefix are evaluated
+			// hx-vals / hx-headers with a "js:" prefix are evaluated
 			// as JavaScript by htmx — neutralise to a safe empty object.
 			val = sanitiseHTMXJSValSinkValue(val)
 		} else if isHTMXRequestAttrName(k) {
-			// #3226: hx-request with a "js:" prefix is evaluated as JavaScript
+			// hx-request with a "js:" prefix is evaluated as JavaScript
 			// (request-config object). Same "js:" convention as hx-vals; a
 			// plain JSON config value passes through unchanged.
 			val = sanitiseHTMXJSValSinkValue(val)
 		} else if isHTMXTriggerAttrName(k) {
-			// #3221: hx-trigger "[jsFilter]" expressions are evaluated as
+			// hx-trigger "[jsFilter]" expressions are evaluated as
 			// JavaScript by htmx — strip the bracketed filter.
 			val = sanitiseHTMXTriggerValue(val)
 		}
@@ -906,11 +906,11 @@ func writeExtraAttrs(b *strings.Builder, attrs map[string]string) {
 
 // isURLBearingAttrName reports whether name is an attribute whose value carries
 // a URL and must therefore be routed through [safeHref] when it appears in a
-// caller-supplied Attrs map (issues #2836 / #3095 / #3102 / #3298). The check
+// caller-supplied Attrs map. The check
 // is case-insensitive (HTML attribute names are case-insensitive).
 // Mirrors isURLBearingAttrName in view/htmltmpl/href_safety.go.
 //
-// hx-replace-url (issue #3298) is the history.replaceState sibling of
+// hx-replace-url is the history.replaceState sibling of
 // hx-push-url; htmx sets the browser URL to the value after a swap, so a
 // caller-supplied "javascript:..." value is a URL-injection sink symmetric to
 // hx-push-url.
@@ -935,7 +935,7 @@ func isURLBearingAttrName(name string) bool {
 
 // isHTMXJSValSinkAttrName reports whether name is hx-vals or hx-headers
 // (case-insensitive, with or without a leading "data-" prefix). These
-// attributes evaluate a "js:"-prefixed value as JavaScript (issue #3221).
+// attributes evaluate a "js:"-prefixed value as JavaScript.
 // Mirrors isHTMXJSValSinkAttrName in view/htmltmpl/href_safety.go.
 func isHTMXJSValSinkAttrName(name string) bool {
 	lower := strings.ToLower(name)
@@ -945,7 +945,7 @@ func isHTMXJSValSinkAttrName(name string) bool {
 
 // isHTMXTriggerAttrName reports whether name is hx-trigger (case-insensitive,
 // with or without a leading "data-" prefix). hx-trigger values can contain
-// bracketed JS filter expressions (issue #3221).
+// bracketed JS filter expressions.
 // Mirrors isHTMXTriggerAttrName in view/htmltmpl/href_safety.go.
 func isHTMXTriggerAttrName(name string) bool {
 	lower := strings.ToLower(name)
@@ -955,11 +955,11 @@ func isHTMXTriggerAttrName(name string) bool {
 
 // sanitiseHTMXJSValSinkValue neutralises a JS-prefixed value in hx-vals or
 // hx-headers. htmx evaluates values beginning with "js:" OR "javascript:" as
-// JavaScript (issue #3221). The leading edge is trimmed of Unicode whitespace
+// JavaScript. The leading edge is trimmed of Unicode whitespace
 // AND Cf-category format/zero-width runes (U+FEFF BOM, U+200B ZWSP, …) via
 // [urlsafe.StripSchemeBypassPrefix] before the prefix check — an ASCII-only
 // strings.TrimLeft left a BOM-prefixed "js:…" intact and let it survive into
-// the DOM, where htmx's value.trim() strips the BOM and evaluates it (#3295).
+// the DOM, where htmx's value.trim() strips the BOM and evaluates it.
 // Either prefix → replaced with "{}" (safe empty object); other values pass
 // through unchanged.
 // Mirrors sanitiseHTMXJSValSinkValue in view/htmltmpl/href_safety.go.
@@ -976,10 +976,10 @@ func sanitiseHTMXJSValSinkValue(val string) string {
 
 // sanitiseHTMXTriggerValue strips bracketed JS-filter expressions from an
 // hx-trigger value. htmx evaluates "eventName[jsExpr]" filter expressions as
-// JavaScript (issue #3221). This removes "[...]" from each comma-separated
+// JavaScript. This removes "[...]" from each comma-separated
 // event spec while preserving the event name and modifier keywords.
 // The split is bracket-aware: commas inside "[...]" are not treated as event
-// separators (issue #3221 gap, adversarial verify 2026-06-25).
+// separators (found by adversarial verify 2026-06-25).
 // Mirrors sanitiseHTMXTriggerValue in view/htmltmpl/href_safety.go.
 func sanitiseHTMXTriggerValue(val string) string {
 	if !strings.ContainsRune(val, '[') {
@@ -1070,13 +1070,13 @@ var htmxAttrOrder = []string{
 // Security parity with htmltmpl.writeHTMXAttrs (so a given HTMXBehavior renders
 // byte-identically on both surfaces):
 //
-//   - #3246: URL-bearing fields (Get/Post/Put/Delete/PushURL) route through
+//   - URL-bearing fields (Get/Post/Put/Delete/PushURL) route through
 //     safeHref so a javascript: value on the <form> live-filter sink is
 //     neutralised to "#".
-//   - #3251: the typed JS-eval sinks Vals ("js:"/"javascript:") and Trigger
+//   - The typed JS-eval sinks Vals ("js:"/"javascript:") and Trigger
 //     ("[jsExpr]" filter) route through the same sanitisers the Attrs-map path
 //     uses, so the typed field cannot bypass them.
-//   - #3302: the typed On map — the only sanctioned hx-on route — is emitted as
+//   - The typed On map — the only sanctioned hx-on route — is emitted as
 //     sorted hx-on:<event> pairs (previously dropped silently).
 func writeBehavior(b *strings.Builder, behavior view.Behavior) {
 	hx, ok := behavior.(view.HTMXBehavior)
@@ -1099,9 +1099,9 @@ func writeBehavior(b *strings.Builder, behavior view.Behavior) {
 	if hx.Boost {
 		b.WriteString(attr("hx-boost", "true"))
 	}
-	// #3302: emit hx-on:<event> for each typed On entry (sorted for byte-stable
+	// emit hx-on:<event> for each typed On entry (sorted for byte-stable
 	// output), mirroring writeHTMXAttrs. Attrs-map hx-on:* is name-blocked
-	// (#3197); the typed On map is the only supported hx-on path, and it was
+	// the typed On map is the only supported hx-on path, and it was
 	// previously dropped here entirely. Values are author-controlled per the
 	// HTMXBehavior.On godoc security contract.
 	if len(hx.On) > 0 {

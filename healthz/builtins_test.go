@@ -239,8 +239,7 @@ func TestHTTPGetCheck_CtxCancelled(t *testing.T) {
 // the body so operators reading the caller's /readyz can trace the
 // root cause without querying the downstream service directly.
 //
-// This property is load-bearing for multi-service cascade debugging —
-// see issue #577.
+// This property is load-bearing for multi-service cascade debugging.
 func TestHTTPGetCheck_NonOKBodyIncludedInError(t *testing.T) {
 	const downstreamBody = `{"status":"not_ready","failed":[{"name":"charlie-db","error":"connection refused"}]}`
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -275,7 +274,7 @@ func TestHTTPGetCheck_NonOKBodyIncludedInError(t *testing.T) {
 //
 // Both registries are constructed WithProbeErrorDetail so the cascade
 // DETAIL propagates end-to-end — under the redact-by-default security model
-// (issue #3343) the raw error is withheld from the public body at each hop,
+// the raw error is withheld from the public body at each hop,
 // so detail-level cascade visibility is a trusted-only-surface opt-in. The
 // STATUS cascade (503 → 503) still holds by default; that half is asserted
 // by TestHTTPGetCheck_B16CascadeReadyz_TwoHop_RedactsByDefault below.
@@ -333,7 +332,7 @@ func TestHTTPGetCheck_B16CascadeReadyz_TwoHop(t *testing.T) {
 }
 
 // TestHTTPGetCheck_B16CascadeReadyz_TwoHop_RedactsByDefault pins the
-// redact-by-default half of the #3343 contract in a two-hop cascade: with
+// redact-by-default half of the redaction contract in a two-hop cascade: with
 // NO WithProbeErrorDetail on either registry, the STATUS cascade still
 // works (charlie 503 → bravo 503) so orchestrators route traffic away, but
 // charlie's raw failure DETAIL never reaches bravo's public body — the
@@ -523,7 +522,7 @@ func TestBreakerCheckWithProbe_NilBreaker(t *testing.T) {
 }
 
 // TestHTTPGetCheck_LargeSuccessBodyBounded is the regression test for
-// issue #2002: the 2xx body drain path used io.Copy(io.Discard, resp.Body)
+// the 2xx body drain path used io.Copy(io.Discard, resp.Body)
 // without a size limit, while the non-2xx path was already capped at
 // httpGetCheckBodyLimit bytes via io.LimitReader. A large 200 body could
 // block the sequential probe loop for the entire probeTimeout while
@@ -604,7 +603,7 @@ func TestBreakerCheckWithProbe_OpenReturnsError(t *testing.T) {
 }
 
 // TestBreakerCheckWithProbe_HalfOpen_AdvancesToClosed is the
-// load-bearing test for issue #1037. When the breaker is in HalfOpen,
+// load-bearing test for the orchestrator deadlock. When the breaker is in HalfOpen,
 // a call to BreakerCheckWithProbe.Probe must:
 //   - call Allow() to take the probe slot
 //   - call Record(true) to advance HalfOpen → Closed
@@ -675,7 +674,7 @@ func TestBreakerCheckWithProbe_CtxCancelledReturnsError(t *testing.T) {
 }
 
 // TestBreakerCheckWithProbe_ClosedDoesNotResetFailureAccumulator is
-// the regression for issue #1983.
+// the regression for the failure-accumulator reset.
 //
 // BreakerCheckWithProbe.Probe MUST NOT reset the breaker's failure
 // accumulator when the breaker is in the Closed state.  Before the
@@ -744,7 +743,7 @@ func TestBreakerCheckWithProbe_ClosedDoesNotResetFailureAccumulator(t *testing.T
 //
 // The fix: decide "does this admission hold the probe slot" atomically
 // with the admission itself under one lock — AllowWithStateBefore, and now
-// AllowToken's Token.Probe (#5446). This test drives the exact
+// AllowToken's Token.Probe. This test drives the exact
 // race scenario deterministically (no goroutines needed — the race is
 // replayed sequentially by constructing the post-race state directly) and
 // asserts the accumulator is NOT reset.
@@ -815,7 +814,7 @@ func TestBreakerCheckWithProbe_UsesAtomicAllowWithStateBefore(t *testing.T) {
 	}
 }
 
-// The peer-URL-by-file handshake (#4870): an HTTPGetCheck built with an
+// The peer-URL-by-file handshake: an HTTPGetCheck built with an
 // empty url resolves its target from HEXAGO_PEER_URL_FILE_<NAME> lazily, at
 // probe time, so two services that each name the other can both bind :0
 // before either URL is known.
@@ -862,7 +861,7 @@ func TestHTTPGetCheck_PeerURLFile(t *testing.T) {
 	if err := c.Probe(context.Background()); err != nil {
 		t.Fatalf("file present: want nil, got %v", err)
 	}
-	// Re-read every probe (#5422): a peer restarted on a new port rewrites
+	// Re-read every probe: a peer restarted on a new port rewrites
 	// the file and the check follows it. A rewrite to a dead URL fails the
 	// next probe; pointing it back at the live peer recovers.
 	if err := os.WriteFile(file, []byte("http://127.0.0.1:1/healthz"), 0o600); err != nil {
@@ -912,7 +911,7 @@ func TestPeerURLEnvName(t *testing.T) {
 
 // recordOutcome admits one call through the token API and records its
 // outcome — the test-side stand-in for an application call through a
-// resilience transport (#5446; the deprecated Allow/Record pair would trip
+// resilience transport (the deprecated Allow/Record pair would trip
 // staticcheck SA1019 here, a different package from resilience).
 func recordOutcome(t *testing.T, b *resilience.Breaker, success bool) {
 	t.Helper()

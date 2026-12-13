@@ -70,7 +70,7 @@ func NewLocalRaw(bus *LocalBus, registry Registry) *LocalRawBus {
 // is re-attached to ctx via [intersvcauth.WithTenantContext] before
 // dispatch so tenant-scoped handlers observe the same tenant a
 // synchronous in-transaction Publish would have carried. A
-// [LocaleHeader] (the enqueue-time request locale, #5438) is restored
+// [LocaleHeader] (the enqueue-time request locale) is restored
 // the same way via [i18n.WithLocale], after the BCP-47 check a NATS
 // consumer applies — so a handler calling i18n.TC resolves the
 // publishing request's locale on every transport, not the process
@@ -81,7 +81,7 @@ func NewLocalRaw(bus *LocalBus, registry Registry) *LocalRawBus {
 // type — the relay treats those as a failed attempt (retry, then
 // requeue), never a silent drop.
 //
-// A subscriber's own failure is NOT a publish failure (#5308): the event
+// A subscriber's own failure is NOT a publish failure: the event
 // was delivered, so PublishRaw logs the joined handler error and returns
 // nil — exactly as over NATS, where a subscriber error never reaches the
 // publisher (the one-line bus-swap contract). Returning it made the relay
@@ -91,10 +91,10 @@ func NewLocalRaw(bus *LocalBus, registry Registry) *LocalRawBus {
 // handler that needs its own retries must arrange them itself (or run
 // over a JetStream transport, whose durable consumer redelivers).
 //
-// A subscriber that DEFERS the event ([ErrRetryLater], #5116 — what
+// A subscriber that DEFERS the event ([ErrRetryLater] — what
 // idempotency.ConsumerWrap returns for a duplicate that meets another
 // holder's in-flight lease) has not processed it, so PublishRaw returns a
-// retry-later error carrying the largest delay hint (#5587). The relay
+// retry-later error carrying the largest delay hint. The relay
 // requeues the record for that long instead of marking it delivered;
 // every subscriber sees the event again, as on JetStream, so siblings
 // must be idempotent. [LocalBus.Publish] itself still drops the outcome
@@ -113,7 +113,7 @@ func (b *LocalRawBus) PublishRaw(ctx context.Context, subject string, payload []
 	if tid := headers[TenantIDHeader]; tid != "" {
 		ctx = intersvcauth.WithTenantContext(ctx, tid)
 	}
-	// The enqueue-time request locale (#5438), validated exactly as a NATS
+	// The enqueue-time request locale, validated exactly as a NATS
 	// consumer validates it (extractLocale): a malformed tag is ignored.
 	ctx = localeFromRaw(ctx, headers[LocaleHeader])
 	// Every error dispatch can return from here is a handler outcome
@@ -121,7 +121,7 @@ func (b *LocalRawBus) PublishRaw(ctx context.Context, subject string, payload []
 	// by callHandler.
 	herr := b.dispatch(ctx, evt)
 	if delay, deferred := retryLaterDelay(herr); deferred {
-		// #5587: a subscriber has NOT processed the event yet (for
+		// a subscriber has NOT processed the event yet (for
 		// idempotency.ConsumerWrap: another holder's in-flight lease,
 		// possibly a crashed attempt's). Reporting success would let the
 		// relay mark the record delivered, and nothing would re-serve the

@@ -1,6 +1,6 @@
 package htmltmpl_test
 
-// renderer_href_security_test.go — regression guard for issues #824 and #940.
+// renderer_href_security_test.go — regression guard for the href and Image.Src sinks.
 //
 // Property under test: the htmltmpl renderer neutralises dangerous URI
 // schemes in Link.Href and Image.Src before emitting href="..." / src="..."
@@ -26,7 +26,7 @@ package htmltmpl_test
 //      renderImage chokepoint.
 //
 // These tests must never be deleted or weakened — they are the machine-
-// enforced security contract for #824 and #940.
+// enforced security contract for the href and src sinks.
 
 import (
 	"bytes"
@@ -55,7 +55,7 @@ func renderLinkFragment(t *testing.T, l view.Link) string {
 }
 
 // -----------------------------------------------------------------------------
-// (a) Dangerous hrefs are neutralised — issue #824 regression guard
+// (a) Dangerous hrefs are neutralised — regression guard
 // -----------------------------------------------------------------------------
 
 // TestLinkHrefJavascriptNeutralised guards against the most common XSS
@@ -63,7 +63,7 @@ func renderLinkFragment(t *testing.T, l view.Link) string {
 // with "#" so clicking the link does nothing.
 func TestLinkHrefJavascriptNeutralised(t *testing.T) {
 	// Property: javascript: URIs in Link.Href are replaced with "#" in the
-	// rendered output. This is the primary XSS vector guarded by #824.
+	// rendered output. This is the primary XSS vector guarded here.
 	for _, href := range []string{
 		"javascript:alert(1)",
 		"javascript:void(0)",
@@ -234,7 +234,7 @@ func TestCTAStripInheritsHrefProtection(t *testing.T) {
 }
 
 // =============================================================================
-// (d) Dangerous Image.Src values are neutralised — issue #940 regression guard
+// (d) Dangerous Image.Src values are neutralised — regression guard
 // =============================================================================
 
 // renderImageFragment renders a single view.Image inside a Fragment and returns
@@ -254,12 +254,12 @@ func renderImageFragment(t *testing.T, img view.Image) string {
 // TestImageSrcJavascriptNeutralised guards against javascript: URIs in
 // Image.Src — the renderer must replace the scheme with "#" so the browser
 // does not execute attacker-supplied JavaScript when the image is fetched.
-// This is issue #940: the Image.Src injection sink that was unprotected until
+// This was the Image.Src injection sink that was unprotected until
 // renderImage was routed through safeHref.
 func TestImageSrcJavascriptNeutralised(t *testing.T) {
 	// Property: javascript: URIs in Image.Src are replaced with "#" in the
 	// rendered src="..." attribute. This is the primary injection sink guarded
-	// by #940.
+	// by this guard.
 	for _, src := range []string{
 		"javascript:alert(1)",
 		"javascript:void(0)",
@@ -282,7 +282,7 @@ func TestImageSrcJavascriptNeutralised(t *testing.T) {
 // TestImageSrcDataNeutralised guards against data: URI payloads in Image.Src.
 // Browsers that honour data: URIs as image sources can also execute
 // data:text/html payloads through the same vector (e.g. within <object>
-// fallback paths); the policy mirrors #824's decision to block all data:
+// fallback paths); the policy mirrors the href decision to block all data:
 // rather than only data:image subtypes — simpler, consistent, defence-in-depth.
 func TestImageSrcDataNeutralised(t *testing.T) {
 	// Property: data: URIs in Image.Src are replaced with "#".
@@ -505,7 +505,7 @@ func TestFormActionLegitimatePassThrough(t *testing.T) {
 // TestMagazineSplitRowInheritsImageSrcProtection demonstrates that the
 // magazinesplitrow component's MediaSrc field — which delegates to
 // view.Image.Src — is protected by the shared safeHref chokepoint wired into
-// renderImage in #940. Components do NOT need their own per-field sanitisation.
+// renderImage. Components do NOT need their own per-field sanitisation.
 func TestMagazineSplitRowInheritsImageSrcProtection(t *testing.T) {
 	// Property: a magazinesplitrow.MagazineSplitRow with a javascript: MediaSrc
 	// emits src="#" in the rendered output — the protection propagates from

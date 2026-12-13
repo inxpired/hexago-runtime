@@ -8,7 +8,7 @@ import (
 )
 
 // unpark_stores.go — the [Unparker] implementation of every built-in
-// store (#5593). A record is PARKED when the store was built with a park
+// store. A record is PARKED when the store was built with a park
 // threshold (WithStoreParkAfter / WithParkAfter) and the record's Attempts
 // has reached it; Unpark resets Attempts to 0 (and clears the
 // next-attempt time) of the parked rows it is given, ParkedCount counts
@@ -180,7 +180,7 @@ func (s *PostgresStore) ParkedCount(ctx context.Context) (int, error) {
 }
 
 // MongoCollectionCounter is the OPTIONAL counting seam of a
-// [MongoCollectionOps] value (#5593), kept apart so an existing
+// [MongoCollectionOps] value, kept apart so an existing
 // implementation keeps compiling: when ops implements it,
 // [MongoStore.ParkedCount] counts parked documents; otherwise it returns
 // [ErrParkedCountUnsupported] (Unpark needs only UpdateMany, so it works
@@ -202,7 +202,7 @@ func (s *MongoStore) Unpark(ctx context.Context, ids []string) error {
 	}
 	// A row holding a LIVE lease (a token with leased_until still ahead) is
 	// left alone, whatever park threshold the claiming relay used (B19).
-	// A document with no lease_token field (written before #5439) matches
+	// A document with no lease_token field (written by older code) matches
 	// the nil element of the $in.
 	filter := map[string]any{
 		"_id":      map[string]any{"$in": ids},

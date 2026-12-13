@@ -1,5 +1,5 @@
 // Package loadingstate is the Tier-2 builder for the LoadingState skeleton
-// primitive — Phase 1 of the IR-tier tidy-up (issue #1031).
+// primitive — Phase 1 of the IR-tier tidy-up.
 //
 // The package provides [LoadingState], a self-contained builder function
 // that accepts [LoadingStateOpts] and returns a [view.Node] ready for
@@ -14,7 +14,7 @@
 // IR type was removed in Phase 2 of the IR-tier tidy-up; this package is now
 // the sole LoadingState abstraction.
 //
-// # Width / Height CSS-length validation (issue #1085)
+// # Width / Height CSS-length validation
 //
 // [LoadingStateOpts.Width] and [LoadingStateOpts.Height] are concatenated
 // into an inline style="…" attribute. HTML-escaping the attribute value
@@ -22,13 +22,13 @@
 // like `1px;background:url(javascript:alert(1))` would survive verbatim
 // as a live CSS declaration. The package therefore validates each dimension
 // using the same strict CSS-length grammar that the htmltmpl renderer
-// applies (issue #1085): a single number (optionally signed / fractional)
+// applies: a single number (optionally signed / fractional)
 // immediately followed by one of the allow-listed units (px % rem em vh vw
 // vmin vmax ch pt), or a bare unitless "0". Any value that does not match
 // is dropped; the element falls back to its container's dimensions (the
 // documented empty-value behaviour).
 //
-// # Scoped CSS (issue #1069 / #1077)
+// # Scoped CSS
 //
 // The builder self-emits a <style> block (as the first bytes of the
 // returned [view.RawHTML]) carrying:
@@ -72,13 +72,13 @@ const defaultClass = "animate-pulse bg-zinc-200 rounded"
 // ScopedCSS is the inline <style> block that [LoadingState] self-emits as
 // the leading bytes of its output. It provides:
 //   - A @media (prefers-reduced-motion: reduce) rule that stops animate-pulse
-//     (WCAG 2.3.3, issue #1069). Tailwind does NOT auto-disable animate-pulse
+//     (WCAG 2.3.3). Tailwind does NOT auto-disable animate-pulse
 //     under reduced-motion without consumer opt-in; this guard handles it inline.
 //   - A .no-anim programmatic suppression hook mirroring the media-query rule
 //     so headless callers and opt-out UI toggles can disable motion reliably.
 //   - A @media (prefers-color-scheme: dark) rule that swaps bg-zinc-200 for
 //     bg-zinc-700, preventing the skeleton from being a glaring bright slab
-//     on dark pages (issue #1077).
+//     on dark pages.
 //   - A [data-theme="dark"] override for token-driven dark-mode consumers
 //     (studio scaffold, design-token-driven projects).
 //
@@ -124,7 +124,7 @@ var cssLengthUnits = []string{"px", "%", "rem", "em", "vh", "vw", "vmin", "vmax"
 // or percentage token — a number (optionally signed, optionally fractional)
 // immediately followed by one unit from [cssLengthUnits], OR a bare unitless
 // "0". This is the CSS-injection guard for [LoadingStateOpts.Width] and
-// [LoadingStateOpts.Height] (issue #1085): those values are concatenated into
+// [LoadingStateOpts.Height]: those values are concatenated into
 // an inline style="…" attribute, where HTML-escaping gives NO defence against
 // CSS injection inside the value.
 //
@@ -216,13 +216,13 @@ type LoadingStateOpts struct {
 
 	// Width sets the element's width as an inline CSS style when non-empty.
 	// Must be a strict CSS length token (number+unit, or bare "0") — see
-	// package doc (issue #1085). Non-conforming values are silently dropped.
+	// package doc. Non-conforming values are silently dropped.
 	// Example: "200px", "100%", "12rem". Empty omits the style dimension.
 	Width string
 
 	// Height sets the element's height as an inline CSS style when non-empty.
 	// Must be a strict CSS length token (number+unit, or bare "0") — see
-	// package doc (issue #1085). Non-conforming values are silently dropped.
+	// package doc. Non-conforming values are silently dropped.
 	// Example: "40px", "1.5rem". Empty omits the style dimension.
 	Height string
 
@@ -238,7 +238,6 @@ type LoadingStateOpts struct {
 	// loading. Example: "Loading comments", "Loading search results".
 	// When empty no aria-label is emitted — the standard skeleton pattern
 	// (avoids 'loading loading loading' announcement for decorative shimmers).
-	// Issue #2680.
 	LoadingLabel string
 }
 
@@ -257,7 +256,7 @@ type LoadingStateOpts struct {
 //     wrapper containing Count × bare <div> elements (the ARIA attributes
 //     live on the wrapper, not the inner elements).
 //
-// Width and Height are validated as strict CSS length tokens (issue #1085);
+// Width and Height are validated as strict CSS length tokens;
 // invalid values are silently dropped — the element falls back to its
 // container's dimensions, which is the documented empty-value behaviour.
 func LoadingState(opts LoadingStateOpts) view.Node {
@@ -289,7 +288,7 @@ func LoadingState(opts LoadingStateOpts) view.Node {
 
 	count := max(opts.Count, 1)
 
-	// #2680: build optional aria-label fragment for the role=status element.
+	// build optional aria-label fragment for the role=status element.
 	// When LoadingLabel is non-empty it gives the live region an accessible
 	// name so screen readers can announce what is loading. When empty, no
 	// aria-label is emitted — the standard skeleton/shimmer pattern that
@@ -302,7 +301,7 @@ func LoadingState(opts LoadingStateOpts) view.Node {
 	var b strings.Builder
 	b.WriteString(ScopedCSS)
 
-	// #2999: HTML-escape the composed class string at the sink — opts.Class is
+	// HTML-escape the composed class string at the sink — opts.Class is
 	// user-controlled and TailwindMergeClass does not sanitize HTML special
 	// characters. An unescaped class attribute value lets an attacker inject
 	// extra HTML attributes (e.g. onmouseover="…") by embedding quotes in the

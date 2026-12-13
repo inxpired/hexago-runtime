@@ -104,8 +104,7 @@ func TestStrip_BandWrapperIsSection(t *testing.T) {
 
 // TestStrip_SectionHasAccessibleName verifies that the self-emitted
 // <section class="ctastrip"> carries an aria-label set to the Heading
-// text so it is exposed as a named region landmark (WCAG 1.3.1, issue
-// #1111), and that an empty Heading omits the label entirely (an
+// text so it is exposed as a named region landmark (WCAG 1.3.1), and that an empty Heading omits the label entirely (an
 // unnamed region beats a blank-named one).
 func TestStrip_SectionHasAccessibleName(t *testing.T) {
 	n := ctastrip.Strip(ctastrip.CTAStripOpts{
@@ -414,7 +413,7 @@ func TestStrip_MobileStackAbsentByDefault(t *testing.T) {
 	}
 }
 
-// TestStrip_MobileOverflowGuardAlwaysPresent is the regression test for #832.
+// TestStrip_MobileOverflowGuardAlwaysPresent is the regression test.
 // It asserts that Strip always emits a defensive mobile overflow-safe style
 // block regardless of MobileStack, so a fixed-row layout (MobileStack: false)
 // cannot produce horizontal scroll at ≤767.98px.

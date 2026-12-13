@@ -25,17 +25,17 @@ const sqliteSchemaSQL = `CREATE TABLE IF NOT EXISTS outbox (
 )`
 
 // sqliteLeaseTokenProbeSQL counts the lease_token column on an existing
-// outbox table: 0 on a table created before #5439.
+// outbox table: 0 on a table created before the column existed.
 const sqliteLeaseTokenProbeSQL = `SELECT COUNT(*) FROM pragma_table_info('outbox') WHERE name = 'lease_token'`
 
-// sqliteAddLeaseTokenSQL adds the #5439 lease_token column to a
-// pre-#5439 outbox table in place; the literal DEFAULT gives every
+// sqliteAddLeaseTokenSQL adds the lease_token column to an
+// older outbox table in place; the literal DEFAULT gives every
 // existing row the "never claimed" token.
 const sqliteAddLeaseTokenSQL = `ALTER TABLE outbox ADD COLUMN lease_token TEXT NOT NULL DEFAULT ''`
 
 // sqliteInsertSQL is the enqueue: it inserts the record or, when the ID
 // exists, rewrites subject with its own value, which changes nothing but makes
-// RETURNING hand back the stored row for Enqueue to compare (#5930). A new row
+// RETURNING hand back the stored row for Enqueue to compare. A new row
 // takes the lease columns' defaults.
 const sqliteInsertSQL = `INSERT INTO outbox (id, subject, payload, headers, created_at, attempts, leased_until)
 VALUES (?, ?, ?, ?, ?, ?, 0)
@@ -50,7 +50,7 @@ RETURNING subject, payload, headers`
 // claimer to race even without SKIP LOCKED (which SQLite does not have
 // and, being single-writer, does not need: concurrent claim UPDATEs
 // serialize at the driver). The UPDATE also stamps this claim's lease
-// token (#5439), which the caller's MarkDelivered/Requeue must present.
+// token, which the caller's MarkDelivered/Requeue must present.
 //
 // Args: new leased_until, lease token, now, parkAfter, parkAfter, limit.
 const sqliteClaimSQL = `UPDATE outbox SET leased_until = ?, lease_token = ?
@@ -99,7 +99,7 @@ RETURNING id, subject, payload, headers, created_at, attempts, origin`
 // enqueue on the ambient transaction of the store's own *sql.DB (via
 // [txmanager.SQLTxFor]) commits or rolls back atomically with the business
 // write. Under only another database's transaction Enqueue writes nothing
-// and returns [ErrForeignTx] (#5916).
+// and returns [ErrForeignTx].
 //
 // Claim is a single UPDATE … RETURNING statement (see the concurrency
 // note on the claim SQL above): SQLite's single-writer model makes the
@@ -127,7 +127,7 @@ func NewSQLiteStore(db *sql.DB, opts ...StoreOption) *SQLiteStore {
 }
 
 // EnsureSchema creates the outbox table if it does not exist yet, and
-// adds the lease_token column (#5439) to a table an older hexago runtime
+// adds the lease_token column to a table an older hexago runtime
 // created — idempotent, called at boot before the relay starts (the
 // `auto_fill: sequence` side-table precedent). An existing project picks
 // the column up on its first boot after bumping the hexago module; no
@@ -156,9 +156,9 @@ func (s *SQLiteStore) EnsureSchema(ctx context.Context) error {
 // record and a committed one leaves exactly one row. It writes on the bare
 // pool only when ctx carries no database/sql transaction at all. When ctx
 // carries only another database's transaction it writes nothing and returns
-// an error wrapping [ErrForeignTx] (#5916). A pending record is immutable: an
+// an error wrapping [ErrForeignTx]. A pending record is immutable: an
 // identical re-enqueue of its ID changes nothing, and different content
-// returns an error wrapping [ErrRecordConflict] (#5930, see [Store.Enqueue]).
+// returns an error wrapping [ErrRecordConflict] (see [Store.Enqueue]).
 // The statement needs RETURNING (SQLite 3.35+).
 func (s *SQLiteStore) Enqueue(ctx context.Context, rec Record) error {
 	if err := s.enqueue(ctx, rec); err != nil {
@@ -225,14 +225,14 @@ func (s *SQLiteStore) MarkDelivered(ctx context.Context, leaseToken string, ids 
 }
 
 // Requeue releases the ids still leased under leaseToken, bumps their
-// Attempts and hides them until retryAfter has passed (#5440; unknown,
+// Attempts and hides them until retryAfter has passed (unknown,
 // delivered or no-longer-owned ids are ignored).
 func (s *SQLiteStore) Requeue(ctx context.Context, leaseToken string, ids []string, retryAfter time.Duration) error {
 	return s.core.Requeue(ctx, leaseToken, ids, retryAfter)
 }
 
 // Release clears the lease on the ids still leased under leaseToken
-// without bumping their Attempts (#5442; unknown, delivered or
+// without bumping their Attempts (unknown, delivered or
 // no-longer-owned ids are ignored).
 func (s *SQLiteStore) Release(ctx context.Context, leaseToken string, ids []string) error {
 	return s.core.Release(ctx, leaseToken, ids)

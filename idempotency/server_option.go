@@ -6,9 +6,9 @@ import (
 )
 
 // ServerOption configures [HTTPMiddleware] and [UnaryServerInterceptor]:
-// [WithReplayPrincipal] (#5562), [WithReplayPrincipalErrorHook] (#5614),
-// [WithReplayBudget] (#5590) and, for UnaryServerInterceptor only,
-// [WithGRPCUserReplayBinding] (#5563). Options
+// [WithReplayPrincipal], [WithReplayPrincipalErrorHook],
+// [WithReplayBudget] and, for UnaryServerInterceptor only,
+// [WithGRPCUserReplayBinding]. Options
 // of different kinds combine; a later option of the same kind replaces an
 // earlier one. Passing none keeps the default behaviour, so an existing
 // `HTTPMiddleware(store, ttl)` or `UnaryServerInterceptor(store, ttl)`
@@ -18,18 +18,18 @@ type ServerOption func(*serverConfig)
 // serverConfig is the configuration [ServerOption]s assemble.
 type serverConfig struct {
 	// replayPrincipal names the principal of a request that has no
-	// end-user principal ([WithReplayPrincipal], #5562); nil when the
+	// end-user principal ([WithReplayPrincipal]); nil when the
 	// option is not set.
 	replayPrincipal func(context.Context) (string, error)
 	// principalErrHook is called with every error the extractor returns
-	// ([WithReplayPrincipalErrorHook], #5614); nil when not set.
+	// ([WithReplayPrincipalErrorHook]); nil when not set.
 	principalErrHook func(context.Context, error)
-	// budget is the replay budget [WithReplayBudget] built (#5590); nil
+	// budget is the replay budget [WithReplayBudget] built; nil
 	// means the process-wide default.
 	budget *replayBudget
 	// grpcUserBinding makes [UnaryServerInterceptor] bind a call to the
-	// end user a server interceptor stamped ([WithGRPCUserReplayBinding],
-	// #5563); false keeps the stamped user out of the binding.
+	// end user a server interceptor stamped ([WithGRPCUserReplayBinding]);
+	// false keeps the stamped user out of the binding.
 	grpcUserBinding bool
 }
 
@@ -73,12 +73,12 @@ func (c serverConfig) declaredPrincipal(ctx context.Context) string {
 }
 
 // WithReplayPrincipal is the explicit opt-in that lets a request with NO
-// end-user principal be replayed (#5562). By default such a request — an
+// end-user principal be replayed. By default such a request — an
 // unauthenticated route, a service-to-service call that carries no end
 // user, a worker calling on its own behalf — completes its key without
 // recording its response, and every completed duplicate gets 409 /
 // codes.AlreadyExists, because its key is shared by everyone presenting
-// it (#5559). The option names fn as the principal extractor for those
+// it. The option names fn as the principal extractor for those
 // requests, so a lost-response retry on a route that has exactly one
 // principal per value of fn gets the real response instead.
 //
@@ -115,7 +115,7 @@ func (c serverConfig) declaredPrincipal(ctx context.Context) string {
 //
 // The store key is unchanged: two principals that present the same raw
 // key share an entry, so the second gets the duplicate answer (the
-// pre-existing #4202 key-squatting answer), never the first one's
+// pre-existing key-squatting answer), never the first one's
 // response. On gRPC the calling service is part of the store key, so this
 // only happens between principals behind one calling service (or none).
 //
@@ -127,7 +127,7 @@ func (c serverConfig) declaredPrincipal(ctx context.Context) string {
 // must wrap HTTPMiddleware so the caller is on the context when it runs)
 // — never a value the client controls (a header, metadata, an unverified
 // claim). A calling service that forwards end users' requests is NOT one
-// principal: declaring it re-opens #5559 and replays one end user's
+// principal: declaring it re-opens the cross-principal leak and replays one end user's
 // response to another. Bind such hops with [WithUserScopeKey] on the
 // forwarding client instead, and declare a caller only for routes or
 // methods it calls on its own behalf.
@@ -149,7 +149,7 @@ func WithReplayPrincipal(fn func(ctx context.Context) (string, error)) ServerOpt
 // WithGRPCUserReplayBinding is the explicit opt-in that binds a gRPC
 // call's replay record to the end user a server interceptor stamped on
 // its context with authn.WithUserID before [UnaryServerInterceptor] runs
-// (#5563), so that user's own lost-reply retry is replayed without an
+// so that user's own lost-reply retry is replayed without an
 // end-user scope token. It is for a server that authenticates END USERS
 // itself. It has no effect on [HTTPMiddleware], which always binds the
 // authenticated user, or on [StreamServerInterceptor] (streams are never
@@ -167,13 +167,13 @@ func WithReplayPrincipal(fn func(ctx context.Context) (string, error)) ServerOpt
 // (calling service, scope token, user), and the record is charged to the
 // (calling service, user) share of the replay budget. The store key is
 // unchanged, so a second user presenting the same raw key meets the first
-// one's entry and gets codes.AlreadyExists (the #4202 squatting answer),
+// one's entry and gets codes.AlreadyExists (the squatting answer),
 // never the first user's reply; a second user presenting the first one's
 // scope token is refused the same way. A user stamped INSIDE the handler,
 // after the interceptor ran, is not seen.
 //
 // Without the option (the default) the stamped user is ignored for
-// binding, exactly as before #5563: a call carrying a scope token is bound
+// binding, exactly as it was before this option: a call carrying a scope token is bound
 // to (calling service, token), and a call with none is unbound — its reply
 // is not stored and a completed duplicate gets codes.AlreadyExists. A
 // stamped user still marks the call as one with an end user, so a
@@ -191,7 +191,7 @@ func WithGRPCUserReplayBinding() ServerOption {
 }
 
 // WithReplayPrincipalErrorHook reports a failing [WithReplayPrincipal]
-// extractor (#5614). This package has no logger, so without a hook an
+// extractor. This package has no logger, so without a hook an
 // extractor that returns an error leaves every request it covers unbound
 // (served, nothing recorded, a retry gets 409 / codes.AlreadyExists) with
 // no sign of why. fn is called once per extractor failure, on the request's
@@ -215,7 +215,7 @@ func WithReplayPrincipalErrorHook(fn func(ctx context.Context, err error)) Serve
 	return func(c *serverConfig) { c.principalErrHook = fn }
 }
 
-// WithReplayBudget tunes the replay budget (#5590): the bytes of live
+// WithReplayBudget tunes the replay budget: the bytes of live
 // replay records a transport may keep, total in all and perPrincipal per
 // principal. Without it every [HTTPMiddleware] and
 // [UnaryServerInterceptor] draws on one process-wide budget of 64 MiB,
@@ -241,7 +241,7 @@ func WithReplayPrincipalErrorHook(fn func(ctx context.Context, err error)) Serve
 // plus the keys.
 //
 // Choose total and perPrincipal together. One perPrincipal share of the
-// total is held back for principals that have no live record (#5614):
+// total is held back for principals that have no live record:
 // principals that already hold records can together use only
 // total - perPrincipal, so a new principal's first response is still
 // recorded when they are busy. The held-back share is one pool: once a

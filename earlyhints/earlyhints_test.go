@@ -9,6 +9,313 @@ import (
 	"github.com/inxpired/hexago-runtime/earlyhints"
 )
 
+// Regression tests: Hint.CrossOrigin bool cannot
+// represent crossorigin=use-credentials, silently emitting the wrong
+// CORS mode for authenticated preloads. The fix adds the typed
+// Hint.CrossOriginMode axis (unset / anonymous / use-credentials) that
+// takes precedence over the legacy bool when non-empty.
+//
+// Design properties pinned here:
+//  1. CrossOriginUseCredentials emits `crossorigin=use-credentials` —
+//     the mode the bool could never express.
+//  2. CrossOriginAnonymous emits the bare `crossorigin` form (per the
+//     HTML spec, bare crossorigin IS the Anonymous state).
+//  3. The zero value defers to the legacy bool — existing callers keep
+//     byte-identical output (backward compat, both bool states).
+//  4. A non-empty mode is authoritative over the bool (precedence), and
+//     the parameter is emitted exactly once (no doubling when both are
+//     set) — pinned via full-string equality.
+//  5. use-credentials matches ASCII case-insensitively, mirroring how
+//     browsers parse enumerated attributes.
+//  6. Unknown/invalid mode values collapse to bare `crossorigin`
+//     (HTML invalid-value-default-is-Anonymous) and are NEVER echoed
+//     into the header — the new axis adds no injection surface.
+
+// linkValuesFor renders a single static hint through the middleware
+// on an HTTP/2 request and returns the resulting Link header values.
+func linkValuesFor(t *testing.T, h earlyhints.Hint) []string {
+	t.Helper()
+	inner := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	mw := earlyhints.Middleware(earlyhints.Hints{
+		Static: []earlyhints.Hint{h},
+	}, inner)
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.ProtoMajor, req.ProtoMinor, req.Proto = 2, 0, "HTTP/2.0"
+	rec := httptest.NewRecorder()
+	mw.ServeHTTP(rec, req)
+	return rec.Header().Values("Link")
+}
+
+func TestCrossOriginMode_LinkEmission(t *testing.T) {
+	cases := []struct {
+		name string
+		hint earlyhints.Hint
+		want string // full Link header value — exact equality catches doubling
+	}{
+		{
+			// Property 1: the capability the bool could not express.
+			// An authenticated CDN font preload must send credentials or
+			// the CDN answers 401/403 and the preload silently fails.
+			name: "use-credentials emits crossorigin=use-credentials",
+			hint: earlyhints.Hint{
+				Href: "/cdn/font.woff2", As: "font", Type: "font/woff2",
+				CrossOriginMode: earlyhints.CrossOriginUseCredentials,
+			},
+			want: "</cdn/font.woff2>; rel=preload; as=font; type=font/woff2; crossorigin=use-credentials",
+		},
+		{
+			// Property 2: anonymous is the bare form — emitting
+			// crossorigin=anonymous would be spec-legal but gratuitously
+			// different from every existing caller and from
+			// serveassets.FontPreload; the bare form is canonical here.
+			name: "anonymous emits bare crossorigin",
+			hint: earlyhints.Hint{
+				Href: "/cdn/font.woff2", As: "font",
+				CrossOriginMode: earlyhints.CrossOriginAnonymous,
+			},
+			want: "</cdn/font.woff2>; rel=preload; as=font; crossorigin",
+		},
+		{
+			// Property 3a: legacy bool=true output is byte-identical to
+			// the old behavior.
+			name: "unset mode defers to legacy bool true",
+			hint: earlyhints.Hint{
+				Href: "/fonts/Inter.woff2", As: "font", CrossOrigin: true,
+			},
+			want: "</fonts/Inter.woff2>; rel=preload; as=font; crossorigin",
+		},
+		{
+			// Property 3b: legacy bool=false + zero-value mode emits no
+			// crossorigin parameter at all.
+			name: "unset mode and bool false emit no crossorigin",
+			hint: earlyhints.Hint{Href: "/app.css", As: "style"},
+			want: "</app.css>; rel=preload; as=style",
+		},
+		{
+			// Property 4a: a non-empty mode is authoritative — bool false
+			// does not suppress use-credentials.
+			name: "mode wins over bool false",
+			hint: earlyhints.Hint{
+				Href: "/cdn/app.js", As: "script", CrossOrigin: false,
+				CrossOriginMode: earlyhints.CrossOriginUseCredentials,
+			},
+			want: "</cdn/app.js>; rel=preload; as=script; crossorigin=use-credentials",
+		},
+		{
+			// Property 4b: both set to the anonymous meaning emits the
+			// parameter exactly once (exact equality would catch
+			// "; crossorigin; crossorigin").
+			name: "mode anonymous plus bool true emits crossorigin once",
+			hint: earlyhints.Hint{
+				Href: "/cdn/font.woff2", As: "font", CrossOrigin: true,
+				CrossOriginMode: earlyhints.CrossOriginAnonymous,
+			},
+			want: "</cdn/font.woff2>; rel=preload; as=font; crossorigin",
+		},
+		{
+			// Property 5: browsers parse enumerated attributes ASCII
+			// case-insensitively; the Go side mirrors that so a literal
+			// "USE-CREDENTIALS" does not silently downgrade to anonymous.
+			name: "use-credentials matches case-insensitively",
+			hint: earlyhints.Hint{
+				Href: "/cdn/font.woff2", As: "font",
+				CrossOriginMode: earlyhints.CrossOriginMode("USE-Credentials"),
+			},
+			want: "</cdn/font.woff2>; rel=preload; as=font; crossorigin=use-credentials",
+		},
+		{
+			// Property 6a: an unknown mode value collapses to the bare
+			// Anonymous form — the HTML invalid-value default — instead
+			// of being echoed into the header.
+			name: "unknown mode collapses to bare crossorigin",
+			hint: earlyhints.Hint{
+				Href: "/cdn/font.woff2", As: "font",
+				CrossOriginMode: earlyhints.CrossOriginMode("use-creds"),
+			},
+			want: "</cdn/font.woff2>; rel=preload; as=font; crossorigin",
+		},
+		{
+			// Property 6b: a hostile mode value (param/header injection
+			// attempt) never reaches the header — the emitted tokens are
+			// fixed literals, so no strip helper is even needed.
+			name: "hostile mode value is never echoed",
+			hint: earlyhints.Hint{
+				Href: "/cdn/font.woff2", As: "font",
+				CrossOriginMode: earlyhints.CrossOriginMode("evil; rel=stylesheet\r\nX-Injected: 1"),
+			},
+			want: "</cdn/font.woff2>; rel=preload; as=font; crossorigin",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			links := linkValuesFor(t, tc.hint)
+			if len(links) != 1 {
+				t.Fatalf("expected 1 Link header, got %d: %v", len(links), links)
+			}
+			if links[0] != tc.want {
+				t.Errorf("Link = %q, want %q", links[0], tc.want)
+			}
+			if strings.Contains(links[0], "\r") || strings.Contains(links[0], "\n") {
+				t.Errorf("Link header contains CR/LF: %q", links[0])
+			}
+		})
+	}
+}
+
+// Regression tests: the middleware gated only on
+// ProtoMajor >= 2, so POSTs, htmx fragment XHRs and asset fetches all got a
+// 103 and a preload Link header.
+
+func TestMiddleware_OnlyDocumentNavigationsGetHints(t *testing.T) {
+	cases := []struct {
+		name   string
+		method string
+		hdr    map[string]string
+		want   bool
+	}{
+		{"GET no Accept", http.MethodGet, nil, true},
+		{"GET browser navigation", http.MethodGet, map[string]string{"Accept": "text/html,application/xhtml+xml,*/*;q=0.8"}, true},
+		{"HEAD document", http.MethodHead, map[string]string{"Accept": "text/html"}, true},
+		{"POST", http.MethodPost, map[string]string{"Accept": "text/html"}, false},
+		{"PUT", http.MethodPut, nil, false},
+		{"GET htmx fragment", http.MethodGet, map[string]string{"HX-Request": "true", "Accept": "text/html"}, false},
+		{"GET htmx fragment mixed case", http.MethodGet, map[string]string{"HX-Request": "TRUE"}, false},
+		{"GET stylesheet fetch", http.MethodGet, map[string]string{"Accept": "text/css,*/*;q=0.1"}, false},
+		{"GET image fetch", http.MethodGet, map[string]string{"Accept": "image/avif,image/webp,*/*"}, false},
+		{"GET json XHR", http.MethodGet, map[string]string{"Accept": "application/json"}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			inner := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+			mw := earlyhints.Middleware(earlyhints.Hints{
+				Static: []earlyhints.Hint{{Href: "/app.css", As: "style"}},
+			}, inner)
+			req := httptest.NewRequest(tc.method, "/", nil)
+			req.ProtoMajor, req.ProtoMinor, req.Proto = 2, 0, "HTTP/2.0"
+			for k, v := range tc.hdr {
+				req.Header.Set(k, v)
+			}
+			rec := httptest.NewRecorder()
+			mw.ServeHTTP(rec, req)
+			gotLink := rec.Header().Get("Link") != ""
+			if gotLink != tc.want {
+				t.Errorf("Link present = %v, want %v (Link=%q)", gotLink, tc.want, rec.Header().Get("Link"))
+			}
+		})
+	}
+}
+
+// Regression tests: linkHeader emits empty as= / type=
+// tokens when the raw Hint.As or Hint.Type value consists only of
+// characters stripped by hintStripParam (";", ",", CR, LF).  The raw
+// value is non-empty so the guard (h.As != "") passes, but after
+// sanitization it reduces to "", producing malformed "; as=" in the Link
+// header (RFC 8288 §3 violation).  The fix checks the stripped value
+// rather than the raw value before emitting the parameter.
+
+// TestMiddleware_StripOnlyAsValueProducesNoAsToken asserts that when
+// Hint.As is a string composed entirely of strippable characters (";")
+// the emitted Link header does NOT contain an empty "as=" token.
+// Before the fix, "; as=" was emitted, which is a malformed Link header
+// per RFC 8288 §3.
+func TestMiddleware_StripOnlyAsValueProducesNoAsToken(t *testing.T) {
+	inner := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	mw := earlyhints.Middleware(earlyhints.Hints{
+		Static: []earlyhints.Hint{
+			// As is all strippable chars — strips to "".
+			{Href: "/app.css", As: ";;,"},
+		},
+	}, inner)
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.ProtoMajor, req.ProtoMinor, req.Proto = 2, 0, "HTTP/2.0"
+	rec := httptest.NewRecorder()
+	mw.ServeHTTP(rec, req)
+
+	link := rec.Header().Get("Link")
+	if strings.Contains(link, "as=") {
+		t.Errorf("empty stripped As value leaked into Link header as `as=` token (#2689): %q", link)
+	}
+}
+
+// TestMiddleware_StripOnlyTypeValueProducesNoTypeToken asserts that when
+// Hint.Type is a string composed entirely of strippable characters (";")
+// the emitted Link header does NOT contain an empty "type=" token.
+func TestMiddleware_StripOnlyTypeValueProducesNoTypeToken(t *testing.T) {
+	inner := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	mw := earlyhints.Middleware(earlyhints.Hints{
+		Static: []earlyhints.Hint{
+			{Href: "/app.css", As: "style", Type: ";;;"},
+		},
+	}, inner)
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.ProtoMajor, req.ProtoMinor, req.Proto = 2, 0, "HTTP/2.0"
+	rec := httptest.NewRecorder()
+	mw.ServeHTTP(rec, req)
+
+	link := rec.Header().Get("Link")
+	if strings.Contains(link, "type=") {
+		t.Errorf("empty stripped Type value leaked into Link header as `type=` token (#2689): %q", link)
+	}
+}
+
+// TestMiddleware_ValidAsAndTypePassThrough asserts that normal non-empty
+// As and Type values still emit correctly after the fix — the guard must
+// not accidentally suppress valid values.
+func TestMiddleware_ValidAsAndTypePassThrough(t *testing.T) {
+	inner := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	mw := earlyhints.Middleware(earlyhints.Hints{
+		Static: []earlyhints.Hint{
+			{Href: "/Inter.woff2", As: "font", Type: "font/woff2", CrossOrigin: true},
+		},
+	}, inner)
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.ProtoMajor, req.ProtoMinor, req.Proto = 2, 0, "HTTP/2.0"
+	rec := httptest.NewRecorder()
+	mw.ServeHTTP(rec, req)
+
+	link := rec.Header().Get("Link")
+	if !strings.Contains(link, "as=font") {
+		t.Errorf("valid As='font' not emitted in Link header (#2689): %q", link)
+	}
+	if !strings.Contains(link, "type=font/woff2") {
+		t.Errorf("valid Type='font/woff2' not emitted in Link header (#2689): %q", link)
+	}
+}
+
+// TestMiddleware_SemicolonInjectionInAsDoesNotEmitEmptyToken asserts the
+// specific example from the issue: As=";", which passes the old `!= ""`
+// guard but strips to "", must not produce "; as=" in the Link header.
+func TestMiddleware_SemicolonInjectionInAsDoesNotEmitEmptyToken(t *testing.T) {
+	inner := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	mw := earlyhints.Middleware(earlyhints.Hints{
+		Static: []earlyhints.Hint{{Href: "/x.css", As: ";"}},
+	}, inner)
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.ProtoMajor, req.ProtoMinor, req.Proto = 2, 0, "HTTP/2.0"
+	rec := httptest.NewRecorder()
+	mw.ServeHTTP(rec, req)
+
+	link := rec.Header().Get("Link")
+	// Before fix: "; as=" appears verbatim.
+	if strings.Contains(link, "as=") {
+		t.Errorf("As=';' should not produce empty 'as=' token in Link header (#2689): %q", link)
+	}
+}
+
 func TestMiddleware_HTTP1NoOps(t *testing.T) {
 	inner := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -169,7 +476,7 @@ func (c *countingWriter) WriteHeader(code int)        { c.codes = append(c.codes
 func (c *countingWriter) Write(b []byte) (int, error) { return len(b), nil }
 
 // TestMiddleware_Sends103AtMostOnce pins the design property behind the
-// "103 at most once" godoc (issue #3341): the middleware accumulates every
+// "103 at most once" godoc: the middleware accumulates every
 // applicable hint (Static + the matching PerRoute entry) and fires a SINGLE
 // WriteHeader(103), never once per hint — even when three Link headers
 // combine. The single-fire is a correctness/efficiency choice, NOT a panic
@@ -235,7 +542,7 @@ func TestMiddleware_StaticAndPerRouteCombine(t *testing.T) {
 }
 
 // TestMiddleware_EmptyHrefHintProducesNoHeaderAndNo103 is the regression
-// test for issue #1993: Middleware called w.Header().Add("Link", linkHeader(hint))
+// test: Middleware called w.Header().Add("Link", linkHeader(hint))
 // unconditionally; linkHeader returns "" for Hint{Href:""} but the caller
 // never checked the return value. This produced a malformed "Link: " header
 // and a spurious 103 WriteHeader call for any Hint with an empty Href.
@@ -330,14 +637,14 @@ func TestMiddleware_InnerHandlerStillRuns(t *testing.T) {
 }
 
 // =============================================================================
-// #2190: linkHeader must strip CR and LF from Href, As, and Type fields to
+// linkHeader must strip CR and LF from Href, As, and Type fields to
 // prevent header injection into the 103 Early Hints response. A caller-
 // supplied Href containing \r\n can inject arbitrary HTTP headers between the
 // Link: line and the next header, violating RFC 7230 §3.5.
 // =============================================================================
 
 // TestLinkHeaderStripsCRLFFromHref asserts that \r and \n in Href, As, or
-// Type do not survive into the emitted Link header value (#2190). The security
+// Type do not survive into the emitted Link header value. The security
 // property is that no CR or LF characters reach the header value — their
 // absence makes header injection impossible (a CR/LF in a header value is the
 // injection vector; stripping them defuses it, even if surrounding text remains).
@@ -388,7 +695,7 @@ func TestLinkHeaderStripsCRLFFromHref(t *testing.T) {
 
 			for _, link := range rec.Header().Values("Link") {
 				// The core security assertion: no raw CR or LF in the header
-				// value. Their presence would enable header injection (#2190).
+				// value. Their presence would enable header injection.
 				if strings.ContainsAny(link, "\r\n") {
 					t.Errorf("%s: Link header value contains raw CR/LF: %q", tc.name, link)
 				}
@@ -398,14 +705,14 @@ func TestLinkHeaderStripsCRLFFromHref(t *testing.T) {
 }
 
 // =============================================================================
-// #2461: linkHeader must strip '>' and '<' from Href (bracket injection) and
+// linkHeader must strip '>' and '<' from Href (bracket injection) and
 // ';' and ',' from As/Type (parameter injection). hintStripNewlines stripped
-// only CR/LF (#2190); the bracket/param delimiters are a residual gap.
+// only CR/LF; the bracket/param delimiters are a residual gap.
 // =============================================================================
 
 // TestLinkHeaderStripsGtFromHref asserts that '>' in Href is stripped so it
 // cannot close the '<'…'>' URI-Reference bracket early and inject extra
-// link-value parameters (e.g. "/app.css> as=script; nonce=x" — issue #2461).
+// link-value parameters (e.g. "/app.css> as=script; nonce=x").
 func TestLinkHeaderStripsGtFromHref(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -459,8 +766,7 @@ func TestLinkHeaderStripsGtFromHref(t *testing.T) {
 }
 
 // TestLinkHeaderStripsSemicolonFromAs asserts that ';' in As is stripped so
-// it cannot inject extra link-value parameters (e.g. "style; as=script"
-// — issue #2461).
+// it cannot inject extra link-value parameters (e.g. "style; as=script").
 func TestLinkHeaderStripsSemicolonFromAs(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -522,12 +828,12 @@ func TestLinkHeaderStripsSemicolonFromAs(t *testing.T) {
 }
 
 // =============================================================================
-// #3339 / #3340: linkHeader must strip ASCII whitespace so a Hint.Href stays a
+// linkHeader must strip ASCII whitespace so a Hint.Href stays a
 // valid RFC 3986 URI-Reference (space would terminate the URI early and the
 // preload is silently dropped) and a Hint.As / Hint.Type stays a single RFC
 // 7230 tchar token (space would make parsers truncate the value at the first
 // space). hintStripHref/hintStripParam previously stripped structural
-// delimiters (#2190, #2461) but not whitespace.
+// delimiters but not whitespace.
 // =============================================================================
 
 // hrefSegment returns the URI-Reference text between the outer '<' and the
@@ -544,7 +850,7 @@ func hrefSegment(link string) string {
 	return link
 }
 
-// TestLinkHeaderStripsWhitespaceFromHref pins the design property for #3339:
+// TestLinkHeaderStripsWhitespaceFromHref pins the design property:
 // no ASCII whitespace survives inside the URI-Reference segment of the emitted
 // Link header. A space there is invalid per RFC 3986 §3.3 and terminates the
 // URI in parsing browsers, silently dropping the preload. The assertion pins
@@ -587,7 +893,7 @@ func TestLinkHeaderStripsWhitespaceFromHref(t *testing.T) {
 	}
 }
 
-// TestLinkHeaderStripsWhitespaceFromParams pins the design property for #3340:
+// TestLinkHeaderStripsWhitespaceFromParams pins the design property:
 // no ASCII whitespace survives inside the as= or type= parameter value. A
 // space makes the value not a valid RFC 7230 tchar token, so parsers truncate
 // it at the first space — silently dropping the rest of the As/Type value. The

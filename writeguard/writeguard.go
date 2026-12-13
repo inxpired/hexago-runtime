@@ -1,6 +1,6 @@
 // Package writeguard is the application write-guard port that services
 // generated with `write_guard: true` consult INSIDE their own write
-// transaction (hexago #5489).
+// transaction.
 //
 // A generated entity service whose spec sets `write_guard: true` calls
 // [Before] as the FIRST statement of the transaction closure of its Create,

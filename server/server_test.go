@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net"
@@ -16,6 +17,64 @@ import (
 	"testing"
 	"time"
 )
+
+// Regression test: after Shutdown returned a deadline error,
+// RunHTTP left the hung handler running (no srv.Close()), so it outlived
+// SIGTERM and ran underneath the caller's deferred resource teardown.
+func TestRunHTTP_ForcesCloseAfterShutdownDeadline(t *testing.T) {
+	entered := make(chan struct{})
+	observed := make(chan error, 1)
+	mux := http.NewServeMux()
+	mux.HandleFunc("/hang", func(w http.ResponseWriter, r *http.Request) {
+		close(entered)
+		select {
+		case <-r.Context().Done():
+			observed <- r.Context().Err()
+		case <-time.After(10 * time.Second):
+			observed <- errors.New("handler outlived RunHTTP: connection was never force-closed")
+		}
+	})
+	srv := New("127.0.0.1:0", mux)
+	l := bindListener(t)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- runHTTPOnListenerTimeout(ctx, l, srv, newTestLogger(), "test", 100*time.Millisecond)
+	}()
+
+	go func() {
+		resp, err := http.Get("http://" + l.Addr().String() + "/hang")
+		if err == nil {
+			_ = resp.Body.Close()
+		}
+	}()
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("handler never entered")
+	}
+
+	cancel() // simulate SIGTERM; Shutdown cannot drain the hung handler
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("RunHTTP err = %v, want the shutdown deadline error", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("RunHTTP did not return after the shutdown deadline")
+	}
+
+	select {
+	case err := <-observed:
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("handler outcome = %v, want its request context cancelled by srv.Close()", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("hung handler still running after RunHTTP returned: srv.Close() was not called")
+	}
+}
 
 func newTestLogger() *slog.Logger {
 	return slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -172,7 +231,7 @@ func TestNewWithConfig_OverridesReadHeaderAndIdleTimeout(t *testing.T) {
 // to eliminate the TOCTOU window: the listener is held open until RunHTTP
 // takes ownership, so there is no free-then-rebind race.
 //
-// Regression for #2036: freeAddr closed the listener and re-bound in
+// Regression: freeAddr closed the listener and re-bound in
 // RunHTTP; under parallel CI the OS could hand the address to another
 // process in the window between Close and Listen, causing spurious
 // bind-error failures.
@@ -387,14 +446,14 @@ func TestRunHTTP_PortFile_BareLabelNoOp(t *testing.T) {
 	<-done
 }
 
-// --- Regression tests for #2034, #2035, #2036 ---
+// --- Regression tests ---
 
 // signalingListener wraps a net.Listener and closes accepted exactly once,
 // synchronously with (immediately before) returning a non-nil error from
 // Accept — letting a test observe "the wrapped Accept call has already
 // produced its error" deterministically, instead of guessing via a fixed
 // time.Sleep. See TestRunHTTP_ServeErrorSurfacedOnCtxCancel for why this
-// closes the #2129/-covermode=atomic timing race in that test.
+// closes the -covermode=atomic timing race in that test.
 type signalingListener struct {
 	net.Listener
 	once     sync.Once
@@ -409,7 +468,7 @@ func (s *signalingListener) Accept() (net.Conn, error) {
 	return conn, err
 }
 
-// TestRunHTTP_ServeErrorSurfacedOnCtxCancel is the regression test for #2034.
+// TestRunHTTP_ServeErrorSurfacedOnCtxCancel is the regression test for a masked Serve error.
 //
 // When ctx is cancelled at the same time as srv.Serve returns a genuine
 // (non-ErrServerClosed) error, the ctx-cancel path used to win the select
@@ -420,7 +479,7 @@ func (s *signalingListener) Accept() (net.Conn, error) {
 // the Serve error when one is present, so a genuine failure is never masked
 // by the cancellation path.
 func TestRunHTTP_ServeErrorSurfacedOnCtxCancel(t *testing.T) {
-	// #2034: a genuine Serve error must be surfaced even when ctx is cancelled
+	// a genuine Serve error must be surfaced even when ctx is cancelled
 	// at the same instant. The fix makes runHTTPOnListener's goroutine ALWAYS
 	// send exactly one value after Serve returns and the ctx-cancel path do a
 	// BLOCKING join — so the real-error outcome is the same regardless of which
@@ -435,7 +494,7 @@ func TestRunHTTP_ServeErrorSurfacedOnCtxCancel(t *testing.T) {
 	// approach) raced "the netpoller waking Serve's blocked Accept" against
 	// "this goroutine's ctx.Done() firing and calling Shutdown" — a genuine
 	// coin flip whose bias shifted under -covermode=atomic instrumentation
-	// (#2129 CI flake). We close that race deterministically: wait for
+	// (a CI flake). We close that race deterministically: wait for
 	// signalingListener to confirm Serve's Accept call has ALREADY returned
 	// its error (so Serve's shuttingDown() check is the very next instruction
 	// in that goroutine, no scheduling hop required) before calling cancel,
@@ -444,7 +503,7 @@ func TestRunHTTP_ServeErrorSurfacedOnCtxCancel(t *testing.T) {
 	// guarantees Serve observes shuttingDown()==false and returns the genuine
 	// error every time, while still exercising the ctx-cancel-races-Serve-error
 	// path (Serve already errored; runHTTPOnListener still cancels/shuts down
-	// around it) that #2034 regressed on. We assert the real error surfaces
+	// around it) that the fix regressed on. We assert the real error surfaces
 	// AND the serve goroutine is joined (no leak).
 	baseGoroutines := runtime.NumGoroutine()
 
@@ -484,7 +543,7 @@ func TestRunHTTP_ServeErrorSurfacedOnCtxCancel(t *testing.T) {
 	}
 }
 
-// TestRunHTTP_CleanShutdownReturnsNil pins that the #2034 "always send a value"
+// TestRunHTTP_CleanShutdownReturnsNil pins that the "always send a value"
 // change did NOT introduce a spurious error on the normal graceful path: a
 // plain ctx-cancel (no external listener close) makes Serve return
 // ErrServerClosed → normalized to nil → the blocking join yields nil → RunHTTP
@@ -511,7 +570,7 @@ func TestRunHTTP_CleanShutdownReturnsNil(t *testing.T) {
 	}
 }
 
-// TestNewWithConfig_NegativeTimeoutsClamped is the regression test for #2035.
+// TestNewWithConfig_NegativeTimeoutsClamped is the regression test for negative durations passed as timeouts.
 //
 // Negative durations passed as ReadHeaderTimeout or IdleTimeout previously
 // satisfied the `!= 0` guard and were applied verbatim, silently disabling
@@ -541,7 +600,7 @@ func TestNewWithConfig_NegativeTimeoutsClamped(t *testing.T) {
 	}
 }
 
-// TestBindListener_NoTOCTOU is the regression test for #2036.
+// TestBindListener_NoTOCTOU is the regression test for a TOCTOU race on the bound address.
 //
 // The old freeAddr helper closed the listener and returned the address
 // string; RunHTTP then called net.Listen again on the same address.
@@ -584,7 +643,7 @@ func TestBindListener_NoTOCTOU(t *testing.T) {
 	}
 }
 
-// TestRunHTTPBarrier_OnBindSuccess pins the #3991 barrier contract on the
+// TestRunHTTPBarrier_OnBindSuccess pins the barrier contract on the
 // happy path: RunHTTPBarrier must invoke onBind exactly once with a nil error
 // on a successful bind, BEFORE it starts serving, so a caller coordinating
 // several transports can wait for every bind result before flipping /readyz.
@@ -632,7 +691,7 @@ func TestRunHTTPBarrier_OnBindSuccess(t *testing.T) {
 	}
 }
 
-// TestRunHTTPBarrier_OnBindFailure pins the #3991 barrier contract on the
+// TestRunHTTPBarrier_OnBindFailure pins the barrier contract on the
 // failure path: when net.Listen fails (port already bound), RunHTTPBarrier
 // must invoke onBind exactly once with the bind error and return that same
 // error WITHOUT starting the serve loop — the failure the readiness barrier
@@ -667,7 +726,7 @@ func TestRunHTTPBarrier_OnBindFailure(t *testing.T) {
 
 // TestRunHTTP_NilOnBindStillServes confirms RunHTTP (which delegates to
 // RunHTTPBarrier with a nil onBind) is unchanged — a nil hook must not panic
-// and serving must work exactly as before the #3991 barrier was added.
+// and serving must work exactly as before the barrier was added.
 func TestRunHTTP_NilOnBindStillServes(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {

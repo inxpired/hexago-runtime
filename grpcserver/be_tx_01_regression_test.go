@@ -10,7 +10,7 @@ import (
 )
 
 // TestRun_ServeErrorRacingShutdown_IsNotDropped is the regression test for
-// #2144 (be-tx-01). It asserts that a Serve error that races with context
+// the Serve-error race. It asserts that a Serve error that races with context
 // cancellation is surfaced by Run — not silently dropped.
 //
 // Design property: grpcserver.Run guarantees that if Serve returns a
@@ -27,7 +27,7 @@ import (
 //
 // Note: this test exercises the path where GracefulStop fires before the
 // errCh is drained. With the unconditional-send + blocking-receive fix
-// (mirroring server.runHTTPOnListener #2034), Run always drains errCh
+// (mirroring server.runHTTPOnListener), Run always drains errCh
 // after GracefulStop/Stop and returns the Serve error when present.
 func TestRun_ServeErrorRacingShutdown_IsNotDropped(t *testing.T) {
 	// Step 1: bind a real listener so we can get the addr.

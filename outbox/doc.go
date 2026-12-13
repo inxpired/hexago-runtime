@@ -1,5 +1,5 @@
 // Package outbox implements the transactional-outbox pattern: the
-// producer-side half of reliable cross-service event delivery (#4562).
+// producer-side half of reliable cross-service event delivery.
 //
 // # The problem it closes
 //
@@ -26,10 +26,10 @@
 //     transport triple (subject, payload, headers) plus bookkeeping.
 //   - [Store] — persist + drain: Enqueue (on the ambient transaction; one
 //     ID names one immutable message, and different content under a pending
-//     ID returns [ErrRecordConflict], #5930),
+//     ID returns [ErrRecordConflict]),
 //     Claim (lease pending rows under a fresh lease token), and
 //     MarkDelivered / Requeue / Release, which act only on rows still
-//     leased under the caller's token (#5439).
+//     leased under the caller's token.
 //   - [RawPublisher] — the narrow transport seam the relay drives; it
 //     publishes stored bytes to a subject WITHOUT re-decoding, preserving
 //     the headers captured at enqueue. The substrate ships two
@@ -40,11 +40,11 @@
 //     RawPublisher with [github.com/inxpired/hexago-runtime/resilience.Retry]
 //     backoff, and marks delivered / requeues per outcome. A requeued
 //     record backs off before it is offered to Claim again
-//     ([WithRequeueBackoff], #5440), so a record that can never be
+//     ([WithRequeueBackoff]), so a record that can never be
 //     published does not starve the records behind it. A failure stops
 //     the batch and holds later records back until the failed one is
 //     retried, which keeps enqueue order across a transient failure
-//     ([WithOrderingHold], #5442; see [Relay]).
+//     ([WithOrderingHold], see [Relay]).
 //   - [EnqueueBus] — a drop-in [github.com/inxpired/hexago-runtime/eventbus.Bus]
 //     whose Publish enqueues to a Store instead of hitting the wire, so
 //     wiring it in place of the real bus routes every existing publish
@@ -62,7 +62,7 @@
 //     database/sql pool: ambient-tx enqueue via
 //     [github.com/inxpired/hexago-runtime/txmanager.SQLTxFor] (the tx of
 //     that same *sql.DB only; under another database's tx Enqueue returns
-//     [ErrForeignTx] and writes nothing, #5916), a
+//     [ErrForeignTx] and writes nothing), a
 //     single-statement atomic UPDATE … RETURNING lease claim
 //     (single-writer SQLite needs no SKIP LOCKED), and an idempotent
 //     boot-time EnsureSchema. Configured via [StoreOption]
@@ -85,10 +85,10 @@
 //     replica set; the documented best-effort caveat on single-node
 //     Mongo), Claim leases via atomic ascending-_id find-and-modify (a
 //     failure part-way returns the documents already leased with the
-//     error, #5443), and no schema step is needed (auto-created
+//     error), and no schema step is needed (auto-created
 //     collection).
 //
-// # Origin scoping — one table, several binaries (#5734)
+// # Origin scoping — one table, several binaries
 //
 // A [Record] carries no writer identity by default, so when several
 // binaries share one outbox table (every per-context binary of a
@@ -123,7 +123,7 @@
 // [github.com/inxpired/hexago-runtime/idempotency].ConsumerWrap collapses
 // duplicates for everything else.
 //
-// [Record.ID] is NOT a key a consumer can dedup on (#5146). It travels only
+// [Record.ID] is NOT a key a consumer can dedup on. It travels only
 // as the [MsgIDHeader] publish header, where a JetStream stream uses it to
 // store a crash re-publish once; the subscribe side never puts it into the
 // handler's context, and ConsumerWrap's EventKeyFn receives only the
@@ -142,10 +142,10 @@
 // [Record.CreatedAt] drives none. A record parked by [WithStoreParkAfter]
 // / [WithParkAfter] (parking is off by default) is never served again and
 // is never deleted either: it stays in the table until an operator
-// inspects it and removes it or resets its attempts (#5437). Alert on
+// inspects it and removes it or resets its attempts. Alert on
 // parked rows (for example `SELECT count(*) FROM outbox WHERE attempts >=
 // <parkAfter>`) rather than assuming they age out. The built-in stores
-// also implement the optional [Unparker] (#5593): [Unparker.ParkedCount]
+// also implement the optional [Unparker]: [Unparker.ParkedCount]
 // feeds [WithParkedObserver] and [Relay.Health], [Unparker.Unpark] returns
 // parked rows to service, and the relay warns once when a record's
 // attempts reach [WithWarnAfterAttempts].

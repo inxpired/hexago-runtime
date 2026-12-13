@@ -96,7 +96,7 @@ type Retry struct {
 // attempt's outcome instead), and errMethodNotRetryable (the request
 // method is not idempotent and the caller did not opt in via an
 // Idempotency-Key header — retrying risks double-executing the
-// mutation at the peer; see issue #4002). Everything else is
+// mutation at the peer). Everything else is
 // retryable.
 //
 // Operators override this when the call shape needs stricter
@@ -136,7 +136,7 @@ func DefaultRetryable(err error) bool {
 	// attempt >= 2 would replay a non-idempotent method (POST/PATCH)
 	// without an Idempotency-Key opt-in. Retrying risks the peer
 	// executing the mutation twice; the transport surfaces the first
-	// attempt's outcome instead (issue #4002).
+	// attempt's outcome instead.
 	if errors.Is(err, errMethodNotRetryable) {
 		return false
 	}
@@ -219,7 +219,7 @@ func NewRetry(cfg RetryConfig) (*Retry, error) {
 // more time than the next backoff, Do returns the last error immediately
 // without sleeping further; and no retry starts once the deadline has
 // passed, even in the window where ctx.Err() is still nil because the
-// context's timer has not fired yet (#5632). The first attempt runs
+// context's timer has not fired yet. The first attempt runs
 // whenever ctx.Err() is nil.
 //
 // Backoff uses crypto/rand for jitter, NOT math/rand — global-seed
@@ -250,7 +250,7 @@ func (r *Retry) Do(ctx context.Context, fn func(context.Context) error) error {
 			}
 			return lastErr
 		}
-		// #5632: a backoff can wake after the deadline instant while
+		// a backoff can wake after the deadline instant while
 		// ctx.Err() is still nil. A retry started then can reach no peer,
 		// and its error would replace the one that did.
 		if attempt > 0 && deadlinePassed(ctx) {
@@ -275,7 +275,7 @@ func (r *Retry) Do(ctx context.Context, fn func(context.Context) error) error {
 
 		// If ctx has a deadline that lands inside the upcoming
 		// sleep, return immediately: no attempt can follow it, so the
-		// sleep would only delay this error (#5632).
+		// sleep would only delay this error.
 		if dl, ok := ctx.Deadline(); ok && time.Until(dl) <= backoff {
 			return err
 		}

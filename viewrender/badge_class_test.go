@@ -39,7 +39,7 @@ func TestBadgeClass(t *testing.T) {
 		{"payment_failed", "badge badge-danger"},
 		{"approval_pending", "badge badge-warning"},
 
-		// negation — neutral, never the tone of the negated word (#5469)
+		// negation — neutral, never the tone of the negated word
 		{"not_completed", "badge"},
 		{"not_paid", "badge"},
 		{"non_active", "badge"},

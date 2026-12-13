@@ -40,7 +40,7 @@ import (
 // verify the export returns empty — the export is the only clean seam.
 func TestDefaultButtonClassUnknownKind(t *testing.T) {
 	// The unknown-kind arm of defaultButtonClass is a safety net.
-	// Export shim: defaults_export_test.go re-exports defaultButtonClass via
+	// Export shim: defaults_test.go re-exports defaultButtonClass via
 	// DefaultButtonSubmitClass etc. We assert the contract through the
 	// exported constants rather than calling the unexported fn directly.
 	// The function returns "" for anything not in {Submit, Action, Link};
@@ -78,7 +78,7 @@ func TestSafeHref_EmptyString(t *testing.T) {
 	// renderer calls safeHref("") which it doesn't (it gates with
 	// `if href != ""`). This is a genuine ceiling — see item 3 of the
 	// genuine-ceiling doc block near TestGenuineCeilings_Documented
-	// (issue #4393: a dedicated `TestSafeHref_EmptyIsGenuineCeiling`
+	// (a dedicated `TestSafeHref_EmptyIsGenuineCeiling`
 	// function used to "document" this too, but its body was a bare
 	// unused-string-discard with no assertion and no call into the
 	// package — a duplicate of this same claim with zero regression
@@ -139,7 +139,7 @@ func TestSafeAttrName_ForbiddenBytes(t *testing.T) {
 }
 
 // TestSafeAttrName_InlineEventHandlerDropped is the regression guard for
-// issue #2971: safeAttrName must reject attribute names that match the HTML
+// safeAttrName must reject attribute names that match the HTML
 // intrinsic event-handler pattern (on[a-zA-Z]+) even when those names contain
 // no breakout characters. Before the fix, a pure "onclick" key was accepted
 // by the breakout-character check and emitted verbatim, executing the

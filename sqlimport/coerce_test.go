@@ -7,6 +7,53 @@ import (
 	"time"
 )
 
+// TestCoerceMoney_SignBeforeCurrencyPrefix pins that a leading sign is
+// detected before the currency label is stripped, so negative refunds parse.
+func TestCoerceMoney_SignBeforeCurrencyPrefix(t *testing.T) {
+	ok := map[string]int64{
+		"-$12.50":        -1250,
+		"-Rp 5.000.000":  -5000000,
+		"-Rp5.000.000":   -5000000,
+		"-USD 3.25":      -325,
+		"-IDR 1.000.000": -1000000,
+		"+$12.50":        1250,
+		"$-12.50":        -1250, // sign after the label still honoured
+		"Rp -5.000.000":  -5000000,
+		"$12.50":         1250,
+		"Rp 5.000.000":   5000000,
+		" -$1.00 ":       -100,
+		"-1.50":          -150,
+	}
+	for in, want := range ok {
+		got, err := CoerceMoney(map[string]any{"v": in}, "v")
+		if err != nil || got != want {
+			t.Errorf("CoerceMoney(%q) = %d, %v; want %d", in, got, err, want)
+		}
+	}
+	// A second sign is never double-consumed into a flipped value.
+	for _, in := range []string{"-$-5.00", "--$5.00", "-$+5.00"} {
+		if got, err := CoerceMoney(map[string]any{"v": in}, "v"); err == nil {
+			t.Errorf("CoerceMoney(%q) = %d, nil; want error", in, got)
+		}
+	}
+}
+
+// TestCoerceMoney_RejectsSignedShortFraction pins that every fractional
+// byte must be a digit regardless of length.
+func TestCoerceMoney_RejectsSignedShortFraction(t *testing.T) {
+	for _, in := range []string{"12.-5", "1.-", "1.+5", "1.5-", "1.a", "1.-5", "1,-5", "1.5z", "12.-50"} {
+		if got, err := CoerceMoney(map[string]any{"v": in}, "v"); err == nil {
+			t.Errorf("CoerceMoney(%q) = %d, nil; want error", in, got)
+		}
+	}
+	for in, want := range map[string]int64{"12.5": 1250, "12.05": 1205, "12.99": 1299, "12.995": 1300, "1.": 100} {
+		got, err := CoerceMoney(map[string]any{"v": in}, "v")
+		if err != nil || got != want {
+			t.Errorf("CoerceMoney(%q) = %d, %v; want %d", in, got, err, want)
+		}
+	}
+}
+
 func TestCoerceTimestamp_PassesThroughTimeTime(t *testing.T) {
 	want := time.Date(2026, 5, 10, 12, 30, 45, 0, time.UTC)
 	row := map[string]any{"created_at": want}
@@ -127,15 +174,15 @@ func TestCoerceMoney_IntVariants(t *testing.T) {
 	}
 }
 
-// TestCoerceMoney_AcceptedShapesGodocMatchesSwitch_3930 is the regression
-// pin for issue #3930: CoerceMoney's "Accepted shapes" godoc previously
+// TestCoerceMoney_AcceptedShapesGodocMatchesSwitch is the regression pin:
+// CoerceMoney's "Accepted shapes" godoc previously
 // listed only int64/float64/string/[]byte/nil, omitting int/int32/float32
 // even though the type switch below has always handled all three. This
 // test exercises exactly the three previously-undocumented shapes so a
 // future edit that drops one of them from the switch (making the fixed
 // godoc lie again) fails here, not just in TestCoerceMoney_IntVariants /
 // TestCoerceMoney_Float32 individually.
-func TestCoerceMoney_AcceptedShapesGodocMatchesSwitch_3930(t *testing.T) {
+func TestCoerceMoney_AcceptedShapesGodocMatchesSwitch(t *testing.T) {
 	cases := []struct {
 		label string
 		v     any
@@ -396,7 +443,7 @@ func TestCoerceMoney_NonDigitThirdFractionalByteIsError(t *testing.T) {
 	}
 }
 
-// TestCoerceMoney_DoubleSignRejected is the regression test for issue #3329
+// TestCoerceMoney_DoubleSignRejected is the regression test
 // (first half): a string with a second sign after the one consumed into the
 // sign flag — "--1.00", "-+1.00", "+-1.00", "++1" — must error rather than
 // letting strconv.ParseInt silently accept the stray "-"/"+" in the integer
@@ -438,7 +485,7 @@ func TestCoerceMoney_DoubleSignRejected(t *testing.T) {
 }
 
 // TestCoerceMoney_TrailingSeparatorScalesToMajorUnits is the regression test
-// for issue #3329 (second half): a trailing decimal separator with no digits
+// for the second half: a trailing decimal separator with no digits
 // after it ("1." / "1,") denotes a whole major-unit amount and must scale by
 // 100. Previously the empty-fraction early return skipped the *100 conversion
 // and returned the integer as minor units (so "1." wrongly gave 1). A bare
@@ -468,7 +515,7 @@ func TestCoerceMoney_TrailingSeparatorScalesToMajorUnits(t *testing.T) {
 }
 
 // TestCoerceMoney_StringFractionalBoundaryOverflow is the regression test for
-// issue #3277: at intVal == math.MaxInt64/100 the intVal*100 + fracVal
+// at intVal == math.MaxInt64/100 the intVal*100 + fracVal
 // composition can exceed MaxInt64 by way of the fractional addend, silently
 // wrapping to MinInt64 with nil error. This covers BOTH the non-rounding path
 // (2-digit fraction) and the rounding path (3+ digit fraction whose rounded
@@ -512,7 +559,7 @@ func TestCoerceMoney_StringFractionalBoundaryOverflow(t *testing.T) {
 }
 
 // TestRoundFloatToCents_MaxSafeBoundaryOverflow is the regression test for
-// issue #3475: the old guard used maxSafe = float64(math.MaxInt64)/100, but
+// the old guard used maxSafe = float64(math.MaxInt64)/100, but
 // float64(math.MaxInt64) rounds UP to 2^63, so f == maxSafe passed the strict
 // `>` check and f*100 landed on 2^63 — one past int64's max — and int64(2^63)
 // silently produced MinInt64 with nil error. The guard must reject it.
@@ -538,7 +585,7 @@ func TestRoundFloatToCents_MaxSafeBoundaryOverflow(t *testing.T) {
 func TestRoundFloatToCents(t *testing.T) {
 	// Note: 1.005 isn't exactly representable in IEEE-754 (it's stored
 	// slightly below 1.005), so ARITHMETIC rounding used to produce 100
-	// while the string path gave 101 (issue #3426). The float path now
+	// while the string path gave 101. The float path now
 	// rounds half-away-from-zero on the shortest decimal representation
 	// — the same rule as the string path — so 1.005 → 101.
 	cases := map[float64]int64{
@@ -564,7 +611,7 @@ func TestRoundFloatToCents(t *testing.T) {
 }
 
 // TestCoerceMoney_FloatOverflow_ReturnsError is the FAILING-FIRST test for
-// issue #2433 — large float inputs that would wrap int64 must return
+// large float inputs that would wrap int64 must return
 // ErrMoneyOverflow, not a large negative int64. Before the fix,
 // int64(f*100+0.5) for f > ~9.22e16 yielded MinInt64 with nil error.
 //
@@ -623,7 +670,7 @@ func TestCoerceMoney_Float32Overflow_ReturnsError(t *testing.T) {
 }
 
 // TestCoerceMoney_StringOverflow_ReturnsError is the FAILING-FIRST test for
-// the string path of issue #2433 — a near-MaxInt64 integer money string must
+// the string path: a near-MaxInt64 integer money string must
 // return ErrMoneyOverflow, not a silently-wrapped negative. Specifically:
 //   - A string like "92233720368547759.00" (intVal > MaxInt64/100) → overflow.
 //   - A string like "92233720368547758.995" (intVal == MaxInt64/100, rounds up) → overflow.
@@ -663,7 +710,7 @@ func TestCoerceMoney_StringOverflow_ReturnsError(t *testing.T) {
 }
 
 // TestCoerceMoney_FloatAndStringPathsAgreeAtHalfCentBoundary is the
-// regression test for issue #3426: CoerceMoney over float64 and over the
+// regression test: CoerceMoney over float64 and over the
 // equivalent decimal string must produce the SAME minor-unit result at the
 // .xx5 rounding boundary. Before the fix the float path rounded the binary
 // approximation arithmetically (float64 1.005 → 100, because IEEE-754
@@ -703,7 +750,7 @@ func TestCoerceMoney_FloatAndStringPathsAgreeAtHalfCentBoundary(t *testing.T) {
 }
 
 // TestCoerceMoney_SingleCommaThousandsVsDecimal is the regression test for
-// issue #3459: a single comma followed by exactly three digits is a
+// a single comma followed by exactly three digits is a
 // US-style thousands group ("$1,350" = 1350 minor units — consistent with
 // the multi-comma grouping convention "1,350,000" → 1_350_000), NOT a
 // decimal separator; the old unconditional fractional reading silently
@@ -730,7 +777,7 @@ func TestCoerceMoney_SingleCommaThousandsVsDecimal(t *testing.T) {
 		",350": 35,
 		// Four digits → decimal reading with third-digit rounding (unchanged).
 		"1,3505": 135,
-		// Trailing comma → whole major-unit amount (pinned by the #3329 tests).
+		// Trailing comma → whole major-unit amount (pinned by the trailing-separator tests).
 		"1,": 100,
 		// Single DOT with three digits stays FRACTIONAL (documented convention).
 		"1.350": 135,

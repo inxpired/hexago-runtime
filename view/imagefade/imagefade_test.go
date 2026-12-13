@@ -8,6 +8,76 @@ import (
 	"github.com/inxpired/hexago-runtime/view/imagefade"
 )
 
+// imagefade_test.go — sec3-C regression guard for the safeURL
+// chokepoint in imgTag / pictureTag (the URL-sink class).
+//
+// Before the fix, imgTag and pictureTag wrote the src / srcset URL through
+// htmlAttrEscape only — no scheme guard — so a caller-supplied
+// javascript:/data:/vbscript: src would reach the browser's image-fetch
+// pipeline. This file enumerates the dangerous cases and the legitimate
+// pass-through cases for both code paths (img and picture).
+
+var dangerousURLPayloads = []string{
+	"javascript:alert(1)",
+	"JaVaScRiPt:alert(1)",
+	"data:text/html,<script>alert(1)</script>",
+	"vbscript:msgbox(1)",
+}
+
+// TestImageFade_ImgSrcDangerousSchemeNeutralised asserts that a dangerous URL
+// passed as the src argument to ImageFade does not appear in the rendered HTML
+// output. Both the img path (Picture: false) and the picture path
+// (Picture: true) must neutralise the scheme.
+func TestImageFade_ImgSrcDangerousSchemeNeutralised(t *testing.T) {
+	for _, payload := range dangerousURLPayloads {
+		for _, usePicture := range []bool{false, true} {
+			name := payload
+			if usePicture {
+				name += "/picture"
+			} else {
+				name += "/img"
+			}
+			t.Run(name, func(t *testing.T) {
+				got := renderHTML(t, imagefade.ImageFade(payload, "alt", imagefade.ImageFadeOpts{
+					Picture: usePicture,
+				}))
+				lower := strings.ToLower(got)
+				for _, scheme := range []string{"javascript:", "vbscript:", "data:"} {
+					if strings.Contains(lower, scheme) {
+						t.Errorf("dangerous scheme %q survived for payload %q (usePicture=%v)\n HTML: %s",
+							scheme, payload, usePicture, got)
+					}
+				}
+			})
+		}
+	}
+}
+
+// TestImageFade_ImgSrcLegitimatePassThrough guards against over-blocking: a
+// real /absolute or https:// URL must pass through the safeURL filter
+// unchanged in both render paths.
+func TestImageFade_ImgSrcLegitimatePassThrough(t *testing.T) {
+	for _, src := range []string{"/img/hero.webp", "https://cdn.example.com/photo.jpg", "./hero.png"} {
+		for _, usePicture := range []bool{false, true} {
+			name := src
+			if usePicture {
+				name += "/picture"
+			} else {
+				name += "/img"
+			}
+			t.Run(name, func(t *testing.T) {
+				got := renderHTML(t, imagefade.ImageFade(src, "alt", imagefade.ImageFadeOpts{
+					Picture: usePicture,
+				}))
+				if !strings.Contains(got, src) {
+					t.Errorf("legitimate src %q was blocked (usePicture=%v)\n HTML: %s",
+						src, usePicture, got)
+				}
+			})
+		}
+	}
+}
+
 // renderHTML extracts the HTML string from a RawHTML node. ImageFade
 // always returns view.RawHTML; the test helper fails loud if the
 // contract changes.
@@ -108,7 +178,7 @@ func TestImageFade_CustomStopAt(t *testing.T) {
 // TestImageFade_Width asserts that when Width is set the wrapper carries a
 // scoped imagefade-w-* class (not an inline style="width:...") and that a
 // paired <style> block sets the width for normal viewports.
-// This is the regression test for #836 — inline style="width:NN%" had
+// This is the regression test for the inline-style width bug — inline style="width:NN%" had
 // higher specificity than @media rules and pinned the element width at mobile.
 func TestImageFade_Width(t *testing.T) {
 	got := renderHTML(t, imagefade.ImageFade("/img/a.jpg", "alt", imagefade.ImageFadeOpts{
@@ -132,7 +202,7 @@ func TestImageFade_Width(t *testing.T) {
 	}
 }
 
-// TestImageFade_WidthMobileReset is the regression test for #836.
+// TestImageFade_WidthMobileReset is the regression test for the mobile width reset.
 // It asserts that when Width is set, the emitted output includes a
 // ≤767.98px media reset so the width returns to 100% on mobile viewports
 // without requiring !important overrides from the consumer.
@@ -276,7 +346,7 @@ func TestImageFade_PictureWithSrc(t *testing.T) {
 	}
 }
 
-// TestImageFade_PictureSourceMIMEType is the regression test for #2880.
+// TestImageFade_PictureSourceMIMEType is the regression test for the picture MIME type.
 // pictureTag previously hardcoded type="image/webp" regardless of the actual
 // source extension, so a JPEG or PNG src was mislabelled as WebP. The fix
 // derives the type from the file extension.
@@ -320,7 +390,7 @@ func TestImageFade_PictureSourceMIMEType(t *testing.T) {
 	}
 }
 
-// TestImageFade_WidthCSSInjectionRejected is the regression test for #934.
+// TestImageFade_WidthCSSInjectionRejected is the regression test for CSS injection via Width.
 // widthStyleBlock used htmlAttrEscape (HTML-attribute context: escapes
 // <>"&) but the width value is embedded in a CSS <style> block where
 // "{" and "}" are the dangerous metacharacters. A Width like

@@ -25,8 +25,8 @@
 //
 // Reverse proxy gotchas.
 //   - Caddy 2.6+ supports 103 but the `encode` (compression) directive
-//     strips the Link header from the 103 response — see
-//     caddyserver/caddy#5294. Workaround: terminate TLS in Caddy but
+//     strips the Link header from the 103 response.
+//     Workaround: terminate TLS in Caddy but
 //     proxy unencoded to the Go origin, or disable `encode` on the
 //     specific route.
 //   - Cloudflare Free does NOT forward 103 to the client; only Pro
@@ -59,8 +59,8 @@ import (
 //
 // CrossOrigin is the legacy boolean "crossorigin" axis: true emits the
 // bare `crossorigin` parameter (CORS anonymous mode), false emits
-// nothing. A bool cannot express crossorigin=use-credentials (issue
-// #3342), so new code should prefer CrossOriginMode, which covers all
+// nothing. A bool cannot express crossorigin=use-credentials, so
+// new code should prefer CrossOriginMode, which covers all
 // three spec states and takes precedence over CrossOrigin whenever it
 // is non-empty. Fonts MUST set one of the two (the spec requires the
 // crossorigin attribute for font preloads regardless of origin or the
@@ -81,7 +81,7 @@ type Hint struct {
 // emitted as `crossorigin=use-credentials` — sends it with credentials
 // (cookies, TLS client certs), which is required when preloading a
 // cross-origin resource behind authentication (e.g. a font on a CDN
-// that returns 401/403 to anonymous requests; issue #3342). The zero
+// that returns 401/403 to anonymous requests). The zero
 // value CrossOriginUnset emits no crossorigin parameter and defers to
 // the legacy Hint.CrossOrigin bool, so existing bool callers keep
 // byte-identical output.
@@ -105,7 +105,7 @@ const (
 	// CrossOriginUseCredentials emits `crossorigin=use-credentials` —
 	// CORS request with credentials (cookies, TLS client certs), for
 	// preloading authenticated cross-origin resources. Not expressible
-	// via the legacy bool (issue #3342).
+	// via the legacy bool.
 	CrossOriginUseCredentials CrossOriginMode = "use-credentials"
 )
 
@@ -126,7 +126,7 @@ type Hints struct {
 // The middleware is a no-op (delegates immediately) when the request
 // is HTTP/1.1, is not a document navigation (a non-GET/HEAD method, an
 // htmx request with HX-Request: true, or an Accept header that does not
-// name text/html — #5414), when no hints apply to the request, or when
+// name text/html), when no hints apply to the request, or when
 // the configured Hints value is empty.
 //
 // 103 is sent at most once per request — the middleware accumulates
@@ -180,7 +180,7 @@ func Middleware(h Hints, inner http.Handler) http.Handler {
 // swap (HX-Request: true), whose Accept header is absent or names text/html.
 // A POST that will redirect, an htmx fragment XHR and a sub-resource fetch
 // (CSS, image, script: Accept without text/html) are leaving no page to
-// preload for, so they get neither the 103 nor the Link headers (#5414).
+// preload for, so they get neither the 103 nor the Link headers.
 func wantsDocumentHints(r *http.Request) bool {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		return false
@@ -237,16 +237,16 @@ func pickPerRoute(routes map[string][]Hint, path string) ([]Hint, bool) {
 
 // hintStripHref removes characters from a Hint.Href that could alter
 // RFC 8288 Link header structure or produce an invalid URI-Reference.
-// In addition to CR/LF (header injection, issue #2190), '>' and '<' are
+// In addition to CR/LF (header injection), '>' and '<' are
 // stripped: the Href is wrapped in '<'…'>' per the spec, so a '>' inside
 // Href closes the URI-Reference bracket early, allowing injection of extra
 // link-value parameters (e.g. "/app.css> as=script; nonce=x"). '<' is
-// stripped symmetrically to keep the structure unambiguous (issue #2461).
+// stripped symmetrically to keep the structure unambiguous.
 // ASCII whitespace (space, tab, vertical tab, form feed) is also stripped:
 // RFC 3986 §3.3 prohibits unencoded whitespace in a URI-Reference and
 // RFC 8288 §2.1 requires the target IRI to conform to RFC 3986, so a raw
 // space terminates the URI-Reference early in parsing browsers and the
-// preload is silently dropped (issue #3339).
+// preload is silently dropped.
 func hintStripHref(s string) string {
 	return strings.NewReplacer(
 		"\r", "", "\n", "", ">", "", "<", "",
@@ -259,12 +259,12 @@ func hintStripHref(s string) string {
 // token. ';' and ',' are structural delimiters in the Link header: a ';'
 // in an unquoted parameter value injects an extra param (e.g. "style;
 // as=script"), and ',' separates multiple link-values entirely. CR/LF are
-// also stripped (header injection, issue #2190; issue #2461). ASCII
+// also stripped (header injection). ASCII
 // whitespace (space, tab, vertical tab, form feed) is stripped too: per
 // RFC 8288 §3 link-param values are unquoted tokens (1*tchar, RFC 7230
 // §3.2.6) where whitespace is not a valid tchar, so a space causes parsers
 // to truncate the value at the first space — silently dropping the rest of
-// a Hint.As or Hint.Type value (issue #3340).
+// a Hint.As or Hint.Type value.
 func hintStripParam(s string) string {
 	return strings.NewReplacer(
 		"\r", "", "\n", "", ";", "", ",", "",
@@ -276,14 +276,14 @@ func hintStripParam(s string) string {
 // expects: `</href>; rel=preload; as=type[; type=mime][; crossorigin[=use-credentials]]`.
 // Empty Href produces an empty string — the caller drops it before
 // calling Header.Add. Href is sanitized by hintStripHref (strips CR/LF,
-// '>'/'<' to prevent bracket injection — issue #2461 — and ASCII
-// whitespace to keep the URI-Reference valid — issue #3339); As and Type
+// '>'/'<' to prevent bracket injection, and ASCII
+// whitespace to keep the URI-Reference valid); As and Type
 // are sanitized by hintStripParam (strips CR/LF, ';', and ',' to prevent
-// param injection — issue #2461; CR/LF also issue #2190 — and ASCII
-// whitespace so the param stays a single unquoted token — issue #3340).
+// param injection, and CR/LF are stripped too, along with ASCII
+// whitespace so the param stays a single unquoted token).
 //
 // The as= and type= parameters are only emitted when the sanitized value
-// is non-empty (issue #2689). A raw value like ";" passes the `!= ""`
+// is non-empty. A raw value like ";" passes the `!= ""`
 // guard but hintStripParam reduces it to "", which would produce a
 // malformed "; as=" empty token in the Link header (RFC 8288 §3
 // violation). The guard now checks the stripped value instead of the
@@ -304,7 +304,7 @@ func linkHeader(h Hint) string {
 		b.WriteString("; type=")
 		b.WriteString(typ)
 	}
-	// CrossOriginMode (typed, three states — issue #3342) takes
+	// CrossOriginMode (typed, three states) takes
 	// precedence over the legacy CrossOrigin bool when non-empty.
 	// use-credentials is matched ASCII case-insensitively (browsers
 	// parse enumerated attributes case-insensitively) and emitted as a

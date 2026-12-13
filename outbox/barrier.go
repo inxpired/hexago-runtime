@@ -36,7 +36,7 @@ type Outcome struct {
 
 // Barrier is the in-process correlation primitive that lets a request-side
 // caller block on an outcome the SAME process's awaits outcome handler will
-// resolve — the mechanism behind `awaits.mode: sync` (#4563). A caller
+// resolve — the mechanism behind `awaits.mode: sync`. A caller
 // registers interest in a key (the awaiting record's id) via [Barrier.Wait]
 // right after its pending-flip transaction commits; the outcome handler,
 // dispatched later by an inbound `<on>Settled`/`<on>Failed` event, calls

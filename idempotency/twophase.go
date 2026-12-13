@@ -8,7 +8,7 @@ import (
 )
 
 // TwoPhaseStore is an optional extension to [Store] that tells an
-// IN-FLIGHT key from a COMPLETED one (#5116). [Store.Mark] records a key
+// IN-FLIGHT key from a COMPLETED one. [Store.Mark] records a key
 // BEFORE the work runs and cannot say whether that work finished, so a
 // duplicate that sees the mark has to guess "done" — and a crash
 // mid-handler then turns every redelivery into a silent skip. A
@@ -57,7 +57,7 @@ type TwoPhaseStore interface {
 	// [ErrLeaseLost] when another holder's lease or a completed
 	// recording is present. Caller-ctx cancellation must NOT prevent it:
 	// implementations use a detached, bounded context, the same rule as
-	// [Releaser.Unmark] (#1984).
+	// [Releaser.Unmark].
 	Complete(ctx context.Context, key, token string, result []byte, ttl time.Duration) error
 
 	// Abort releases the caller's lease (compare-and-delete). It is a

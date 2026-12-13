@@ -22,7 +22,7 @@
 //	  </ol>
 //	</nav>
 //
-// # self-emitter contract (closes #1115)
+// # self-emitter contract
 //
 // EditorialTOC self-emits an inline <style> block as the first child of the
 // returned [view.Fragment] wrapper (i.e. the <style> element is injected
@@ -71,8 +71,6 @@
 // node types. No raw-HTML string concatenation is used. The thumbnail image
 // is expressed as a [view.Section] + [view.Image] sub-tree so the IR is
 // fully typed and composable with any registered [view.Renderer].
-//
-// See: issue #737, #1115. Part of: issue #685.
 package editorialtoc
 
 import (
@@ -84,8 +82,7 @@ import (
 // buildScopedStyle returns the inline <style> block that EditorialTOC
 // self-emits as its first child. The mobile-collapse breakpoint is sourced
 // from [view.MobileCollapseMaxWidth] rather than a hand-typed literal so a
-// single future change propagates everywhere (issue #827 gate:
-// TestNoHandTyped767_98InEmissionCode). Closes issue #1115.
+// single future change propagates everywhere (gate: TestNoHandTyped767_98InEmissionCode).
 func buildScopedStyle() string {
 	return "<style>\n" +
 		"/* Mobile collapse at ≤" + view.MobileCollapseMaxWidth + ": hide absolutely-positioned thumbnail overlay\n" +
@@ -120,7 +117,7 @@ func buildScopedStyle() string {
 //
 // The CSS covers:
 //   - An @media (max-width: view.MobileCollapseMaxWidth) mobile-collapse rule
-//     that hides .editorialtoc-thumb on narrow viewports (closes #1115).
+//     that hides .editorialtoc-thumb on narrow viewports.
 //   - An @media (prefers-reduced-motion: reduce) rule that zeroes animation
 //     and transition on .editorialtoc-item per the self-emitter contract.
 //   - A .editorialtoc-no-anim programmatic suppression rule that mirrors the
@@ -208,7 +205,7 @@ type EditorialTOCOpts struct {
 // The outer element is a [view.Section] with tag nav and class
 // "editorialtoc" (plus "editorialtoc-no-anim" when opts.NoAnim is true, plus
 // opts.Class when non-empty). Its first child is the self-emitted scoped
-// <style> block (self-emitter contract, closes #1115); its second child is
+// <style> block (self-emitter contract); its second child is
 // the [view.SectionOl] list. The list is an ordered list so screen readers
 // convey item position and total count (WCAG 1.3.1). Each row is a
 // [view.Section] with tag li, class "editorialtoc-item", and a data-item
@@ -240,7 +237,7 @@ func EditorialTOC(opts EditorialTOCOpts) view.Node {
 		Children: listItems,
 	}
 
-	// self-emitter contract (closes #1115): first child of the outer <nav>
+	// self-emitter contract: first child of the outer <nav>
 	// is the scoped <style> block containing mobile-collapse +
 	// prefers-reduced-motion rules. Mirrors the bentogrid / magazinesplitrow
 	// self-emitter precedent.
@@ -284,7 +281,7 @@ func buildItem(item Item) view.Node {
 	// aria-hidden suppresses the visible numeral from screen readers:
 	// the <ol>/<li> structure already conveys ordinal position per WCAG 1.3.1,
 	// so announcing the numeral text too would double-announce row position.
-	// Mirrors numberedrowlist.go:224 (closes #3001).
+	// Mirrors numberedrowlist.go:224.
 	number := view.Section{
 		Tag:      view.SectionSpan,
 		Class:    "editorialtoc-number",

@@ -29,7 +29,7 @@ import (
 const GRPCMetadataKey = "idempotency-key"
 
 // GRPCUserScopeMetadataKey is the gRPC metadata key that carries the
-// OPT-IN end-user scope token (issue #4202). When [GRPCUnaryClientInterceptor]
+// OPT-IN end-user scope token. When [GRPCUnaryClientInterceptor]
 // is configured with [WithUserScopeKey] and an authenticated end-user
 // identity is present on the outbound context, the client derives a
 // non-reversible keyed hash of (end-user-id + raw idempotency key) and
@@ -50,7 +50,7 @@ const GRPCUserScopeMetadataKey = "idempotency-user-scope"
 //
 //   - Metadata absent or empty → pass-through (opt-in per RPC)
 //   - Key present but invalid (> 255 bytes, control chars, invalid UTF-8) →
-//     [codes.InvalidArgument] returned; store is NOT touched (issue #2753)
+//     [codes.InvalidArgument] returned; store is NOT touched
 //   - First call → handler is called normally
 //   - Duplicate of a call still in flight → [codes.AlreadyExists];
 //     handler is NOT invoked
@@ -59,12 +59,12 @@ const GRPCUserScopeMetadataKey = "idempotency-user-scope"
 //     server interceptor authenticated when the server opted in with
 //     [WithGRPCUserReplayBinding], or the principal an opt-in
 //     [WithReplayPrincipal] extractor names), the recorded outcome is
-//     REPLAYED (#5430, #5559, #5563, #5562), see below; otherwise (no
+//     REPLAYED, see below; otherwise (no
 //     principal, or a legacy store) [codes.AlreadyExists]. Handler is NOT
 //     invoked either way.
 //   - Store error → [codes.Internal] returned; handler is NOT invoked
 //
-// # Completed-call replay (two-phase stores, #5430)
+// # Completed-call replay (two-phase stores)
 //
 // When store implements [TwoPhaseStore] (the built-in [MemoryStore] and
 // `idempotency/redisstore.Store` both do), the first call holds an
@@ -73,8 +73,8 @@ const GRPCUserScopeMetadataKey = "idempotency-user-scope"
 // a forwarding [GRPCUnaryClientInterceptor] configured with
 // [WithUserScopeKey] derives from the authenticated end user, or, on a
 // server built with [WithGRPCUserReplayBinding], its context carries an
-// end user a server interceptor authenticated ([authn.UserIDFromContext],
-// #5563) — its outcome is recorded and bound
+// end user a server interceptor authenticated ([authn.UserIDFromContext]),
+// its outcome is recorded and bound
 // to that principal (the calling service plus the token and/or the
 // user): the status code and message, and for codes.OK the
 // reply's protobuf full name and encoding. The same principal's same-key
@@ -94,7 +94,7 @@ const GRPCUserScopeMetadataKey = "idempotency-user-scope"
 // calling service and server-authenticated user's) was used up, a record this
 // interceptor cannot
 // decode, and every completed duplicate the record is not bound to (see
-// Principal scoping). Stores without TwoPhaseStore keep the pre-#5430
+// Principal scoping). Stores without TwoPhaseStore keep the old
 // mark-before-run contract (AlreadyExists for every duplicate).
 //
 // A replay is the recorded outcome, not a re-run, and it is narrower than
@@ -139,8 +139,8 @@ const GRPCUserScopeMetadataKey = "idempotency-user-scope"
 // deployments that don't use inter-service auth.
 //
 // The caller is the calling SERVICE, constant across every end-user it
-// forwards (#4202), so a caller-scoped key alone is shared by all of
-// them. A replay never crosses principals (#5559): the outcome is
+// forwards, so a caller-scoped key alone is shared by all of
+// them. A replay never crosses principals: the outcome is
 // recorded, and replayed, only for a call that carries an end-user scope
 // token (or, opted in, a server-authenticated end user, see below), and
 // only to a call presenting the same calling service and the same token
@@ -149,15 +149,15 @@ const GRPCUserScopeMetadataKey = "idempotency-user-scope"
 // server-stamped user the server did not opt in to bind, an
 // unauthenticated caller — completes the key without recording its
 // reply, and every completed duplicate gets [codes.AlreadyExists], the
-// pre-#5430 answer, never another end user's reply. A client that
+// old answer, never another end user's reply. A client that
 // forwards end-user keys ([GRPCUnaryClientInterceptor]) must therefore
 // pass [WithUserScopeKey] to get replay; the scope then becomes
 // (caller-service, end-user, key). The interceptor cannot verify the
 // token: it trusts the calling service to derive it, so a gateway must
 // never forward a client-supplied [GRPCUserScopeMetadataKey] value. A
-// record written before #5559 carries no binding and is never replayed.
+// record written before the binding existed carries no binding and is never replayed.
 //
-// Opt-in replay to a server-authenticated end user (#5563). A server that
+// Opt-in replay to a server-authenticated end user. A server that
 // authenticates END USERS itself — a server interceptor that stamps
 // [authn.WithUserID] BEFORE this one in the chain — can pass
 // [WithGRPCUserReplayBinding] to bind each call to that user (with the
@@ -167,15 +167,15 @@ const GRPCUserScopeMetadataKey = "idempotency-user-scope"
 // not opt in, because every end user behind that account would share the
 // binding and one would receive another's reply. The user is NOT part of
 // the store key: two users presenting one raw key share an entry, and the
-// second gets [codes.AlreadyExists] (the pre-existing #4202 squatting
+// second gets [codes.AlreadyExists] (the pre-existing squatting
 // answer), never the first user's reply. The user's records are charged
 // to the (calling service, user) share of the replay budget. A user
 // stamped INSIDE the handler, after this interceptor ran, is not seen.
-// Without the option a stamped user is not a binding (the pre-#5563
+// Without the option a stamped user is not a binding (the old
 // behaviour). Generated servers authenticate services only and stamp no
 // end user, so they are unaffected either way.
 //
-// Opt-in replay without an end user (#5562). A call with neither a scope
+// Opt-in replay without an end user. A call with neither a scope
 // token nor a server-authenticated user — a service calling on its own
 // behalf, a batch or worker service — is unbound by default. Passing
 // [WithReplayPrincipal] names an extractor for such calls (for example
@@ -190,21 +190,21 @@ const GRPCUserScopeMetadataKey = "idempotency-user-scope"
 // calls — use [WithUserScopeKey] on that hop. Default off.
 //
 // The scoped key is stored in the client namespace it shares with
-// [HTTPMiddleware], apart from event-consumer keys (#5586): before, a
+// [HTTPMiddleware], apart from event-consumer keys: before, a
 // caller-less call carrying idempotency-key "payment.settled:p-1", or
 // idempotency-key "<handler>" plus a scope token "<event key>", could
 // complete a [ConsumerWrap] or [ConsumerWrapNamed] key and suppress the
 // event. On a [TwoPhaseStore] a fresh caller-scoped key also checks its
-// pre-#5586 shape once, so a call recorded before the upgrade still
+// pre-partition shape once, so a call recorded before the upgrade still
 // answers its retries. A caller-less key, and the key of a calling service
 // named like a [ConsumerWrapNamed] handler built in this process, skip
-// that check (#5588): their old shape is what a consumer's record looks
+// that check: their old shape is what a consumer's record looks
 // like, so answering from it would tell the caller that an event was
 // processed; such a call recorded before the upgrade runs again if retried
 // within one TTL. A named handler that runs only in another process
 // sharing the store is not known here.
 // Inside the namespace the caller, raw key and scope token are tagged and
-// length-framed (#5561): the NUL-joined key it replaces let a caller-less
+// length-framed: the NUL-joined key it replaces let a caller-less
 // call (key "svc-c", token "k") occupy caller svc-c's key "k", and an
 // HTTP user "svc-c" occupy it too, so the second call got AlreadyExists
 // and its handler never ran. [StreamServerInterceptor] stores its keys
@@ -227,12 +227,9 @@ const GRPCUserScopeMetadataKey = "idempotency-user-scope"
 // leave the key MARKED: retrying the same bad request is pointless.
 // Release requires the store to implement [Releaser]; stores that don't
 // are silently skipped (old burn-on-error behavior retained). Hardening:
-// issue #1672. Over a [TwoPhaseStore] the same split applies to the
+// the release rules above. Over a [TwoPhaseStore] the same split applies to the
 // lease: a transient code or a panic aborts it, any other outcome
 // completes it (with the replay record when the call is principal-bound).
-//
-// Issue #1355. Completed-call replay: #5430;
-// bound to the requesting principal: #5559.
 func UnaryServerInterceptor(store Store, ttl time.Duration, opts ...ServerOption) grpc.UnaryServerInterceptor {
 	if store == nil {
 		panic("idempotency.UnaryServerInterceptor: store must not be nil")
@@ -249,18 +246,18 @@ func UnaryServerInterceptor(store Store, ttl time.Duration, opts ...ServerOption
 		// gRPC metadata allows multiple values per key; a client/gateway that sends
 		// idempotency-key:["", "real-key"] would leave values[0]=="" with the old
 		// guard, causing the interceptor to pass through and the same-key retry to
-		// re-execute the handler (issue #2457, sec-idem-grpc-01).
+		// re-execute the handler (sec-idem-grpc-01).
 		key := firstNonEmpty(values)
 		if key == "" {
 			// No non-empty idempotency key — pass through.
 			return handler(ctx, req)
 		}
-		// Sec #2753 (gRPC unary): mirror the HTTP middleware validation.
+		// Sec (gRPC unary): mirror the HTTP middleware validation.
 		// Reject keys that are too long or contain control/invalid-UTF8
 		// bytes before the store is ever touched. Without this guard an
 		// authenticated caller can pass an oversized key to fill the
 		// backing store (DoS), or embed null bytes to spell the NUL-led
-		// client namespace or a NUL-joined pre-#5586 key (the shape the
+		// client namespace or a NUL-joined old key (the shape the
 		// legacy probe reads, clientKey.legacy). isValidKey is defined in http.go and
 		// reused here — both transports share the same rejection criteria.
 		if !isValidKey(key) {
@@ -278,7 +275,7 @@ func UnaryServerInterceptor(store Store, ttl time.Duration, opts ...ServerOption
 		// unchanged, preserving the no-auth behavior exactly.
 		ck := clientKey{caller: intersvcauth.CallerFromContext(ctx), key: key}
 
-		// #4202: fold in the OPT-IN end-user scope token when an upgraded
+		// fold in the OPT-IN end-user scope token when an upgraded
 		// client forwarded one. Caller-scoping alone keys by the calling
 		// SERVICE (constant across every end-user that service fans out),
 		// so two distinct end-users X and Y whose requests carry the same
@@ -298,7 +295,7 @@ func UnaryServerInterceptor(store Store, ttl time.Duration, opts ...ServerOption
 			ck.scope = scope
 		}
 
-		// #5430: a TwoPhaseStore records the completed outcome and replays
+		// a TwoPhaseStore records the completed outcome and replays
 		// it to a same-key retry by the same principal. Stores without the
 		// contract fall through to the mark-before-run path below,
 		// unchanged.
@@ -306,12 +303,12 @@ func UnaryServerInterceptor(store Store, ttl time.Duration, opts ...ServerOption
 			principal, share := grpcReplayBinding(ctx, ck, cfg)
 			return unaryTwoPhase(ctx, req, info, handler, tp, ck, principal, share, ttl, budget)
 		}
-		// #5586: the client's key lives in the client namespace, apart
+		// the client's key lives in the client namespace, apart
 		// from event-consumer keys (see clientKeyNamespace), framed so no
-		// other client key shares it (#5561).
+		// other client key shares it.
 		key = ck.storeKey()
 
-		// markKey prefers the fenced Mark/Unmark contract (issue #3989) when
+		// markKey prefers the fenced Mark/Unmark contract when
 		// the configured store implements it: token is presented back to
 		// releaseKey below so a stale/late release can never clobber a
 		// different holder's active mark. Stores that only implement the
@@ -325,7 +322,7 @@ func UnaryServerInterceptor(store Store, ttl time.Duration, opts ...ServerOption
 			return nil, status.Error(codes.AlreadyExists, "duplicate idempotency key")
 		}
 
-		// Panic-safe key release (issue #2869). Without this defer, a handler
+		// Panic-safe key release. Without this defer, a handler
 		// PANIC unwinds past the release below: the key stays marked for the
 		// full TTL and any same-key retry gets codes.AlreadyExists — silent
 		// request loss. The pattern is taken directly from [HTTPMiddleware]
@@ -354,7 +351,7 @@ func UnaryServerInterceptor(store Store, ttl time.Duration, opts ...ServerOption
 		// the handler. Non-transient codes (e.g. InvalidArgument /
 		// NotFound — analogous to HTTP 4xx) leave the key MARKED:
 		// retrying the same bad request is pointless. releaseKey prefers
-		// the fenced compare-and-delete (issue #3989) when the store
+		// the fenced compare-and-delete when the store
 		// supports it, falling back to the plain Releaser blind delete
 		// otherwise; stores that implement neither are silently skipped
 		// (old burn-on-error behavior retained).
@@ -378,13 +375,13 @@ func UnaryServerInterceptor(store Store, ttl time.Duration, opts ...ServerOption
 //
 //   - Metadata absent or empty → pass-through (opt-in per RPC)
 //   - Key present but invalid (> 255 bytes, control chars, invalid UTF-8) →
-//     [codes.InvalidArgument] returned; store is NOT touched (issue #2753)
+//     [codes.InvalidArgument] returned; store is NOT touched
 //   - First open → handler is invoked normally
 //   - Duplicate open, whether the first stream is still in flight or has
 //     completed → [codes.AlreadyExists]; handler is NOT invoked
 //   - Store error → [codes.Internal] returned; handler is NOT invoked
 //
-// Streams are never replayed (#5430): over a [TwoPhaseStore] the stream
+// Streams are never replayed: over a [TwoPhaseStore] the stream
 // takes the same in-flight lease as a unary call and completes it with no
 // payload (or aborts it on a transient code or a panic), but every
 // duplicate open — in flight or completed — is still
@@ -395,7 +392,7 @@ func UnaryServerInterceptor(store Store, ttl time.Duration, opts ...ServerOption
 // store (no TwoPhaseStore) the answer is the same. Because nothing is
 // replayed and no stream output is ever stored, a duplicate open can
 // never receive another principal's data, whether or not the key is
-// principal-bound (the #5559 guarantee holds trivially here).
+// principal-bound (the principal-binding guarantee holds trivially here).
 //
 // The key is read from the stream's incoming metadata
 // ([grpc.ServerStream.Context] → [metadata.FromIncomingContext]). Because
@@ -434,7 +431,7 @@ func UnaryServerInterceptor(store Store, ttl time.Duration, opts ...ServerOption
 //	    grpc.ChainStreamInterceptor(idempotency.StreamServerInterceptor(store, 24*time.Hour)),
 //	)
 //
-// sec-pass-3 finding id 15 / issue #1355 (stream parity).
+// sec-pass-3 finding id 15 (stream parity).
 func StreamServerInterceptor(store Store, ttl time.Duration) grpc.StreamServerInterceptor {
 	if store == nil {
 		panic("idempotency.StreamServerInterceptor: store must not be nil")
@@ -446,18 +443,18 @@ func StreamServerInterceptor(store Store, ttl time.Duration) grpc.StreamServerIn
 		}
 		values := md.Get(GRPCMetadataKey)
 		// Mirror the fix from UnaryServerInterceptor: scan for the first non-empty
-		// value instead of only checking values[0] (issue #2457, sec-idem-grpc-01).
+		// value instead of only checking values[0] (sec-idem-grpc-01).
 		key := firstNonEmpty(values)
 		if key == "" {
 			// No non-empty idempotency key — pass through.
 			return handler(srv, ss)
 		}
-		// Sec #2753 (gRPC stream): mirror the HTTP middleware and unary
+		// Sec (gRPC stream): mirror the HTTP middleware and unary
 		// interceptor validation. Reject keys that are too long or contain
 		// control/invalid-UTF8 bytes before the store is ever touched. Without
 		// this guard an authenticated caller can pass an oversized key to fill
 		// the backing store (DoS), or embed null bytes to spell the NUL-led
-		// client namespace or a NUL-joined pre-#5586 key (clientKey.legacy).
+		// client namespace or a NUL-joined old key (clientKey.legacy).
 		if !isValidKey(key) {
 			return status.Error(codes.InvalidArgument, "invalid idempotency key")
 		}
@@ -467,7 +464,7 @@ func StreamServerInterceptor(store Store, ttl time.Duration) grpc.StreamServerIn
 		// raw key on unauthenticated paths (no behavioral regression).
 		ck := clientKey{caller: intersvcauth.CallerFromContext(ss.Context()), key: key}
 
-		// #4202: fold in the OPT-IN end-user scope token — identical contract
+		// fold in the OPT-IN end-user scope token — identical contract
 		// to [UnaryServerInterceptor]. Absent/malformed token falls back to
 		// caller-only scoping (today's behavior); the cross-end-user
 		// protection engages only when both ends are upgraded. isValidKey
@@ -476,16 +473,16 @@ func StreamServerInterceptor(store Store, ttl time.Duration) grpc.StreamServerIn
 			ck.scope = scope
 		}
 
-		// #5430: on a TwoPhaseStore a stream takes the same lease as a unary
+		// on a TwoPhaseStore a stream takes the same lease as a unary
 		// call, but a stream cannot be replayed: every duplicate, in flight
 		// or completed, gets codes.AlreadyExists, as before.
 		if tp, ok := store.(TwoPhaseStore); ok {
 			return streamTwoPhase(srv, ss, handler, tp, ck, ttl)
 		}
-		// #5586 / #5561: the framed client-namespace key, as for unary calls.
+		// the framed client-namespace key, as for unary calls.
 		key = ck.storeKey()
 
-		// markKey prefers the fenced Mark/Unmark contract (issue #3989) when
+		// markKey prefers the fenced Mark/Unmark contract when
 		// the configured store implements it -- see [UnaryServerInterceptor].
 		first, token, err := markKey(ss.Context(), store, key, ttl)
 		if err != nil {
@@ -496,7 +493,7 @@ func StreamServerInterceptor(store Store, ttl time.Duration) grpc.StreamServerIn
 			return status.Error(codes.AlreadyExists, "duplicate idempotency key")
 		}
 
-		// Panic-safe key release (issue #2869) — stream analogue of the unary
+		// Panic-safe key release — stream analogue of the unary
 		// fix above. Without this defer a handler panic leaves the key marked
 		// for the full TTL; same-key retry gets codes.AlreadyExists. Re-panic
 		// so the outer RecoveryInterceptor converts it to codes.Internal.
@@ -514,8 +511,8 @@ func StreamServerInterceptor(store Store, ttl time.Duration) grpc.StreamServerIn
 		// Stripe-style transient-failure release — identical contract to
 		// [UnaryServerInterceptor]. Transient codes release the key so a
 		// same-key retry re-opens the stream; non-transient codes leave it
-		// marked. releaseKey prefers the fenced compare-and-delete (issue
-		// #3989) when the store supports it, falling back to the plain
+		// marked. releaseKey prefers the fenced compare-and-delete
+		// when the store supports it, falling back to the plain
 		// Releaser blind delete otherwise; release is best-effort and
 		// store-optional.
 		if isTransientCode(status.Code(handlerErr)) {
@@ -527,27 +524,27 @@ func StreamServerInterceptor(store Store, ttl time.Duration) grpc.StreamServerIn
 
 // grpcReplayBinding returns the replay binding of a unary call keyed by ck
 // and the replay-budget share its record is charged to; both are "" when
-// the call is not bound to an end-user principal (#5559), so its reply is
+// the call is not bound to an end-user principal, so its reply is
 // never stored.
 //
 //   - Only when the server opted in with [WithGRPCUserReplayBinding]
-//     (#5563): a server-authenticated end user on ctx
+//     a server-authenticated end user on ctx
 //     ([authn.UserIDFromContext], stamped by a server interceptor that
 //     runs before this one) binds the call to (calling service, scope
 //     token, user) and charges the (calling service, user) share. The
 //     user is not part of the store key, so two users presenting one key
-//     share an entry: the second gets AlreadyExists (the #4202 squatting
+//     share an entry: the second gets AlreadyExists (the squatting
 //     answer), never the first's reply.
 //   - Otherwise a forwarded end-user scope token binds it to (calling
 //     service, token) and charges the calling service's share: the end
 //     user behind a token is not visible here, since the token is derived
-//     per key. This is the binding a call has had since #5559, stamped
-//     user or not, so the records it writes and reads are main's.
+//     per key. This is the binding a call has had since principal binding
+//     was added, stamped user or not, so the records it writes and reads are main's.
 //   - Otherwise a call whose ctx carries a stamped user the server did not
 //     opt in to bind is unbound: it has an end user, so the call is not
 //     the server's own and the extractor below is never asked to name it.
 //   - Otherwise, when cfg carries a [WithReplayPrincipal] extractor that
-//     names a principal p for ctx (#5562), the call is bound to, and
+//     names a principal p for ctx, the call is bound to, and
 //     charged to, (calling service, declared p).
 func grpcReplayBinding(ctx context.Context, ck clientKey, cfg serverConfig) (principal, share string) {
 	uid, hasUser := authn.UserIDFromContext(ctx)
@@ -568,7 +565,7 @@ func grpcReplayBinding(ctx context.Context, ck clientKey, cfg serverConfig) (pri
 }
 
 // unaryTwoPhase is the [TwoPhaseStore] path of [UnaryServerInterceptor]
-// (#5430). The lease lasts ttl, like the mark it replaces. A transient
+// The lease lasts ttl, like the mark it replaces. A transient
 // code or a panic aborts it so a same-key retry re-executes; any other
 // outcome completes it. For a principal-bound call (principal is its
 // binding, see [grpcReplayBinding]) the completion carries a replay
@@ -579,9 +576,9 @@ func grpcReplayBinding(ctx context.Context, ck clientKey, cfg serverConfig) (pri
 // that does not fit completes the key without it.
 func unaryTwoPhase(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler, tp TwoPhaseStore, ck clientKey, principal, share string, ttl time.Duration, budget *replayBudget) (any, error) {
 	fp := grpcFingerprint(info.FullMethod)
-	// #5586: the lease lives in the client namespace; a record written
-	// under the pre-#5586 key still answers the duplicate (see
-	// beginClientKey, #5588).
+	// the lease lives in the client namespace; a record written
+	// under the old key still answers the duplicate (see
+	// beginClientKey).
 	key := ck.storeKey()
 	res, err := beginClientKey(ctx, tp, ck, ttl)
 	if err != nil {
@@ -597,7 +594,7 @@ func unaryTwoPhase(ctx context.Context, req any, info *grpc.UnaryServerInfo, han
 		return nil, status.Error(codes.Internal, "idempotency store error")
 	}
 
-	// Panic-safe (issue #2869): abort the lease, then re-panic for the
+	// Panic-safe: abort the lease, then re-panic for the
 	// outer RecoveryInterceptor.
 	var resp any
 	var handlerErr error
@@ -659,9 +656,9 @@ func unaryReplayRecord(fp, principal string, resp any, handlerErr error) replayR
 // the recorded status, or the recorded reply re-materialized through the
 // global protobuf registry, with the [GRPCReplayedMetadataKey] response
 // header set. Anything that cannot be replayed faithfully — a record not
-// bound to the calling principal (#5559), another method's record, a
+// bound to the calling principal, another method's record, a
 // not-replayable or undecodable record, an unregistered reply type — gets
-// codes.AlreadyExists, the pre-#5430 answer. The principal check comes
+// codes.AlreadyExists, the earlier answer. The principal check comes
 // first, so an unbound call learns nothing about the record (not even
 // whether it was written for another method).
 func replayUnary(ctx context.Context, result []byte, fp, principal string) (any, error) {
@@ -699,12 +696,12 @@ func markReplayed(ctx context.Context) {
 }
 
 // streamTwoPhase is the [TwoPhaseStore] path of [StreamServerInterceptor]
-// (#5430): a lease, then Complete with no payload, or Abort on a
+// a lease, then Complete with no payload, or Abort on a
 // transient code or a panic. Streams are never replayed, so every
 // non-acquired state is codes.AlreadyExists.
 func streamTwoPhase(srv any, ss grpc.ServerStream, handler grpc.StreamHandler, tp TwoPhaseStore, ck clientKey, ttl time.Duration) error {
 	ctx := ss.Context()
-	key := ck.storeKey() // #5586, see unaryTwoPhase
+	key := ck.storeKey() // See unaryTwoPhase
 	res, err := beginClientKey(ctx, tp, ck, ttl)
 	if err != nil {
 		return status.Error(codes.Internal, "idempotency store error")
@@ -736,7 +733,7 @@ func streamTwoPhase(srv any, ss grpc.ServerStream, handler grpc.StreamHandler, t
 // metadata that may carry multiple values for the same key — for example a
 // gateway that prepends an empty placeholder: ["", "real-key"]. Checking only
 // values[0] would treat such metadata as opt-out, silently bypassing dedup
-// (issue #2457, sec-idem-grpc-01).
+// (sec-idem-grpc-01).
 func firstNonEmpty(values []string) string {
 	for _, v := range values {
 		if v != "" {
@@ -761,7 +758,7 @@ func firstNonEmpty(values []string) string {
 //     returns Aborted on a serialization conflict must release the key so
 //     the same-key retry re-runs, rather than burning the key for the full
 //     TTL and forcing every retry into [codes.AlreadyExists] with no
-//     committed side effect (issue #3307).
+//     committed side effect.
 func isTransientCode(c codes.Code) bool {
 	switch c {
 	case codes.Internal, codes.Unavailable, codes.DeadlineExceeded, codes.ResourceExhausted, codes.Aborted:
@@ -774,7 +771,7 @@ func isTransientCode(c codes.Code) bool {
 // clientConfig holds the optional configuration for
 // [GRPCUnaryClientInterceptor], assembled from the [ClientOption]
 // varargs. The zero value forwards only the raw idempotency key —
-// exactly the pre-#4202 behavior — so an unconfigured interceptor is a
+// exactly the earlier behavior — so an unconfigured interceptor is a
 // drop-in for the old no-arg form.
 type clientConfig struct {
 	// userScopeKey is the per-deployment HMAC key used to derive the
@@ -791,7 +788,7 @@ type clientConfig struct {
 type ClientOption func(*clientConfig)
 
 // WithUserScopeKey enables cross-end-user idempotency isolation over the
-// gRPC hop (issue #4202) by giving the client interceptor a per-deployment
+// gRPC hop by giving the client interceptor a per-deployment
 // keying secret. When set (non-empty) AND the outbound context carries an
 // authenticated end-user identity ([authn.UserIDFromContext]), every
 // idempotency-key-bearing RPC also forwards a non-reversible HMAC-SHA256
@@ -801,11 +798,11 @@ type ClientOption func(*clientConfig)
 // raw key behind a shared calling service no longer collide.
 //
 // The token is also what lets the receiving [UnaryServerInterceptor]
-// REPLAY a completed call to a retry (#5430): it records the outcome
+// REPLAY a completed call to a retry: it records the outcome
 // bound to (calling service, token) and replays it only to that same
 // principal. Without the token a completed duplicate gets
 // [codes.AlreadyExists], never a replay, because the key would be shared
-// by every end user this client forwards (#5559).
+// by every end user this client forwards.
 //
 // Reuse an EXISTING per-deployment secret rather than minting a new
 // required one — the inter-service auth signing key (the bytes behind
@@ -841,10 +838,10 @@ func WithUserScopeKey(key []byte) ClientOption {
 //   - The interceptor never rejects or retries an RPC; it is
 //     purely additive. Failures in the RPC itself propagate unchanged.
 //
-// End-user scoping (opt-in, issue #4202): pass [WithUserScopeKey] to
+// End-user scoping (opt-in): pass [WithUserScopeKey] to
 // ALSO forward a non-reversible end-user scope token whenever an
 // authenticated end-user ([authn.UserIDFromContext]) is on ctx. Without
-// that option the interceptor behaves exactly as it did before #4202
+// that option the interceptor behaves exactly as it did before this option existed
 // (raw key only) — the varargs are additive, so an existing
 // `GRPCUnaryClientInterceptor()` call site is unaffected.
 //
@@ -853,7 +850,7 @@ func WithUserScopeKey(key []byte) ClientOption {
 //	conn, err := grpc.NewClient(target,
 //	    grpc.WithChainUnaryInterceptor(
 //	        idempotency.GRPCUnaryClientInterceptor(
-//	            idempotency.WithUserScopeKey(intersvcAuthKeyBytes), // opt-in #4202
+//	            idempotency.WithUserScopeKey(intersvcAuthKeyBytes), // opt-in
 //	        ),
 //	        resilience.UnaryClientInterceptor(breaker, retry),
 //	    ),
@@ -879,7 +876,7 @@ func GRPCUnaryClientInterceptor(opts ...ClientOption) grpc.UnaryClientIntercepto
 			// Upsert rather than append: if a prior interceptor or calling code
 			// already set idempotency-key in the outgoing metadata, AppendToOutgoingContext
 			// would add a second value and the server reads values[0] (the OLD key),
-			// silently ignoring the context-propagated key (issue #2440, idem-grpc-02).
+			// silently ignoring the context-propagated key (idem-grpc-02).
 			// Instead, copy the existing outgoing metadata and call Set which replaces
 			// any prior idempotency-key values with exactly one entry.
 			md, ok := metadata.FromOutgoingContext(ctx)
@@ -889,7 +886,7 @@ func GRPCUnaryClientInterceptor(opts ...ClientOption) grpc.UnaryClientIntercepto
 				md = md.Copy()
 			}
 			md.Set(GRPCMetadataKey, key)
-			// #4202: when a per-deployment keying secret is configured and an
+			// when a per-deployment keying secret is configured and an
 			// authenticated end-user is present, forward the non-reversible
 			// end-user scope token ALONGSIDE the raw key. The raw uid never
 			// hits the wire — only its HMAC — preserving the privacy posture
@@ -908,7 +905,7 @@ func GRPCUnaryClientInterceptor(opts ...ClientOption) grpc.UnaryClientIntercepto
 }
 
 // deriveUserScopeToken returns the wire-safe end-user scope token for the
-// (uid, rawKey) pair under the per-deployment HMAC key (issue #4202).
+// (uid, rawKey) pair under the per-deployment HMAC key.
 //
 // The token is HMAC-SHA256 over a length-framed (uid, rawKey) message,
 // base64url-encoded (no padding, so it is a valid gRPC metadata value and

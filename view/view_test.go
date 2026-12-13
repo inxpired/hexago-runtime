@@ -174,11 +174,11 @@ func TestFixtures_PageWantHasDoctype(t *testing.T) {
 }
 
 // TestEveryNodeKindHasConformanceFixture is the dual-backend parity backstop
-// introduced to close #778 / #1043 and hardened in #1107. It asserts that
+// introduced to close the silent-drift scenario and then hardened. It asserts that
 // each first-class, standalone Node kind has at least one entry in Fixtures()
 // — meaning every conformancetest.Run backend must produce byte-identical
 // output for that kind. Adding a new kind without a fixture causes this test
-// to fail immediately, preventing the silent-drift scenario that #778 described.
+// to fail immediately, preventing the silent-drift scenario.
 //
 // The set covers ALL sealed kinds that are independently renderable (every
 // type implementing node() except Page and Fragment). Page is covered by the
@@ -190,7 +190,7 @@ func TestFixtures_PageWantHasDoctype(t *testing.T) {
 // Paragraph, Heading, List, Form, Link, Button, and Modal — so that
 // depth-≥2 kinds like Inline (which lives as a child of Paragraph.Children)
 // are detected and marked as covered even if no fixture puts them at
-// depth 1. Closes #1107.
+// depth 1.
 func TestEveryNodeKindHasConformanceFixture(t *testing.T) {
 	// Build a set of every Go type that appears anywhere in the fixture tree.
 	// scan recurses into all container node types so depth-≥2 kinds are found.
@@ -263,7 +263,7 @@ func TestEveryNodeKindHasConformanceFixture(t *testing.T) {
 	// type implementing node() except Page (covered by ModePage fixtures) and
 	// Fragment (the fixture wrapper itself). Generated from ir.go by
 	// reflect.TypeFor; extend this list when a new kind is added to ir.go.
-	// Closes #1107: replaces the prior 17-kind partial list.
+	// replaces the prior 17-kind partial list.
 	//
 	// Pagination / FilterBar / EmptyState / LoadingState are intentionally
 	// absent: those four were demoted out of the IR to Tier-2 builders

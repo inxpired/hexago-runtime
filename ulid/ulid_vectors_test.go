@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// #5459: fixed vectors from the ULID spec example
+// fixed vectors from the ULID spec example
 // 01ARZ3NDEKTSV4RRFFQ69G5FAV (timestamp 1469922850259 ms).
 func TestEncodeTimestamp_SpecVector(t *testing.T) {
 	var dst [10]byte
@@ -83,7 +83,7 @@ func withEntropy(t *testing.T, r io.Reader) {
 	})
 }
 
-// #5459: the error path is exercised for real.
+// the error path is exercised for real.
 func TestNewWithError_SurfacesEntropyError(t *testing.T) {
 	want := errors.New("no entropy")
 	withEntropy(t, errReader{want})

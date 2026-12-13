@@ -102,7 +102,7 @@ func parseTimestampString(s string, layouts []string) (time.Time, error) {
 //
 //   - int64 — passed through unchanged. Source column is INT / BIGINT.
 //   - int / int32 — converted to int64 and passed through unchanged
-//     (issue #3930). Source column is a smaller integer type — e.g.
+//     Source column is a smaller integer type — e.g.
 //     SMALLINT / MEDIUMINT scanned as int32, or a driver that scans
 //     INT columns into a plain int rather than int64.
 //   - float64 — interpreted as a major-unit (dollar/rupiah) amount and
@@ -112,10 +112,10 @@ func parseTimestampString(s string, layouts []string) (time.Time, error) {
 //     "1.005" both yield 101. Source column is FLOAT / DOUBLE storing
 //     dollars/rupiah; this is the legacy schema's "decimal stored as
 //     float" pattern.
-//   - float32 — rounded by the same rule as float64 (issue #3930). When
+//   - float32 — rounded by the same rule as float64. When
 //     the shortest decimal representation at float32 precision has three
 //     or more fractional digits, that form is rounded, so float32(1.005)
-//     also yields 101 (issue #5924). Otherwise the exact stored value is
+//     also yields 101. Otherwise the exact stored value is
 //     rounded, because at large magnitudes the shortest float32 form
 //     drops cents the column holds (float32(1500000.125) shortens to
 //     1500000.1) and above 2^24 it can name a different integer. Source
@@ -181,7 +181,7 @@ func CoerceMoney(row map[string]any, col string) (int64, error) {
 	case float32:
 		// The shortest 32-bit form is used only when it has a third
 		// fractional digit to round on: widened to float64, float32(1.005)
-		// reads 1.00499999523... and rounds down (#5924). A shorter 32-bit
+		// reads 1.00499999523... and rounds down. A shorter 32-bit
 		// form can drop digits the value holds exactly (1500000.125 reads
 		// 1500000.1, 123456792 reads 123456790), so those keep 64 bits.
 		f := float64(x)
@@ -211,7 +211,7 @@ var ErrMoneyOverflow = errors.New("sqlimport: money value overflows int64")
 // SHORTEST decimal representation that round-trips to f
 // (strconv.FormatFloat 'f'/-1) and routing it through parseMoneyString.
 // That makes the float64 and string paths of CoerceMoney apply the SAME
-// rounding rule on the same decimal digits (issue #3426): rounding the
+// rounding rule on the same decimal digits: rounding the
 // binary value arithmetically gave CoerceMoney(float64 1.005) = 100
 // while CoerceMoney("1.005") = 101, because IEEE-754 stores 1.005 as
 // slightly less than 1.005 — the shortest decimal representation
@@ -261,7 +261,7 @@ func parseMoneyString(s string) (int64, error) {
 		return 0, nil
 	}
 	// Detect a LEADING sign first, then strip the currency label, so
-	// "-$12.50" / "-Rp 5.000" parse as negatives (#5452). A sign after the
+	// "-$12.50" / "-Rp 5.000" parse as negatives. A sign after the
 	// label ("$-12.50", "Rp -5.000") is still honoured, but only one sign
 	// is ever consumed: "-$-5" leaves a stray '-' that fails the digit
 	// check below instead of double-negating.
@@ -311,8 +311,8 @@ func parseMoneyString(s string) (int64, error) {
 		fractional = true
 	case commaCount == 1 && dotCount == 0:
 		idx := strings.Index(s, ",")
-		// Disambiguate decimal-comma from thousands grouping (issue
-		// #3459): a single comma followed by EXACTLY three characters,
+		// Disambiguate decimal-comma from thousands grouping: a single comma
+		// followed by EXACTLY three characters,
 		// with at least one character before it ("1,350", "$12,500"),
 		// reads as a US-style thousands group — the old unconditional
 		// fractional reading silently shrank "$1,350" to 135 minor
@@ -397,7 +397,7 @@ func parseMoneyString(s string) (int64, error) {
 	// round-up, and for 1-2 byte fractions strconv.ParseInt below would
 	// accept a stray sign ("12.-5" → frac -5 → 1195 minor units, "1.-"
 	// pads to "-0") returning a plausible-but-wrong int64 with nil
-	// error (#5453).
+	// error.
 	for i, b := range []byte(fracPart) {
 		if b < '0' || b > '9' {
 			return 0, fmt.Errorf("sqlimport: parse money %q: non-digit byte at fractional position %d", original, i)

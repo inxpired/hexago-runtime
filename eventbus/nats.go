@@ -32,8 +32,7 @@ import (
 // false) NewNATS attaches `nats.RetryOnFailedConnect(true)` +
 // `nats.MaxReconnects(-1)` so a NATS that is *down at boot* yields a
 // usable (initially-disconnected) bus that reconnects in the
-// background, rather than an error. This is the degrade-and-report
-// contract the dependency-aware /readyz NATS check (#364, #1173) is
+// background, rather than an error. This is the degrade-and-report contract the dependency-aware /readyz NATS check is
 // built around: the service still boots, serves
 // `/healthz`=200 (process is live), and `bus.HealthCheck("nats")`
 // reports the connection red on `/readyz` (503) until NATS recovers —
@@ -51,7 +50,7 @@ import (
 // [TenantAuthHeader]. The plaintext [TenantIDHeader] is NOT written in
 // signed mode — it would be redundant (the consumer reads only the verified
 // JWT) and would expose the tenant ID in cleartext to any actor with '>'
-// subscribe rights on the cluster (sec-eventbus-01 / #2451).
+// subscribe rights on the cluster.
 // The consumer verifies the token's signature and expiry and extracts
 // the tenant from the verified claims. This mirrors the verified JWT
 // path already used on the HTTP and gRPC transports
@@ -81,7 +80,7 @@ type NATSConfig struct {
 	QueueGroup string
 
 	// HandlerTimeout bounds how long one delivery's handlers may run
-	// (#5420). Every dispatch runs under a context that expires after
+	// Every dispatch runs under a context that expires after
 	// HandlerTimeout — or earlier, when the publisher's propagated
 	// deadline ([DeadlineHeader]) is sooner — so a handler stalled on a
 	// downstream cannot block its subscription forever. Without it a
@@ -90,7 +89,7 @@ type NATSConfig struct {
 	// messages silently, and on JetStream it stalled the consumer.
 	//
 	// Zero means [DefaultHandlerTimeout]; a negative value disables the
-	// bus-imposed bound (the pre-#5420 behaviour). The bound only works
+	// bus-imposed bound (the earlier behaviour). The bound only works
 	// for handlers that honour ctx: Go cannot pre-empt a goroutine, so a
 	// handler that ignores cancellation still blocks the subscription.
 	// A handler that runs out its budget returns a transient error — on
@@ -99,7 +98,7 @@ type NATSConfig struct {
 	// Sizing: keep it below the consumer-idempotency in-flight lease
 	// (idempotency.DefaultConsumerLease, 5m), or a redelivery can
 	// re-acquire the key while the first attempt is still running. It may
-	// exceed [JetStreamConfig.AckWait] (#5553): while a durable delivery's
+	// exceed [JetStreamConfig.AckWait]: while a durable delivery's
 	// handlers run, the consumer sends InProgress every AckWait/2 up to
 	// HandlerTimeout, so the broker does not redeliver a running handler.
 	// With the bound disabled the heartbeat lasts as long as the handlers
@@ -107,7 +106,7 @@ type NATSConfig struct {
 	HandlerTimeout time.Duration
 
 	// JetStream opts the bus into JetStream-backed raw publishing
-	// (#4562 Phase 2): [NewNATS] provisions the configured stream and
+	// (Phase 2): [NewNATS] provisions the configured stream and
 	// [NATSBus.PublishRaw] publishes through JetStream, returning nil
 	// only on a broker PubAck — the durability gate the transactional
 	// outbox relay marks records delivered against. Nil (the default)
@@ -131,7 +130,7 @@ type NATSConfig struct {
 
 	// TenantTokenRedeliveryHorizon bounds how old a JetStream delivery's
 	// broker store time may be and still be the instant its signed tenant
-	// token is judged at (#5113). A durable delivery is judged at the time
+	// token is judged at. A durable delivery is judged at the time
 	// the broker stored the message, so a late redelivery (a nak backoff,
 	// a retry-later deferral, a consumer restart) keeps its tenant although
 	// its 5-minute token has expired since. The bus reads that store time
@@ -168,7 +167,7 @@ type NATSConfig struct {
 // DefaultTenantTokenRedeliveryHorizon is the longest default
 // [NATSConfig.TenantTokenRedeliveryHorizon]: the derived JetStream
 // redelivery budget is capped at it, and it applies as is when MaxDeliver
-// or HandlerTimeout is unlimited (#5113). With the defaults (MaxDeliver
+// or HandlerTimeout is unlimited. With the defaults (MaxDeliver
 // 100, retry-later naks of up to 1h) the budget exceeds it, so 24h is the
 // horizon a generated project gets.
 const DefaultTenantTokenRedeliveryHorizon = 24 * time.Hour
@@ -228,7 +227,7 @@ type NATSBus struct {
 	queueGroup string // non-empty → QueueSubscribe; empty → Subscribe
 
 	// handlerTimeout is the resolved [NATSConfig.HandlerTimeout]: the
-	// per-dispatch handler budget, 0 when disabled (#5420).
+	// per-dispatch handler budget, 0 when disabled.
 	handlerTimeout time.Duration
 
 	// drainTimeout bounds how long Close waits for the connection to
@@ -238,7 +237,7 @@ type NATSBus struct {
 	// afterward — safe to read without synchronization.
 	//
 	// It is STRICTLY LARGER than the connection's own drain timeout
-	// (#4809): the client's drainConnection goroutine waits up to
+	// the client's drainConnection goroutine waits up to
 	// nc.Opts.DrainTimeout for subscriptions, then flushes for up to
 	// natsDrainFlushBudget, then always closes the connection — so the
 	// connection reaches CLOSED on its own in every case, and this bound
@@ -264,22 +263,22 @@ type NATSBus struct {
 	// warnDegradedOnce gates the per-bus-instance degraded-mode warn so it
 	// fires at most once regardless of how many messages carry a plaintext
 	// TenantIDHeader. Without this guard the warn fires per received message —
-	// a log-flood at multi-tenant throughput (obs-eventbus-01 / #2437).
+	// a log-flood at multi-tenant throughput.
 	warnDegradedOnce sync.Once
 
 	// warnMissingSignedTenantOnce gates the per-bus-instance warn emitted
 	// when intersvcVerifier IS configured but a delivered message carries
 	// no TenantAuthHeader at all. Mirrors warnDegradedOnce's once-per-bus
-	// throttling for the same log-flood reason (#3898, #4000).
+	// throttling for the same log-flood reason.
 	warnMissingSignedTenantOnce sync.Once
 
 	// warnFutureStoreTimeOnce gates the per-bus warn emitted when a
 	// JetStream store time is ahead of the consumer clock by more than the
-	// skew and so is judged at consume time (#5113 follow-up, #5601).
+	// skew and so is judged at consume time.
 	warnFutureStoreTimeOnce sync.Once
 
 	// jsExhaust rate-limits the "delivery attempts exhausted" log per
-	// event and reports what it held back (#5601); jsExhaustClock and
+	// event and reports what it held back; jsExhaustClock and
 	// jsExhaustAfter override its clock and its flush scheduler in tests.
 	jsExhaust      exhaustLogLimiter
 	jsExhaustClock func() time.Time
@@ -307,13 +306,13 @@ type NATSBus struct {
 	jsDone      chan struct{}
 
 	// jsLeaseWarnOnce gates the per-bus warn emitted when the provisioning
-	// lease bucket cannot be used (#5929).
+	// lease bucket cannot be used.
 	jsLeaseWarnOnce sync.Once
 
 	// jsClashes holds, by event name, the durable claims this bus is
 	// refused, and jsUnlabelledSince when a refused event's durable was
 	// first seen without its owner's label (both guarded by mu); the health
-	// check reports the clashes (#5928). jsClaimLocks serializes claims of
+	// check reports the clashes. jsClaimLocks serializes claims of
 	// one unlabelled durable, jsLabelsUnsupported latches on a server that
 	// drops consumer metadata, and jsLookupIsDenied on an account that may
 	// not look consumers up.
@@ -331,7 +330,7 @@ type NATSBus struct {
 var _ Bus = (*NATSBus)(nil)
 
 // DefaultHandlerTimeout is the per-delivery handler budget a [NATSBus]
-// applies when [NATSConfig.HandlerTimeout] is zero (#5420). It equals the
+// applies when [NATSConfig.HandlerTimeout] is zero. It equals the
 // NATS server's default JetStream AckWait, so a handler that runs out its
 // budget is cancelled (and nak'd) no later than the broker would redeliver
 // it anyway, and it sits well below the consumer-idempotency in-flight
@@ -382,7 +381,7 @@ var _ rawPublisher = (*NATSBus)(nil)
 // `internal/runtime/event_registry.go` does this for you when emitted
 // by the per-project registry generator.
 //
-// Boot-resilience (issue #1173): unless cfg.FailFast is set, a NATS
+// Boot-resilience: unless cfg.FailFast is set, a NATS
 // that is unreachable at construction time does NOT produce an error —
 // NewNATS returns a usable, initially-disconnected bus (it reconnects
 // in the background) so the caller can still start its HTTP server and
@@ -391,7 +390,7 @@ var _ rawPublisher = (*NATSBus)(nil)
 //
 // With [NATSConfig.JetStream] set, a boot that cannot provision the stream
 // only because another instance holds its lease, or because the broker was
-// too slow to finish the update (#5929), logs a warning and succeeds.
+// too slow to finish the update, logs a warning and succeeds.
 //
 // Returns a non-nil error when:
 //   - cfg.URL is empty
@@ -408,7 +407,7 @@ func NewNATS(logger *slog.Logger, cfg NATSConfig, registry Registry) (*NATSBus, 
 	if registry == nil {
 		return nil, errors.New("eventbus: registry is required for NATSBus")
 	}
-	// #1995: validate that Caller/Callee service names are provided alongside
+	// validate that Caller/Callee service names are provided alongside
 	// their paired auth components. A missing name means every signed JWT will
 	// use an empty iss/aud claim, causing all verification to fail with a
 	// misleading error rather than a clear configuration error at startup.
@@ -418,13 +417,13 @@ func NewNATS(logger *slog.Logger, cfg NATSConfig, registry Registry) (*NATSBus, 
 	if cfg.IntersvcVerifier != nil && cfg.IntersvcCallee == "" {
 		return nil, errors.New("eventbus: NATSConfig.IntersvcCallee must be non-empty when IntersvcVerifier is set")
 	}
-	// #4562 Phase 2: a JetStream opt-in without a stream name can never
+	// A JetStream opt-in without a stream name can never
 	// provision or publish — a programming error surfaced at
 	// construction, mirroring the URL/registry checks above.
 	if cfg.JetStream != nil && cfg.JetStream.Stream == "" {
 		return nil, errors.New("eventbus: NATSConfig.JetStream.Stream must be non-empty when JetStream is set")
 	}
-	// #5418: a retention the server would reject (dedup window longer
+	// a retention the server would reject (dedup window longer
 	// than MaxAge) is a configuration error, not a boot-time outage.
 	if cfg.JetStream != nil {
 		if err := cfg.JetStream.withDefaults().validate(); err != nil {
@@ -449,7 +448,7 @@ func NewNATS(logger *slog.Logger, cfg NATSConfig, registry Registry) (*NATSBus, 
 		)
 	}
 	// Route the client's async connection-level events through the
-	// structured logger (#3873). Without these, nats.go's zero-value
+	// structured logger. Without these, nats.go's zero-value
 	// defaults apply: Disconnect/Reconnect handlers default to nil (zero
 	// log output on flapping), and the async-error callback defaults to
 	// writing an unstructured line straight to os.Stderr — bypassing the
@@ -506,7 +505,7 @@ func NewNATS(logger *slog.Logger, cfg NATSConfig, registry Registry) (*NATSBus, 
 		b.js = js
 		b.jsCfg = cfg.JetStream.withDefaults()
 		b.tenantTokenHorizon = resolveTenantTokenHorizon(cfg.TenantTokenRedeliveryHorizon, b.jsCfg, b.handlerTimeout)
-		// A HandlerTimeout above AckWait needs no boot warning (#5553):
+		// A HandlerTimeout above AckWait needs no boot warning:
 		// the durable consumer's in-progress heartbeat keeps a running
 		// handler's message from being redelivered, up to the timeout.
 		b.jsConsumers = make(map[string]jetstream.ConsumeContext)
@@ -527,7 +526,7 @@ func NewNATS(logger *slog.Logger, cfg NATSConfig, registry Registry) (*NATSBus, 
 			switch {
 			case errors.Is(err, errJSProvisionDeferred):
 				// Another instance holds the lease, or the broker was too
-				// slow (#5929): the next attempt retries.
+				// slow: the next attempt retries.
 				logger.Warn("eventbus: JetStream stream not provisioned yet — the next publish or consumer bind retries",
 					"stream", b.jsCfg.Stream,
 					"err", err,
@@ -548,7 +547,7 @@ func NewNATS(logger *slog.Logger, cfg NATSConfig, registry Registry) (*NATSBus, 
 // calls append to the in-process handler list under the same
 // subscription.
 //
-// With [NATSConfig.JetStream] configured (#4562), the first
+// With [NATSConfig.JetStream] configured, the first
 // Subscribe instead binds a DURABLE JetStream consumer on the stream
 // (filtered to eventName, explicit-ack): deliveries a downed consumer
 // missed replay on recovery, handler success acks, a transient handler
@@ -557,7 +556,7 @@ func NewNATS(logger *slog.Logger, cfg NATSConfig, registry Registry) (*NATSBus, 
 // naming (queue-group semantics map onto the durable's load-balanced
 // delivery). A durable another queue group or event already owns is
 // refused: the handler receives nothing and [NATSBus.HealthCheck] fails
-// (#5928). A durable deleted while the bus consumes it is not created again,
+// A durable deleted while the bus consumes it is not created again,
 // not even by a later Subscribe: the handler receives nothing and the health
 // check fails until the app is restarted.
 //
@@ -566,7 +565,7 @@ func NewNATS(logger *slog.Logger, cfg NATSConfig, registry Registry) (*NATSBus, 
 // LocalBus's contract). Treat this as configuration: a misconfigured
 // connection should fail in NewNATS, not here.
 //
-// #4257: mirrors Publish's registry-backed typo guard on the subscribe
+// mirrors Publish's registry-backed typo guard on the subscribe
 // side — if eventName isn't present in the
 // LocalRegistry's Names() a warning is logged so a typo'd event name in
 // a Subscribe call doesn't silently sit listening on a subject nothing
@@ -587,7 +586,7 @@ func (b *NATSBus) Subscribe(eventName string, h Handler) {
 	}
 	b.handlers[eventName] = append(b.handlers[eventName], h)
 	if b.js != nil {
-		// JetStream durable-consumer path (#4562): the first
+		// JetStream durable-consumer path: the first
 		// Subscribe for an event binds a DURABLE consumer with explicit
 		// ack instead of a core subscription — a handler that was down
 		// during delivery replays on recovery, a nil-returning handler
@@ -651,7 +650,7 @@ func (b *NATSBus) Subscribe(eventName string, h Handler) {
 // keeps the broadcast subscription for the same reason. On a bus with no
 // queue group configured, this is identical to Subscribe.
 //
-// JetStream composition (#4562): on a JetStream-configured bus this
+// JetStream composition: on a JetStream-configured bus this
 // method deliberately STAYS a core-NATS LIVE subscription — fan-out, no
 // durable replay — rather than binding a durable consumer. A replayed
 // announcement has no waiter left to resolve (the blocked request either
@@ -721,18 +720,17 @@ func (b *NATSBus) SubscribeBroadcast(eventName string, h Handler) {
 // this producer span — yielding a coherent trace tree across pub/sub
 // hops. Before [tracing.Init] runs, both span + inject are no-ops.
 //
-// #4258 (survivor of dupe #4259): if ctx is already Done (deadline
-// passed / explicitly cancelled) when Publish is called, the publish is
-// skipped entirely — no span is started, nc.PublishMsg is never
-// invoked, a Warn is logged, and Publish returns nil. This mirrors
-// [LocalBus.Publish]'s already-expired-context fail-fast (#3889) so
+// If ctx is already Done (deadline passed / explicitly cancelled) when
+// Publish is called, the publish is skipped entirely — no span is started,
+// nc.PublishMsg is never invoked, a Warn is logged, and Publish returns nil.
+// This mirrors [LocalBus.Publish]'s already-expired-context fail-fast so
 // identical application code behaves the same regardless of which Bus
 // implementation is wired, instead of NATSBus silently publishing a
 // message whose consumer-side deadline (propagated via injectDeadline)
 // is already expired on arrival. Like LocalBus, inside an ambient
 // txmanager transaction the skip returns the ctx error instead of nil,
 // so the transaction rolls back rather than committing its write
-// without the event (#5416).
+// without the event.
 func (b *NATSBus) Publish(ctx context.Context, event DomainEvent) error {
 	name := event.EventName()
 
@@ -769,16 +767,16 @@ func (b *NATSBus) Publish(ctx context.Context, event DomainEvent) error {
 		Header:  nats.Header{},
 	}
 	tracing.Inject(ctx, natsHeaderCarrier(msg.Header))
-	// Deadline propagation (#344): when the publisher's ctx has a
+	// Deadline propagation: when the publisher's ctx has a
 	// deadline, serialize it into the envelope so the consumer-side
 	// handler runs under the same budget. No-op when ctx has no
 	// deadline (existing pre-deadline-propagation behavior).
 	injectDeadline(ctx, msg.Header)
-	// Issue #1117: carry the request-scoped tenant ID across the NATS
+	// carry the request-scoped tenant ID across the NATS
 	// hop so consumer-side handlers see the same tenant claim as the
 	// synchronous HTTP/gRPC path. No-op when ctx has no tenant claim.
 	injectTenantID(ctx, msg.Header)
-	// Issue #3407: carry the request-scoped i18n locale across the NATS
+	// carry the request-scoped i18n locale across the NATS
 	// hop so a consumer-side handler calling i18n.TC resolves the same
 	// locale it would on the in-process LocalBus path (tenant + deadline
 	// already propagate; locale did not). No-op when ctx has no locale
@@ -798,7 +796,7 @@ func (b *NATSBus) Publish(ctx context.Context, event DomainEvent) error {
 		}); ok {
 			tok, err = ts.SignWithTenantID(ctx, b.intersvcCaller, b.intersvcCallee, tenantID)
 		} else {
-			// #1996: the signer does not implement SignWithTenantID, so the
+			// the signer does not implement SignWithTenantID, so the
 			// tenant ID carried in ctx will NOT be embedded in the JWT. Log a
 			// loud warning so operators know tenant propagation is degraded on
 			// this hop. Use SignWithTenantID-capable signers (e.g.
@@ -816,8 +814,8 @@ func (b *NATSBus) Publish(ctx context.Context, event DomainEvent) error {
 			return wrapped
 		}
 		msg.Header.Set(TenantAuthHeader, tok)
-		// sec-eventbus-01 / #2451: strip the redundant plaintext TenantIDHeader
-		// that injectTenantID set above. In signed mode the consumer-side
+		// Strip the redundant plaintext TenantIDHeader that injectTenantID set above.
+		// In signed mode the consumer-side
 		// extractVerifiedTenantID ignores the plaintext header and reads only
 		// the verified JWT — so carrying both gives zero benefit and leaks the
 		// tenant ID in cleartext to any actor with '>' subscribe rights on the
@@ -835,12 +833,12 @@ func (b *NATSBus) Publish(ctx context.Context, event DomainEvent) error {
 }
 
 // PublishRaw implements the transactional outbox's raw transport seam
-// ([github.com/inxpired/hexago-runtime/outbox.RawPublisher]; #4562):
+// ([github.com/inxpired/hexago-runtime/outbox.RawPublisher]):
 // it sends already-serialized payload bytes to
 // subject VERBATIM — no registry decode, no re-marshal — re-attaching
 // the headers captured at enqueue time (tenant claim, W3C traceparent,
-// request locale; the outbox no longer captures the request deadline,
-// #5117). The generated outboxRelayPublisher shim type-asserts
+// request locale; the outbox no longer captures the request deadline).
+// The generated outboxRelayPublisher shim type-asserts
 // for this method and, once a project's transport bus is a *NATSBus
 // (e.g. after `hexago make eventbus --backend nats`), routes every
 // relay-drained publish through this native path automatically — no
@@ -873,10 +871,10 @@ func (b *NATSBus) Publish(ctx context.Context, event DomainEvent) error {
 // error, which the outbox relay treats as a failed attempt: the record
 // stays durable and is retried, never marked delivered. A publish to one
 // of the bus's own [JetStreamConfig.Subjects] that gets no stream
-// response first re-provisions the stream and retries once (#5417): the
+// response first re-provisions the stream and retries once: the
 // stream was deleted, or another replica stripped the subject, after this
 // bus cached it as ready. Provisioning that cannot finish because another
-// instance holds the stream's lease (#5929, see [JetStreamConfig]) is
+// instance holds the stream's lease (see [JetStreamConfig]) is
 // returned as an error too, so the record is retried. Without
 // JetStream the publish is core-NATS fire-and-forget (buffer acceptance
 // only), preserving the pre-JetStream contract.
@@ -940,7 +938,7 @@ func (b *NATSBus) PublishRaw(ctx context.Context, subject string, payload []byte
 			// No stream captures a subject this bus provisioned: the cached
 			// ready flag is stale (the stream was deleted, or an old replica
 			// rewrote its subject list). Re-provision — which merges this
-			// bus's subjects back in — and retry once (#5417). Nothing was
+			// bus's subjects back in — and retry once. Nothing was
 			// stored by the failed attempt, and the record's Nats-Msg-Id
 			// dedups the retry regardless.
 			b.resetJetStreamReady()
@@ -963,14 +961,14 @@ func (b *NATSBus) PublishRaw(ctx context.Context, subject string, payload []byte
 // errTenantAuthRejected marks a delivery whose signed tenant claim
 // ([TenantAuthHeader]) is present but fails verification — tampered,
 // wrong key or audience, unknown issuer, or expired. dispatchWire wraps it
-// together with [errPermanentDelivery]: the handlers never run (#5113) and
+// together with [errPermanentDelivery]: the handlers never run and
 // a JetStream consumer Terms the message, because redelivering identical
 // bytes can never verify.
 var errTenantAuthRejected = errors.New("eventbus: tenant auth verification failed")
 
 // tenantVerifierAt is the optional verifier capability the bus prefers on
 // the durable path: verify the token's temporal claims at a given instant
-// (intersvcauth.JWTVerifier.VerifyFullAt, #5113).
+// (intersvcauth.JWTVerifier.VerifyFullAt).
 //
 // The bus only ever passes a real instant: the broker's store time for a
 // JetStream delivery (bounded by [NATSBus.boundStoreTime]: never older
@@ -996,7 +994,7 @@ func (b *NATSBus) storeTimeHorizon() time.Duration {
 }
 
 // boundStoreTime decides whether a JetStream store time may be the
-// instant a signed tenant token is judged at (#5113 follow-up). The store
+// instant a signed tenant token is judged at. The store
 // time is parsed from the delivery's reply subject; nats-server builds it,
 // but nothing ties a delivered message to the server, so a principal
 // allowed to publish to the consumer's inbox can put any timestamp there
@@ -1040,8 +1038,8 @@ type tenantVerifierFull interface {
 //     log a Warn (once) and return ctx unchanged — the publisher had no
 //     tenant. If the token is PRESENT but fails verification (tampered,
 //     wrong key/audience/issuer, expired), return an error wrapping
-//     errTenantAuthRejected: the delivery must not run tenantless (#5113;
-//     before, it logged a Warn and dispatched every handler without a
+//     errTenantAuthRejected: the delivery must not run tenantless
+//     (before, it logged a Warn and dispatched every handler without a
 //     tenant, and JetStream then acked the message).
 //
 //  2. No verifier, but plaintext header present: use the plaintext
@@ -1078,7 +1076,7 @@ func (b *NATSBus) extractVerifiedTenantID(ctx context.Context, headers nats.Head
 			// invisible. Warn at most ONCE per bus instance, mirroring
 			// warnDegradedOnce below, so a genuinely tenant-less publisher
 			// (the common case) doesn't flood the log pipeline at
-			// throughput (#3898, #4000).
+			// throughput.
 			b.warnMissingSignedTenantOnce.Do(func() {
 				b.logger.WarnContext(ctx, "eventbus: NATS message has no signed tenant header though IntersvcVerifier is configured — tenant context NOT propagated; this is expected when the publisher had no tenant, but also fires if the publisher's IntersvcSigner is unconfigured (mixed-rollout misconfiguration)",
 					"event", eventName,
@@ -1164,7 +1162,7 @@ func (b *NATSBus) extractVerifiedTenantID(ctx context.Context, headers nats.Head
 	// Warn at most ONCE per bus instance so operators know the hop is
 	// unauthenticated without flooding the log pipeline at multi-tenant
 	// throughput. warnDegradedOnce ensures this fires exactly once across
-	// all messages received by this NATSBus (obs-eventbus-01 / #2437).
+	// all messages received by this NATSBus.
 	// In production, configure NATSConfig.IntersvcSigner + IntersvcVerifier
 	// to use the signed JWT path instead.
 	b.warnDegradedOnce.Do(func() {
@@ -1231,11 +1229,11 @@ const (
 // Any in-flight subscriptions are flushed first; pending publishes block
 // up to the connection's drain timeout. Returns [ErrDrainSkipped] (wrapped,
 // naming the status) when the connection was not CONNECTED and so nothing
-// could be drained (#4812), the connection-level
+// could be drained, the connection-level
 // error from Drain when it fails, the drain error the client recorded
 // when the connection reached CLOSED after a drain that did NOT finish
 // (wrapping [nats.ErrDrainTimeout] — in-flight subscriptions were cut
-// off, #4809), or a timeout error when the connection never reaches
+// off), or a timeout error when the connection never reaches
 // CLOSED within the outer bound.
 //
 // CLOSED alone is not evidence of a clean drain: the client closes the
@@ -1245,7 +1243,7 @@ const (
 // unrelated error from earlier in the connection's life is not reported
 // as a drain failure.
 func (b *NATSBus) Close() error {
-	// #4562: stop JetStream durable consumers (and any pending
+	// stop JetStream durable consumers (and any pending
 	// rebind loops) BEFORE draining the connection, so no consume
 	// callback races the drain. No-op without a JetStream config.
 	b.stopJetStreamConsumers()
@@ -1258,7 +1256,7 @@ func (b *NATSBus) Close() error {
 	// ErrConnectionReconnecting (after closing it), and a DISCONNECTED one
 	// with reconnects disabled would only time out against a server that is
 	// gone. Close it here and say what happened, in a classifiable error
-	// (#4812). CLOSED falls through to Drain's own ErrConnectionClosed;
+	// CLOSED falls through to Drain's own ErrConnectionClosed;
 	// DRAINING_* means a concurrent Close already owns the drain.
 	if st := b.nc.Status(); st != nats.CONNECTED && st != nats.CLOSED && !isDrainingStatus(st) {
 		b.nc.Close()
@@ -1284,7 +1282,7 @@ func (b *NATSBus) Close() error {
 	//     path this method defends against.
 	// Close called while the connection is already RECONNECTING never
 	// reaches this snapshot: the status guard above returns ErrDrainSkipped
-	// first (#4812).
+	// first.
 	before := b.nc.LastError()
 
 	if err := b.nc.Drain(); err != nil {
@@ -1314,7 +1312,7 @@ func (b *NATSBus) Conn() *nats.Conn { return b.nc }
 // HealthCheck returns a [healthz.Check] that reports NATS connection
 // health and, under JetStream, fails while a subscriber of this bus is
 // refused its durable consumer because another queue group or event owns
-// that name (#5928), and from the moment the bus learns that a durable it
+// that name, and from the moment the bus learns that a durable it
 // consumed was deleted (see [JetStreamConfig]) until the app is restarted. The returned check is suitable for registration
 // with healthz.Registry:
 //
@@ -1362,7 +1360,7 @@ type natsHealthCheck struct {
 // Name returns the registered label of this health check (used by the healthz registry to identify the probe).
 func (c natsHealthCheck) Name() string { return c.name }
 
-// Probe returns an error if the NATS connection is not in the CONNECTED state, if a JetStream subscriber's durable consumer was deleted while the bus consumed it, or if one is refused its durable consumer (#5928).
+// Probe returns an error if the NATS connection is not in the CONNECTED state, if a JetStream subscriber's durable consumer was deleted while the bus consumed it, or if one is refused its durable consumer.
 func (c natsHealthCheck) Probe(ctx context.Context) error {
 	if c.nc == nil {
 		return errors.New("nats.Conn is nil")
@@ -1395,7 +1393,7 @@ func (b *NATSBus) makeMsgHandler(eventName string) nats.MsgHandler {
 // or CONNECTING). Such a connection cannot be drained: the client's
 // Drain() (nats.go v1.53.1) refuses a connecting/reconnecting connection
 // with its bare ErrConnectionReconnecting after closing it, so in-flight
-// deliveries and reconnect-buffered publishes are dropped. Before #4812
+// deliveries and reconnect-buffered publishes are dropped. Before this sentinel existed,
 // Close surfaced that as "eventbus: drain: nats: connection reconnecting"
 // — an error, not nil, but one that named neither the status nor the
 // consequence, and one the generated main then discarded with `_ =`.
@@ -1408,7 +1406,7 @@ var ErrDrainSkipped = errors.New("eventbus: drain skipped: connection was not co
 // on redelivery — undecodable bytes, or an enqueue-time deadline that
 // had already expired on arrival. The core-NATS path ignores the
 // distinction (fire-and-forget); the JetStream durable-consumer path
-// (#4562) branches on it: a permanent failure is Term'd (never
+// branches on it: a permanent failure is Term'd (never
 // redelivered — retrying identical bytes forever is a poison loop) while
 // a transient handler error is Nak'd for redelivery.
 var errPermanentDelivery = errors.New("permanent delivery failure")
@@ -1424,17 +1422,17 @@ var errPermanentDelivery = errors.New("permanent delivery failure")
 // Returns nil when every handler succeeded; an error wrapping
 // [errPermanentDelivery] for the never-succeeds cases (decode failure,
 // deadline already expired on arrival, a signed tenant claim that fails
-// verification — #5113); the joined handler error otherwise (transient —
+// verification); the joined handler error otherwise (transient —
 // a redelivery may succeed).
 //
 // storedAt is when the broker durably stored the message (JetStream
 // metadata); zero for a live core-NATS delivery. It is the instant the
-// signed tenant token's expiry is judged at (#5113).
+// signed tenant token's expiry is judged at.
 //
 // Handler panics are recovered (matching [LocalBus.callHandler]'s
 // contract) so a panicking handler does not terminate the subscription
 // goroutine or skip sibling handlers — the panic is converted to an
-// error, logged, and joined with any other failures. Issue #1015.
+// error, logged, and joined with any other failures.
 func (b *NATSBus) dispatchWire(eventName string, header nats.Header, data []byte, storedAt time.Time) error {
 	// Extract W3C Trace Context from message
 	// headers (no-op when headers absent — falls back to a fresh
@@ -1462,13 +1460,13 @@ func (b *NATSBus) dispatchWire(eventName string, header nats.Header, data []byte
 		carrier.Set(traceparentHeader, "")
 	}
 	ctx := tracing.Extract(context.Background(), carrier)
-	// Deadline propagation (#344): inherit the publisher's
+	// Deadline propagation: inherit the publisher's
 	// deadline when one was carried on the envelope. Already-
 	// expired deadlines yield an immediately-cancelled ctx so
 	// stale messages fail fast without dispatching handlers.
 	ctx, cancel := extractDeadline(ctx, header, b.logger)
 	defer cancel()
-	// #5420: bound every dispatch by the bus handler timeout. Nested
+	// bound every dispatch by the bus handler timeout. Nested
 	// deadlines take the earlier one, so this also clamps a far-off
 	// header deadline; an already-expired header deadline still wins and
 	// is classified permanent below. A dispatch with no header deadline
@@ -1479,17 +1477,17 @@ func (b *NATSBus) dispatchWire(eventName string, header nats.Header, data []byte
 		ctx, cancelTimeout = context.WithTimeoutCause(ctx, b.handlerTimeout, errHandlerTimeout)
 		defer cancelTimeout()
 	}
-	// Issue #1117: restore the request-scoped tenant ID.
+	// restore the request-scoped tenant ID.
 	// When an IntersvcVerifier is configured, verify the signed JWT in
 	// TenantAuthHeader and extract the tenant from its claims — the
 	// plaintext TenantIDHeader is ignored to prevent forged-header
 	// injection. When no verifier is configured, fall back to the
 	// plaintext TenantIDHeader (backward-compatible) and emit a Warn
-	// so operators know the hop is unauthenticated. #5113: a token that
+	// so operators know the hop is unauthenticated. A token that
 	// is present but fails verification rejects the delivery below; its
 	// expiry is judged at storedAt on the durable path.
 	ctx, tenantErr := b.extractVerifiedTenantID(ctx, header, eventName, storedAt)
-	// Issue #3407: restore the request-scoped i18n locale carried on
+	// restore the request-scoped i18n locale carried on
 	// the envelope so a handler calling i18n.TC resolves the publishing
 	// request's locale — not the consumer process default. No-op when
 	// the header is absent (the consumer falls back to its own default,
@@ -1498,7 +1496,7 @@ func (b *NATSBus) dispatchWire(eventName string, header nats.Header, data []byte
 	ctx, span := tracing.StartSpan(ctx, "eventbus.consume "+eventName)
 	defer span.End()
 
-	// #5113: never run handlers tenantless for a message whose signed
+	// never run handlers tenantless for a message whose signed
 	// tenant claim failed verification. Before, the claim was dropped
 	// with a Warn, every handler ran without a tenant, and a JetStream
 	// consumer then acked the message for good. Permanent: identical
@@ -1515,7 +1513,7 @@ func (b *NATSBus) dispatchWire(eventName string, header nats.Header, data []byte
 		return fmt.Errorf("eventbus: %q: %w: %w", eventName, tenantErr, errPermanentDelivery)
 	}
 
-	// Issue #1615: fail-fast guard — if the propagated deadline has
+	// fail-fast guard — if the propagated deadline has
 	// ALREADY expired by the time the consumer processes the message,
 	// skip dispatch entirely. The ctx was cancelled by extractDeadline
 	// (past-deadline → immediately-cancelled context), so ctx.Err()
@@ -1558,7 +1556,7 @@ func (b *NATSBus) dispatchWire(eventName string, header nats.Header, data []byte
 		}
 	}
 	if errors.Is(context.Cause(ctx), errHandlerTimeout) {
-		// #5420: name the bus bound, so a cancelled handler is not
+		// name the bus bound, so a cancelled handler is not
 		// mistaken for a publisher deadline. Transient: JetStream naks it.
 		b.logger.WarnContext(ctx, "eventbus: NATS handlers exceeded the bus handler timeout — context cancelled",
 			"event", eventName,
@@ -1568,7 +1566,7 @@ func (b *NATSBus) dispatchWire(eventName string, header nats.Header, data []byte
 	}
 	joined := errors.Join(errs...)
 	if onlyRetryLater(joined) {
-		// #5116: every non-nil outcome is a retry-later (an in-flight
+		// every non-nil outcome is a retry-later (an in-flight
 		// duplicate deferred by idempotency.ConsumerWrap). Nothing failed:
 		// log at Debug and keep the span out of the error state. The
 		// joined error is still returned so the JetStream path naks it
@@ -1594,13 +1592,13 @@ func (b *NATSBus) dispatchWire(eventName string, header nats.Header, data []byte
 // callNATSHandler invokes a single NATS handler with panic recovery.
 // A panicking handler is converted to an error (matching
 // [LocalBus.callHandler]'s contract) so the subscription goroutine
-// survives and sibling handlers still execute. Issue #1015.
+// survives and sibling handlers still execute.
 //
 // The recovered value's Go type is logged/returned (via %T), never the
 // value itself (%v) — a panic payload built from decoded event data can
 // carry PII, and serializing it into logs/errors would reintroduce the
-// leak #1682 closed on the HTTP and gRPC recovery paths
-// (middleware, grpcserver). See issue #3853.
+// leak that was closed on the HTTP and gRPC recovery paths
+// (middleware, grpcserver).
 func (b *NATSBus) callNATSHandler(ctx context.Context, h Handler, ev DomainEvent, eventName string, index int) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -1615,7 +1613,7 @@ func (b *NATSBus) callNATSHandler(ctx context.Context, h Handler, ev DomainEvent
 	}()
 	err = h(ctx, ev)
 	if onlyRetryLater(err) {
-		// #5116: deferred, not failed — see ErrRetryLater.
+		// deferred, not failed — see ErrRetryLater.
 		b.logger.DebugContext(ctx, "eventbus: NATS handler deferred delivery (retry later)",
 			"event", eventName,
 			"handler_index", index,

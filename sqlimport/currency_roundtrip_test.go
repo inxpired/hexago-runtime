@@ -9,7 +9,7 @@ import (
 )
 
 // CoerceMoneyCurrency reads amounts of a known currency, including what
-// money.FormatTotal writes (issue #5923).
+// money.FormatTotal writes.
 
 func coerceCurrency(v any, c money.Currency) (int64, error) {
 	return CoerceMoneyCurrency(map[string]any{"v": v}, "v", c)
@@ -142,7 +142,7 @@ func TestCoerceMoneyCurrency_ColumnShapes(t *testing.T) {
 }
 
 // CoerceMoney keeps its separator-guessing rules for existing callers.
-func TestCoerceMoney_SingleDotStaysFractional_5923(t *testing.T) {
+func TestCoerceMoney_SingleDotStaysFractional(t *testing.T) {
 	got, err := CoerceMoney(map[string]any{"v": "Rp 5.000"}, "v")
 	if err != nil || got != 500 {
 		t.Errorf("CoerceMoney(%q) = %d, %v; want 500", "Rp 5.000", got, err)

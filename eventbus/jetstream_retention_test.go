@@ -1,9 +1,9 @@
 package eventbus
 
-// jetstream_retention_test.go — stream retention limits (#5418), against a
+// jetstream_retention_test.go — stream retention limits, against a
 // real JetStream-enabled embedded NATS server:
 //
-//   - The zero MaxAge means NO age limit (the pre-#5418 / NATS default), so
+//   - The zero MaxAge means NO age limit (the NATS default), so
 //     a project that bumps the runtime without running `hexago upgrade`
 //     never has its stream history purged (a data-loss ruling). Provisioning re-applies retention on every boot,
 //     and the zero value keeps an existing unbounded stream unbounded.
@@ -83,7 +83,7 @@ func TestNATSBus_JetStream_MaxBytesPropagates(t *testing.T) {
 
 // An existing project that bumps the runtime WITHOUT running `hexago
 // upgrade` keeps unlimited retention: its main.go carries no MaxAge line,
-// and the zero value means no age limit (#5418 data-loss ruling, refining
+// and the zero value means no age limit (data-loss ruling, refining
 // the retention decision). Provisioning re-applies retention to the existing
 // stream on every boot, so the stream is checked after each of two boots,
 // with its history intact.
@@ -122,13 +122,13 @@ func TestNATSBus_JetStream_ExistingUnboundedStreamKeptUnlimitedByNegativeMaxAge(
 	}
 }
 
-// Retention is BUS-OWNED, unlike the settings #5417 preserves (MaxMsgs,
+// Retention is BUS-OWNED, unlike the settings that are preserved (MaxMsgs,
 // Description, Replicas): MaxAge, MaxBytes and the discard policy are
 // applied on every boot from JetStreamConfig, so an operator's broker-side
-// edit of them does not survive a restart. This pins the decided #5418
+// edit of them does not survive a restart. This pins the decided
 // design (MaxAge and MaxBytes <= 0 mean unlimited, discard-old) so a
 // change to it is deliberate. A zero-config boot resets an operator's
-// broker-side MaxAge to unlimited: that is the pre-#5418 behaviour (the old
+// broker-side MaxAge to unlimited: that is the earlier behaviour (the old
 // CreateOrUpdateStream sent no MaxAge), and it never purges anything. Set
 // JetStreamConfig.MaxAge / MaxBytes to bound the stream.
 func TestNATSBus_JetStream_RetentionIsBusOwnedOnAnExistingStream(t *testing.T) {
@@ -211,7 +211,7 @@ func newJSBusWith(t *testing.T, url string, js *JetStreamConfig) {
 }
 
 // publishHistory stores n messages on subject through an independent
-// connection: the history a pre-#5418 binary left in its stream.
+// connection: the history an earlier binary left in its stream.
 func publishHistory(t *testing.T, url, subject string, n int) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -225,7 +225,7 @@ func publishHistory(t *testing.T, url, subject string, n int) {
 }
 
 // preCreateStream creates a stream through an independent connection, the
-// shape a pre-#5418 binary left behind (no retention limits).
+// shape an earlier binary left behind (no retention limits).
 func preCreateStream(t *testing.T, url string, cfg jetstream.StreamConfig) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

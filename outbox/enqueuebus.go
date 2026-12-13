@@ -50,7 +50,7 @@ func NewEnqueueBus(real eventbus.Bus, store Store) *EnqueueBus {
 // transport. Because the service calls this inside its write transaction,
 // the record commits atomically with the business write — closing the
 // dual-write window. The event's wire bytes and propagation context
-// (tenant / trace / locale — not the request deadline, #5117) are captured now so the relay can reproduce
+// (tenant / trace / locale — not the request deadline) are captured now so the relay can reproduce
 // a faithful publish later.
 //
 // It returns an error only if the event cannot be marshaled or the store
@@ -100,7 +100,7 @@ func (b *EnqueueBus) SubscribeBroadcast(eventName string, h eventbus.Handler) {
 // (the common fire-and-forget case) so a record with no propagation
 // context stores no headers.
 //
-// The request DEADLINE is deliberately not captured (#5117). It is an
+// The request DEADLINE is deliberately not captured. It is an
 // absolute instant: the relay may drain the record long after it passed
 // (backoff, a broker outage, a consumer that was down), and a consumer
 // receiving an already-expired deadline treats the delivery as permanently
@@ -109,7 +109,7 @@ func (b *EnqueueBus) SubscribeBroadcast(eventName string, h eventbus.Handler) {
 // handler timeout instead.
 //
 // The keys match the constants the eventbus already understands
-// ([eventbus.TenantIDHeader], [eventbus.LocaleHeader] (#5438)) and the W3C
+// ([eventbus.TenantIDHeader], [eventbus.LocaleHeader]) and the W3C
 // traceparent written by [tracing.Inject], so the relay's raw transport
 // publish ([RawPublisher]) re-attaches them verbatim. The tenant here is
 // the plaintext claim, correct to persist at rest in the service's own
@@ -125,7 +125,7 @@ func captureHeaders(ctx context.Context) map[string]string {
 	if tid := intersvcauth.TenantFromContext(ctx); tid != "" {
 		h[eventbus.TenantIDHeader] = tid
 	}
-	// The request locale (#5438), under the same rule as NATSBus.Publish:
+	// The request locale, under the same rule as NATSBus.Publish:
 	// only a locale explicitly resolved for this request crosses the hop,
 	// never the process default, so the consumer's own default governs
 	// when the request had none.

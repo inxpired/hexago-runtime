@@ -3,8 +3,7 @@ package eventbus
 // jetstream_lease.go — a short lease in a JetStream key-value bucket, so
 // that only one instance at a time performs a read-then-write the broker
 // cannot make atomic itself: merging subjects into an existing stream
-// (#5929) and labelling an existing durable consumer with its owner
-// (#5928).
+// and labelling an existing durable consumer with its owner.
 
 import (
 	"context"

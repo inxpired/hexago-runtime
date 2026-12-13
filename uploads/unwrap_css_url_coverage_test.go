@@ -1,7 +1,7 @@
 package uploads
 
 // Direct unit tooth for unwrapCSSURL — the CSS `url(...)` wrapper stripper
-// behind the #3299 url()-wrapped-scheme bypass fix. Pins the pass-through
+// behind the url()-wrapped-scheme bypass fix. Pins the pass-through
 // (no wrapper) case and every quoting variant (single, double, unquoted),
 // plus the leading-whitespace-inside-the-wrapper trim.
 

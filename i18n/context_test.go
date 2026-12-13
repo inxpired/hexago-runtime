@@ -37,7 +37,7 @@ func TestFromContext_MissingReturnsDefault(t *testing.T) {
 // a locale was explicitly attached via WithLocale, and ok==false (with
 // loc == the process default) when the context carries none. This is
 // what lets the NATS event bus propagate only request-resolved locales
-// and never the process default (issue #3407).
+// and never the process default.
 func TestFromContextOK_DistinguishesExplicitFromDefault(t *testing.T) {
 	resetGlobals(t)
 
@@ -175,7 +175,7 @@ func TestSetTranslator_NilResetsToIdentity(t *testing.T) {
 }
 
 // TestWithLocale_EmptyLocaleDoesNotStore is the regression test for
-// issue #2008: WithLocale(ctx, "") previously stored an empty Locale that
+// WithLocale(ctx, "") previously stored an empty Locale that
 // caused FromContext's type-assertion (ok=true, v="") to return "" instead
 // of falling through to currentDefault(). The fix is a guard in WithLocale
 // that skips the context.WithValue call when loc is empty, so FromContext

@@ -6,8 +6,8 @@ import (
 	"testing"
 )
 
-// TestDocs_NATSRedeliveryClaimsAreQualified pins #5145: under
-// NATSConfig.JetStream (--delivery jetstream, #4562) the durable
+// TestDocs_NATSRedeliveryClaimsAreQualified pins the NATS redelivery wording: under
+// NATSConfig.JetStream (--delivery jetstream) the durable
 // consumers DO redeliver (nak, AckWait expiry), so any package doc that says
 // NATSBus "never redelivers" must qualify it as the core-NATS mode, and the
 // JetStream header must not still call the subscribe side a follow-on.

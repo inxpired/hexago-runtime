@@ -15,8 +15,7 @@ import (
 )
 
 // A variant URL does not change with the bytes behind it, so a variant is
-// served for revalidation with a strong ETag, never as immutable
-// (issue #5920).
+// served for revalidation with a strong ETag, never as immutable.
 
 func TestHandler_VariantRevalidatesUnderStableURL(t *testing.T) {
 	for _, mode := range []string{"disk cache", "no cache"} {

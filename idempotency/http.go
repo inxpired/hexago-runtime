@@ -26,19 +26,18 @@ const HTTPHeader = "Idempotency-Key"
 // real-world idempotency key schemes. Longer keys are rejected with
 // 400 Bad Request to prevent store-fill DoS by authenticated callers
 // who could otherwise send keys up to net/http's 1 MB header cap
-// (issue #2753).
 const maxKeyLen = 255
 
 // HTTPMiddleware returns a stdlib HTTP middleware that dedupes
 // requests by [HTTPHeader] using Stripe-style idempotency semantics.
 //
-// # Two-phase stores: completed requests replay (#5430)
+// # Two-phase stores: completed requests replay
 //
 // When store implements [TwoPhaseStore] (the built-in [MemoryStore] and
 // `idempotency/redisstore.Store` both do), the first request
 // takes an in-flight lease (lasting ttl) on the key and the response it
 // produces decides what a same-key retry gets. Replay is bound to the
-// requesting principal (#5559, see Security below): only a request
+// requesting principal (see Security below): only a request
 // carrying an authenticated user has its response recorded, and only
 // that same user's retry is answered with it.
 //
@@ -62,14 +61,14 @@ const maxKeyLen = 255
 //   - The same response to an UNAUTHENTICATED request (no user on the
 //     context when HTTPMiddleware runs) → the key is completed but no
 //     response is recorded; every same-key duplicate within the TTL gets
-//     409 Conflict `{"error":"duplicate idempotency key"}`, the pre-#5430
+//     409 Conflict `{"error":"duplicate idempotency key"}`, the earlier
 //     answer, and the handler is NOT invoked — unless the route opted in
 //     with [WithReplayPrincipal] and its extractor names a principal for
-//     the request, which then records and replays like a user (#5562).
+//     the request, which then records and replays like a user.
 //   - 5xx, 408 Request Timeout, 425 Too Early or 429 Too Many Requests
-//     (transient by definition, #5431), or a handler PANIC → the lease
+//     (transient by definition), or a handler PANIC → the lease
 //     is ABORTED so a same-key retry re-executes the handler; a panic is
-//     re-raised for the outer recovery middleware (#1672).
+//     re-raised for the outer recovery middleware.
 //   - In-flight duplicate (the first request is still running) → 409
 //     Conflict `{"error":"duplicate idempotency key"}`; handler NOT
 //     invoked.
@@ -81,9 +80,9 @@ const maxKeyLen = 255
 //     is not compared: a same-endpoint retry with a different body is
 //     answered with the first request's response, never executed.
 //   - Completed but NOT replayable → 409 Conflict `{"error":"duplicate
-//     idempotency key"}`, the pre-#5430 answer: an unauthenticated
+//     idempotency key"}`, the earlier answer: an unauthenticated
 //     request (above), a record not bound to the requesting user (one
-//     written before #5559 included), a body over MaxReplayBodyBytes, a
+//     written before the principal binding change included), a body over MaxReplayBodyBytes, a
 //     response recorded while the replay budget was used up (by default
 //     the process keeps at most 64 MiB of live replay records, 4 MiB per
 //     user, tunable with [WithReplayBudget]; the key is still completed),
@@ -102,7 +101,7 @@ const maxKeyLen = 255
 // never replayed, and neither is any other header outside the
 // allow-list (custom X-* headers, trailers).
 //
-// Security — a replay never crosses principals (#5559). When the request
+// Security — a replay never crosses principals. When the request
 // carries an authenticated user ([authn.UserIDFromContext]), the store
 // key is scoped to that user AND the recorded response is bound to them;
 // it is replayed only to a request authenticated as the same user. A
@@ -120,9 +119,9 @@ const maxKeyLen = 255
 //	// calls next with authn.WithUserID(r.Context(), userID).
 //	handler := requireUser(secret, idempotency.HTTPMiddleware(store, ttl)(mux))
 //
-// A record written before #5559 carries no binding and is never replayed.
+// A record written before the principal binding change carries no binding and is never replayed.
 //
-// Opt-in replay without a user (#5562). A route whose callers are not end
+// Opt-in replay without a user. A route whose callers are not end
 // users — an internal route a service calls on its own behalf — can be
 // declared single-principal with [WithReplayPrincipal]: its extractor
 // names the principal of each request that has no user (for example the
@@ -136,14 +135,14 @@ const maxKeyLen = 255
 // has one principal per extractor value: never name a caller that
 // forwards end users' requests. See WithReplayPrincipal. Default off.
 //
-// Security — a client key never reaches an event consumer's key (#5586).
+// Security — a client key never reaches an event consumer's key.
 // The key is stored in the client namespace, apart from the keys
 // [ConsumerWrap] dedupes events by, so a request — even an
 // unauthenticated one answered 401 — cannot complete a consumer's key or
 // hold it in flight. On a [TwoPhaseStore], a fresh user-scoped key also
-// checks its pre-#5586 shape once, so a request recorded before the
+// checks its old shape once, so a request recorded before the
 // upgrade still answers its retries (409, or its replay to the same user).
-// Two kinds of key skip that check (#5588) and run again if retried within
+// Two kinds of key skip that check and run again if retried within
 // one TTL of the upgrade: an anonymous key, whose old shape is the raw
 // client string an event dedup key looks like, and a key of a user named
 // like a [ConsumerWrapNamed] handler built in this process, whose old
@@ -154,7 +153,7 @@ const maxKeyLen = 255
 // 409. A store without TwoPhaseStore has no such check: every retry of a
 // request recorded before the upgrade runs again within one TTL.
 //
-// Security — no two client keys share an entry (#5561). Inside the
+// Security — no two client keys share an entry. Inside the
 // client namespace the user ID, the gRPC caller and scope token, and the
 // raw key are tagged and length-framed, so a user ID that spells a gRPC
 // caller (or carries a NUL) cannot occupy another principal's key and
@@ -162,7 +161,7 @@ const maxKeyLen = 255
 //
 // # Legacy stores (mark-before-run)
 //
-// A store that does not implement TwoPhaseStore keeps the pre-#5430
+// A store that does not implement TwoPhaseStore keeps the earlier
 // contract byte-for-byte:
 //
 //   - In-flight or completed duplicate within TTL → 409 Conflict with
@@ -171,17 +170,17 @@ const maxKeyLen = 255
 //   - 2xx / non-transient 4xx response → key stays recorded for the TTL.
 //   - 5xx, 408, 425, 429 or a handler PANIC → key is RELEASED (un-marked)
 //     so the client can retry the same key within the TTL and the
-//     handler re-executes (#975). Release requires the store to
+//     handler re-executes. Release requires the store to
 //     implement [Releaser]; stores that don't are silently skipped
 //     (burn-on-error retained). When the store also implements [Fencer],
 //     the release uses the fencing-token compare-and-delete instead of
-//     the plain Releaser blind delete (issue #3989). A panic unwinds
+//     the plain Releaser blind delete. A panic unwinds
 //     before any WriteHeader, so the status check alone would miss it;
 //     the release runs in a defer that fires on panic too and re-raises
-//     it (issue #1672).
+//     it.
 //   - Store error → 500 `{"error":"idempotency store error"}`.
 //
-// # Flush commits the status (#5931)
+// # Flush commits the status
 //
 // A successful flush before any final status sends net/http's implicit
 // 200, so the middleware records 200: a 503 the handler writes afterwards
@@ -197,9 +196,9 @@ const maxKeyLen = 255
 //
 // The behavior matrix matches the package-level documentation.
 //
-// Issue #350. Transient-failure fix: #975.
-// Panic-release + streaming-passthrough hardening: #1672. Response
-// replay: #5430; bound to the requesting principal: #5559.
+// Transient-failure fix.
+// Panic-release + streaming-passthrough hardening. Response
+// replay; bound to the requesting principal.
 func HTTPMiddleware(store Store, ttl time.Duration, opts ...ServerOption) func(http.Handler) http.Handler {
 	if store == nil {
 		panic("idempotency.HTTPMiddleware: store must not be nil")
@@ -214,7 +213,7 @@ func HTTPMiddleware(store Store, ttl time.Duration, opts ...ServerOption) func(h
 				next.ServeHTTP(w, r)
 				return
 			}
-			// Sec #2753: reject keys that are too long or contain control
+			// Reject keys that are too long or contain control
 			// characters. Without this guard, authenticated callers can send
 			// keys up to net/http's ~1 MB header cap and fill the backing
 			// store (DoS). Control/null bytes stored verbatim also confuse
@@ -244,7 +243,7 @@ func HTTPMiddleware(store Store, ttl time.Duration, opts ...ServerOption) func(h
 			// so dedup never lands on the intended client key).
 			rawKey := key
 			ck := clientKey{key: key}
-			// principal is the replay binding (#5559): non-empty only when
+			// principal is the replay binding: non-empty only when
 			// the store key is scoped to an authenticated user, or (below)
 			// when an opt-in extractor declares the request's principal.
 			// Otherwise the unscoped key is shared by every caller
@@ -255,18 +254,18 @@ func HTTPMiddleware(store Store, ttl time.Duration, opts ...ServerOption) func(h
 				ck.user = uid
 				principal = httpPrincipal(uid)
 			}
-			// #5430: a TwoPhaseStore records the completed response and
+			// a TwoPhaseStore records the completed response and
 			// replays it to a same-key retry by the same principal. Stores
 			// without the contract fall through to the mark-before-run path
 			// below.
 			//
-			// #5586: the key a client chose lives in the client namespace,
+			// the key a client chose lives in the client namespace,
 			// apart from event-consumer keys, so no request can complete
 			// or hold a consumer's dedup key. The TwoPhaseStore path still
-			// honours a record written under a scoped pre-#5586 key (see
-			// beginClientKey, #5588).
+			// honours a record written under a scoped old key (see
+			// beginClientKey).
 			if tp, ok := store.(TwoPhaseStore); ok {
-				// #5562: a request with no user may still be bound to the
+				// a request with no user may still be bound to the
 				// principal an explicit WithReplayPrincipal extractor names
 				// for it. The store key stays the raw one.
 				if principal == "" {
@@ -278,7 +277,7 @@ func HTTPMiddleware(store Store, ttl time.Duration, opts ...ServerOption) func(h
 				return
 			}
 			storeKey := ck.storeKey()
-			// markKey prefers the fenced Mark/Unmark contract (issue #3989)
+			// markKey prefers the fenced Mark/Unmark contract
 			// when the configured store implements it: the token returned
 			// here is presented back to releaseKey below so a stale/late
 			// release can never clobber a different holder's active mark.
@@ -332,7 +331,7 @@ func HTTPMiddleware(store Store, ttl time.Duration, opts ...ServerOption) func(h
 					// releaseKey uses the fenced compare-and-delete when the
 					// store supports it (token was returned by the markKey
 					// call above -- only a release that still presents the
-					// current holder's token succeeds, issue #3989), falling
+					// current holder's token succeeds), falling
 					// back to the plain Releaser blind delete otherwise.
 					// storeKey is the principal-scoped composite used for
 					// Mark; the release must use the same key so it targets
@@ -354,7 +353,7 @@ func HTTPMiddleware(store Store, ttl time.Duration, opts ...ServerOption) func(h
 }
 
 // serveTwoPhaseHTTP is the [TwoPhaseStore] path of [HTTPMiddleware]
-// (#5430): Begin a lease on ck's client-namespace key (its pre-#5586
+// Begin a lease on ck's client-namespace key (its old
 // shape is also checked for a record written before the partition; see
 // [beginClientKey]), run the handler on an acquired lease
 // and complete it (or Abort on a transient status or a panic); answer an
@@ -362,7 +361,7 @@ func HTTPMiddleware(store Store, ttl time.Duration, opts ...ServerOption) func(h
 // response when the record is bound to principal, else 409.
 //
 // principal is the request's [principalBinding] ("" when the key is not
-// scoped to a user, #5559). An unbound request's response is neither
+// scoped to a user). An unbound request's response is neither
 // captured nor stored: the key completes with no payload, so a completed
 // duplicate can only ever get the 409. A bound response is charged to
 // budget; one that does not fit completes the key without it.
@@ -393,7 +392,7 @@ func serveTwoPhaseHTTP(w http.ResponseWriter, r *http.Request, next http.Handler
 	crw := &capturingResponseWriter{ResponseWriter: w, capture: principal != ""}
 
 	// The outcome runs in a defer so a handler PANIC aborts the lease too
-	// (#1672): a panic unwinds before any WriteHeader, and the outer
+	// a panic unwinds before any WriteHeader, and the outer
 	// Recover middleware writes its 500 to the ORIGINAL w, which crw never
 	// observes. A transient status (5xx, 408, 425, 429 — releasesKey)
 	// aborts as well, so a same-key retry re-executes. Everything else,
@@ -407,7 +406,7 @@ func serveTwoPhaseHTTP(w http.ResponseWriter, r *http.Request, next http.Handler
 		if rec != nil || releasesKey(crw.status) {
 			_ = tp.Abort(r.Context(), storeKey, res.Token)
 		} else {
-			// An unbound request completes with no payload (#5559); a
+			// An unbound request completes with no payload; a
 			// bound one records its response within the replay budget.
 			var (
 				payload []byte
@@ -440,7 +439,7 @@ func serveTwoPhaseHTTP(w http.ResponseWriter, r *http.Request, next http.Handler
 // record bound to the requesting principal and written for the same
 // request, else a 409.
 //
-// The principal check comes first (#5559): a request the record is not
+// The principal check comes first: a request the record is not
 // bound to — an unbound request, or any request meeting an unbound record
 // — gets the plain duplicate 409 and learns nothing about the record, not
 // even whether it was written for another endpoint.
@@ -474,7 +473,7 @@ func writeHTTPDuplicate(w http.ResponseWriter, result []byte, fp, principal stri
 // releasesKey reports whether a handler's final status is a transient
 // failure that must un-mark the idempotency key so a same-key retry
 // re-executes: every 5xx plus the retry-later 4xxs 408, 425 and 429
-// (issue #5431). Other 4xx and all 2xx stay permanently recorded.
+// Other 4xx and all 2xx stay permanently recorded.
 func releasesKey(status int) bool {
 	switch status {
 	case http.StatusRequestTimeout, http.StatusTooEarly, http.StatusTooManyRequests:
@@ -492,7 +491,7 @@ func releasesKey(status int) bool {
 // same default http.ResponseWriter uses when Write, or a successful
 // Flush, comes without an explicit header).
 //
-// On the [TwoPhaseStore] path (capture=true, #5430) it also records what
+// On the [TwoPhaseStore] path (capture=true) it also records what
 // a replay needs: the allow-listed headers as they stood when the status
 // was committed, and the body up to [MaxReplayBodyBytes]. A larger body,
 // a Flush or a Hijack marks the response not replayable.
@@ -542,7 +541,7 @@ func (c *capturingResponseWriter) replayRecord(fp, principal string) replayRecor
 // underlying ResponseWriter. Only the first final (≥200) WriteHeader
 // call is captured; 1xx informational codes are forwarded but do not
 // latch wroteHeader so that a subsequent 5xx still releases the
-// idempotency key (issue #2589). Subsequent ≥200 calls are passed
+// idempotency key. Subsequent ≥200 calls are passed
 // through without updating the captured status, matching net/http's
 // documented behavior of ignoring multiple WriteHeader calls past the
 // first final one.
@@ -653,7 +652,7 @@ func (c *capturingResponseWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) 
 //     craft collisions if the client key itself contains "\x00". Invisible
 //     format characters are rejected so that two nominally-identical keys
 //     differing only by an unseen BOM / zero-width rune cannot map to
-//     distinct store entries and silently defeat dedup (issue #3303).
+//     distinct store entries and silently defeat dedup.
 //
 // The check is O(len(key)) but runs only when the header is present,
 // which is rare relative to normal pass-through traffic.
@@ -696,7 +695,7 @@ func isValidKey(key string) bool {
 //     These pass [utf8.ValidRune] yet are unseen: a client that
 //     accidentally prepends a BOM to "order-123" produces a byte-distinct
 //     key that maps to a SEPARATE store entry, silently defeating dedup
-//     (issue #3303). No well-behaved client embeds an invisible format
+//     No well-behaved client embeds an invisible format
 //     character in an idempotency key, so rejecting the whole Cf category
 //     has zero false-positive risk.
 func isDisallowedRune(r rune) bool {
@@ -712,7 +711,7 @@ func isDisallowedRune(r rune) bool {
 // The message is encoded with [json.Marshal] rather than raw string
 // concatenation so that any future caller passing an error-derived message
 // that contains double-quotes or backslashes produces valid, injection-safe
-// JSON (issue #2441, idem-http-02). All current callers pass hardcoded literals
+// JSON (idem-http-02). All current callers pass hardcoded literals
 // but the function signature accepts any string, so the safe path is correct
 // by construction.
 func writeJSONError(w http.ResponseWriter, status int, msg string) {

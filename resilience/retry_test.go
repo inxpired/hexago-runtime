@@ -84,7 +84,7 @@ func TestDefaultRetryable_ExcludesBreakerAndCtx(t *testing.T) {
 		{"wrapped breaker", errors.Join(errors.New("calling x"), ErrBreakerOpen), false},
 		{"deadline exceeded", context.DeadlineExceeded, false},
 		{"canceled", context.Canceled, false},
-		// errBodyNotRetryable (#2168): non-replayable body sentinel must be
+		// errBodyNotRetryable: non-replayable body sentinel must be
 		// classified as non-retryable so the retry loop stops immediately
 		// rather than sleeping and re-attempting (wasted backoff sleep).
 		{"body not retryable", errBodyNotRetryable, false},
@@ -99,8 +99,8 @@ func TestDefaultRetryable_ExcludesBreakerAndCtx(t *testing.T) {
 	}
 }
 
-// TestDefaultRetryable_BodyNotRetryable_NoWastedSleep_2168 is the
-// regression test for issue #2168. It asserts that when retry.Do
+// TestDefaultRetryable_BodyNotRetryable_NoWastedSleep is the
+// regression test for a wasted backoff sleep. It asserts that when retry.Do
 // calls the fn closure and the closure returns errBodyNotRetryable,
 // the retry loop stops immediately WITHOUT sleeping between the
 // errStatus5xx attempt and the errBodyNotRetryable short-circuit.
@@ -113,7 +113,7 @@ func TestDefaultRetryable_ExcludesBreakerAndCtx(t *testing.T) {
 //
 // This test uses a counting stub to assert sleep is called exactly once
 // (the legitimate sleep after the first 5xx attempt), not twice.
-func TestDefaultRetryable_BodyNotRetryable_NoWastedSleep_2168(t *testing.T) {
+func TestDefaultRetryable_BodyNotRetryable_NoWastedSleep(t *testing.T) {
 	r, sleeps := newTestRetry(t, RetryConfig{
 		MaxAttempts: 3,
 		BaseBackoff: 50 * time.Millisecond,
@@ -473,10 +473,10 @@ func TestRetry_NilFnRejected(t *testing.T) {
 	}
 }
 
-// TestRetry_BackoffPastDeadlineReturnsAtOnce_5632: when the deadline leaves
+// TestRetry_BackoffPastDeadlineReturnsAtOnce: when the deadline leaves
 // no more time than the next backoff, no attempt can follow the sleep, so Do
 // returns the last error without sleeping.
-func TestRetry_BackoffPastDeadlineReturnsAtOnce_5632(t *testing.T) {
+func TestRetry_BackoffPastDeadlineReturnsAtOnce(t *testing.T) {
 	r, sleeps := newTestRetry(t, RetryConfig{
 		MaxAttempts: 3,
 		BaseBackoff: time.Hour,
@@ -510,10 +510,10 @@ type movingDeadlineCtx struct {
 
 func (c movingDeadlineCtx) Deadline() (time.Time, bool) { return *c.dl, true }
 
-// TestRetry_NoRetryAfterDeadlinePassed_5632: the backoff wakes after the
+// TestRetry_NoRetryAfterDeadlinePassed: the backoff wakes after the
 // deadline with ctx.Err() still nil. No further attempt runs, and the error
 // that reached the peer is returned.
-func TestRetry_NoRetryAfterDeadlinePassed_5632(t *testing.T) {
+func TestRetry_NoRetryAfterDeadlinePassed(t *testing.T) {
 	r, _ := newTestRetry(t, RetryConfig{MaxAttempts: 3, BaseBackoff: time.Millisecond, BackoffCap: time.Millisecond})
 	dl := time.Now().Add(time.Hour)
 	var sleeps int
@@ -540,9 +540,9 @@ func TestRetry_NoRetryAfterDeadlinePassed_5632(t *testing.T) {
 	}
 }
 
-// TestRetry_FirstAttemptRunsOnPassedDeadline_5632: the guard covers retries
+// TestRetry_FirstAttemptRunsOnPassedDeadline: the guard covers retries
 // only; the first attempt runs whenever ctx.Err() is nil, as before.
-func TestRetry_FirstAttemptRunsOnPassedDeadline_5632(t *testing.T) {
+func TestRetry_FirstAttemptRunsOnPassedDeadline(t *testing.T) {
 	r, sleeps := newTestRetry(t, RetryConfig{MaxAttempts: 3})
 	dl := time.Now().Add(-time.Second)
 

@@ -1,6 +1,6 @@
 // Package slugify produces URL-safe lowercase slugs from arbitrary
 // strings. Used by the codegen `auto_fill: slug-from(<field>)` strategy
-// (#442) and available for any user code that needs the same shape.
+// and available for any user code that needs the same shape.
 //
 // The transformation is deliberately conservative — ASCII only, no
 // Unicode-NFKC normalization, no transliteration. Inputs with extended
@@ -23,7 +23,7 @@
 // runes. The generated `auto_fill: slug-from` fill calls it with the
 // target field's `max_length` (or 255, the default MySQL key-column
 // width), so a long source can never derive a slug the domain or the
-// store rejects (#4983):
+// store rejects:
 //
 //	SlugMax("Hello World", 6)  == "hello"
 //	SlugMax("Hello World", 0)  == "hello-world"

@@ -103,7 +103,7 @@ func TestEmptyState_NoDataVariantDefaultCopy_GoldenOutput(t *testing.T) {
 // text-zinc-900 on the effectively-dark panel — measured contrast ≈1.0, an
 // invisible heading (WCAG 1.4.3 fail). The light utility also overrode the
 // chrome kit's `.empty-state*` @apply dark rules from the utilities layer, so
-// darking only the semantic classes (#2928) could not win. The fix darks the
+// darking only the semantic classes could not win. The fix darks the
 // UTILITY tokens themselves; this test asserts each dark: variant is emitted on
 // the correct element so a future edit that drops one re-reds here.
 //
@@ -156,7 +156,7 @@ func TestEmptyState_TitleAndDescriptionAreHTMLEscaped(t *testing.T) {
 
 // TestEmptyState_FilteredVariantContainsCopy verifies that
 // VariantFiltered with no explicit Title/Description renders the
-// package-supplied filtered copy (issue #602 behaviour).
+// package-supplied filtered copy.
 func TestEmptyState_FilteredVariantContainsCopy(t *testing.T) {
 	got := renderNode(t, emptystate.EmptyState(emptystate.EmptyStateOpts{
 		Variant: emptystate.VariantFiltered,
@@ -231,7 +231,7 @@ func TestEmptyState_NoDataVariantDefaultCopy(t *testing.T) {
 	if !strings.Contains(got, emptystate.DefaultNoDataDescription) {
 		t.Errorf("expected no-data description %q\n got: %s", emptystate.DefaultNoDataDescription, got)
 	}
-	// Verify the title heading is not empty (the WCAG defect from issue #985).
+	// Verify the title heading is not empty (the WCAG defect).
 	emptyH2 := `<h2 class="text-sm font-medium text-zinc-700 dark:text-zinc-300 empty-state-title"></h2>`
 	if strings.Contains(got, emptyH2) {
 		t.Errorf("no-data variant emitted an empty <h2> (WCAG empty-heading defect)\n got: %s", got)
@@ -299,7 +299,7 @@ func TestEmptyState_FilteredDistinctFromNoData(t *testing.T) {
 // ─────────────────────────── TitleAs heading level tests ─────────────────────
 
 // TestEmptyState_DefaultTitleAsH2 verifies that TitleAs zero value produces
-// an <h2> (composition-safe default, issue #1136).
+// an <h2> (composition-safe default).
 func TestEmptyState_DefaultTitleAsH2(t *testing.T) {
 	got := renderNode(t, emptystate.EmptyState(emptystate.EmptyStateOpts{
 		Title: "Some title",
@@ -462,7 +462,7 @@ func TestEmptyState_DescriptionPresentWhenResolved(t *testing.T) {
 		t.Errorf("explicit Title alone must render title-only (no default description)\n got: %s", got)
 	}
 	// Explicit Description alone → description-only; the empty resolved title
-	// omits the heading entirely (never an empty <hN> — the #985 defect).
+	// omits the heading entirely (never an empty <hN>, the reported defect).
 	got = renderNode(t, emptystate.EmptyState(emptystate.EmptyStateOpts{
 		Description: "Only a description.",
 	}))

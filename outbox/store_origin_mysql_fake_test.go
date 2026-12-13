@@ -1,6 +1,6 @@
 package outbox_test
 
-// store_origin_mysql_fake_test.go — origin scoping (#5734) on the MySQL
+// store_origin_mysql_fake_test.go — origin scoping on the MySQL
 // store over its semantic fake: the in-place upgrade of a table created
 // before the origin column (column, then the (origin, id) index, in that
 // order), the boot race several binaries start together (ER_DUP_FIELDNAME

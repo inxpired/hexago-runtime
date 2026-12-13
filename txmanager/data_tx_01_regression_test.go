@@ -5,20 +5,20 @@ import (
 	"testing"
 )
 
-// data_tx_01_regression_test.go — regression test for #2162 (data-tx-01):
+// data_tx_01_regression_test.go — regression test (data-tx-01):
 // mongoTxManager.WithTransaction originally had NEITHER a framework-level
 // recover NOR any guarantee that a panic from fn would reach the runner's
 // own cleanup — a panic from fn could leak the Mongo session.
 //
-// Current contract (post #2924 — see [mongoTxManager.WithTransaction]'s
-// "Panic contract" godoc and mongo_test.go's #2924 regression section):
+// Current contract (see [mongoTxManager.WithTransaction]'s
+// "Panic contract" godoc and mongo_test.go's regression section):
 // WithTransaction adds NO recover layer of its own. A panic from fn
 // propagates UNCHANGED through m.run's closure straight into the runner
 // (naiveMongoRunner.run below), whose OWN deferred EndSession-equivalent is
 // the sole owner of the session-abort guarantee — there is no
 // framework-level recover-then-re-panic to remove or restore; a no-op one
 // would be functionally inert w.r.t. unwinding order and was deliberately
-// deleted (#2924). This test still exercises the #2162 property end to end:
+// deleted. This test still exercises the property end to end:
 // a panic from fn must reach the runner's cleanup, and the ORIGINAL panic
 // value must still reach the outermost caller.
 //
@@ -40,7 +40,7 @@ func (r *naiveMongoRunner) run(ctx context.Context, fn func(ctx context.Context)
 	// recover site in the call chain. On panic, the deferred func fires and
 	// sets sessionAborted, then re-panics so the panic keeps propagating to
 	// the outermost caller. WithTransaction itself adds no recover of its
-	// own (#2924) — fn's panic reaches here unchanged.
+	// own — fn's panic reaches here unchanged.
 	defer func() {
 		if p := recover(); p != nil {
 			r.sessionAborted = true
@@ -51,7 +51,7 @@ func (r *naiveMongoRunner) run(ctx context.Context, fn func(ctx context.Context)
 }
 
 // TestMongoTxManager_FrameworkLevelRecover_AbortsSessionOnPanic is the
-// primary regression test for #2162.
+// primary regression test for this panic path.
 //
 // Design property: mongoTxManager.WithTransaction must let a panic raised
 // by fn propagate UNCHANGED into the runner, so the runner's own deferred
@@ -62,12 +62,12 @@ func (r *naiveMongoRunner) run(ctx context.Context, fn func(ctx context.Context)
 // its own to release; the abort guarantee belongs entirely to the runner
 // (see [mongoTxManager.WithTransaction]'s "Panic contract" godoc; a no-op
 // framework recover-then-re-panic here would be functionally inert and was
-// removed, #2924).
+// removed).
 //
-// Before the #2162 fix: nothing guaranteed the panic reached the runner at
+// Before the fix: nothing guaranteed the panic reached the runner at
 // all in a shape that let its cleanup fire — the session could leak.
 //
-// After the fix (current, #2924-simplified form): WithTransaction adds no
+// After the fix (current, simplified form): WithTransaction adds no
 // recover layer; fn's panic propagates directly into m.run's closure and
 // on into the runner, giving the runner's own deferred cleanup its chance
 // to run, and the ORIGINAL panic value still reaches the outermost caller.
@@ -91,7 +91,7 @@ func TestMongoTxManager_FrameworkLevelRecover_AbortsSessionOnPanic(t *testing.T)
 
 	// The runner's deferred cleanup (session abort) must have fired.
 	// This proves fn's panic actually reached the runner's scope so its
-	// own defer could execute — the #2162 property.
+	// own defer could execute — the property under test.
 	if !r.sessionAborted {
 		t.Error("runner's session abort (EndSession-equivalent) did not fire; " +
 			"a panic from fn must reach the runner's scope so the runner can clean up (#2162)")
@@ -102,7 +102,7 @@ func TestMongoTxManager_FrameworkLevelRecover_AbortsSessionOnPanic(t *testing.T)
 // asserts that a panic inside a NESTED WithTransaction call (participate-
 // when-nested path) also propagates unchanged. Nested calls run fn(ctx)
 // directly (no runner invocation, no recover at either the inner or outer
-// WithTransaction — neither adds one, #2924) — the nested fn's panic
+// WithTransaction — neither adds one) — the nested fn's panic
 // unwinds straight through both WithTransaction frames into m.run's
 // closure and on into the runner, whose own defer is still the only
 // recover site and still gets its chance to abort the session.

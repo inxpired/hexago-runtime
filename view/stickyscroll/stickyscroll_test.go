@@ -668,10 +668,10 @@ func TestHtmlOf_Guard(t *testing.T) {
 	}
 }
 
-// ─────────────────────────── #829: ScopedCSS self-emit ───────────────────────────
+// ─────────────────────────── ScopedCSS self-emit ───────────────────────────
 
 // TestStickyScroll_ScopedCSS_FirstChild verifies that StickyScroll emits a
-// non-empty RawHTML CSS block as the first child of the outer nav (closes #829).
+// non-empty RawHTML CSS block as the first child of the outer nav.
 func TestStickyScroll_ScopedCSS_FirstChild(t *testing.T) {
 	n := stickyscroll.StickyScroll(stickyscroll.StickyScrollOpts{
 		Items: []stickyscroll.NavItem{
@@ -696,7 +696,7 @@ func TestStickyScroll_ScopedCSS_FirstChild(t *testing.T) {
 
 // TestStickyScroll_ScopedCSS_ContainsMobileUnstick verifies that the self-emitted
 // CSS contains the @media (max-width: 767.98px) rule that unsticks the nav
-// on mobile (closes #829).
+// on mobile.
 func TestStickyScroll_ScopedCSS_ContainsMobileUnstick(t *testing.T) {
 	n := stickyscroll.StickyScroll(stickyscroll.StickyScrollOpts{
 		Items: []stickyscroll.NavItem{
@@ -717,7 +717,7 @@ func TestStickyScroll_ScopedCSS_ContainsMobileUnstick(t *testing.T) {
 }
 
 // TestStickyScroll_ScopedCSS_ContainsChipStripLayout verifies that the self-emitted
-// CSS contains the chip-strip flex layout for mobile (closes #829).
+// CSS contains the chip-strip flex layout for mobile.
 func TestStickyScroll_ScopedCSS_ContainsChipStripLayout(t *testing.T) {
 	n := stickyscroll.StickyScroll(stickyscroll.StickyScrollOpts{
 		Items: []stickyscroll.NavItem{
@@ -739,7 +739,7 @@ func TestStickyScroll_ScopedCSS_ContainsChipStripLayout(t *testing.T) {
 
 // TestStickyScroll_StickyscrollScopedCSS_Exported verifies that the exported
 // StickyscrollScopedCSS constant is non-empty and contains the mobile breakpoint
-// and motion rules (closes #829).
+// and motion rules.
 func TestStickyScroll_StickyscrollScopedCSS_Exported(t *testing.T) {
 	if strings.TrimSpace(stickyscroll.StickyscrollScopedCSS) == "" {
 		t.Error("StickyscrollScopedCSS must not be empty")
@@ -752,10 +752,10 @@ func TestStickyScroll_StickyscrollScopedCSS_Exported(t *testing.T) {
 	}
 }
 
-// ─────────────────────────── #820: .no-anim motion suppression ───────────────────────────
+// ─────────────────────────── .no-anim motion suppression ───────────────────────────
 
 // TestStickyScroll_ScopedCSS_ContainsReducedMotion verifies that the self-emitted
-// CSS contains a prefers-reduced-motion guard (closes #820).
+// CSS contains a prefers-reduced-motion guard.
 func TestStickyScroll_ScopedCSS_ContainsReducedMotion(t *testing.T) {
 	n := stickyscroll.StickyScroll(stickyscroll.StickyScrollOpts{
 		Items: []stickyscroll.NavItem{
@@ -777,7 +777,7 @@ func TestStickyScroll_ScopedCSS_ContainsReducedMotion(t *testing.T) {
 
 // TestStickyScroll_ScopedCSS_NoAnimSuppressesScrollBehavior verifies that the
 // self-emitted CSS wires the .no-anim and .stickyscroll--no-anim classes to
-// actually zero scroll-behavior (not just label the wrapper) — closes #820.
+// actually zero scroll-behavior (not just label the wrapper).
 // This is the regression guard for the "modifier class emitted but unconnected"
 // failure mode.
 func TestStickyScroll_ScopedCSS_NoAnimSuppressesScrollBehavior(t *testing.T) {
@@ -805,7 +805,7 @@ func TestStickyScroll_ScopedCSS_NoAnimSuppressesScrollBehavior(t *testing.T) {
 
 // TestStickyScrollScript_NoAnimSuppressesSmoothScroll verifies that the embedded
 // JS neutralises smooth-scroll when the .no-anim class is present on the widget
-// (closes #820). The JS must treat noAnim the same as prefers-reduced-motion.
+// The JS must treat noAnim the same as prefers-reduced-motion.
 func TestStickyScrollScript_NoAnimSuppressesSmoothScroll(t *testing.T) {
 	sc := stickyscroll.StickyScrollScript().(view.Script)
 	// The JS must gate smooth-scroll on BOTH reduced AND noAnim.
@@ -818,11 +818,11 @@ func TestStickyScrollScript_NoAnimSuppressesSmoothScroll(t *testing.T) {
 	}
 }
 
-// ─────────────────────────── #936: NoAnim bool opt ───────────────────────────
+// ─────────────────────────── NoAnim bool opt ───────────────────────────
 
 // TestStickyScroll_NoAnimFalse_NoModifierClass verifies that NoAnim:false
 // (the default) does NOT add the stickyscroll--no-anim modifier class so
-// the zero-value API contract is preserved (closes #936).
+// the zero-value API contract is preserved.
 func TestStickyScroll_NoAnimFalse_NoModifierClass(t *testing.T) {
 	n := stickyscroll.StickyScroll(stickyscroll.StickyScrollOpts{
 		Items: []stickyscroll.NavItem{
@@ -839,7 +839,7 @@ func TestStickyScroll_NoAnimFalse_NoModifierClass(t *testing.T) {
 // TestStickyScroll_NoAnimTrue_ModifierClass verifies that NoAnim:true adds the
 // "stickyscroll--no-anim" modifier class to the outer <nav> element, in parity
 // with peer packages (editorialtoc, sectionhero, ctastrip, numberedrowlist,
-// testimonialspotlight) — closes #936.
+// testimonialspotlight).
 func TestStickyScroll_NoAnimTrue_ModifierClass(t *testing.T) {
 	n := stickyscroll.StickyScroll(stickyscroll.StickyScrollOpts{
 		Items: []stickyscroll.NavItem{
@@ -892,7 +892,7 @@ func TestStickyScroll_NoAnimTrue_WithExtraClass(t *testing.T) {
 // self-emitted CSS actually wires .stickyscroll--no-anim to suppress
 // scroll-behavior — the modifier class is a functional hook, not just a label.
 // This is the regression guard for the "modifier class emitted but unconnected"
-// failure mode (closes #936).
+// failure mode.
 func TestStickyScroll_NoAnimTrue_ModifierWiredToCSS(t *testing.T) {
 	n := stickyscroll.StickyScroll(stickyscroll.StickyScrollOpts{
 		Items: []stickyscroll.NavItem{
@@ -917,13 +917,13 @@ func TestStickyScroll_NoAnimTrue_ModifierWiredToCSS(t *testing.T) {
 // TestStickyScroll_NoAnim_ScrollMarginZero_Covered verifies the secondary gap:
 // scrollMarginPx=0 combined with NoAnim:true is explicitly exercised. The
 // widget must still emit the correct data-stickyscroll-scroll-margin="0" attr
-// and include the stickyscroll--no-anim modifier class (closes #936).
+// and include the stickyscroll--no-anim modifier class.
 func TestStickyScroll_NoAnim_ScrollMarginZero_Covered(t *testing.T) {
 	n := stickyscroll.StickyScroll(stickyscroll.StickyScrollOpts{
 		Items: []stickyscroll.NavItem{
 			{Label: "Overview", TargetID: "s-overview"},
 		},
-		ScrollMarginPx: 0, // explicit zero — the secondary gap from #936
+		ScrollMarginPx: 0, // explicit zero — the secondary gap
 		NoAnim:         true,
 	})
 	s := asSection(t, n)
@@ -935,9 +935,9 @@ func TestStickyScroll_NoAnim_ScrollMarginZero_Covered(t *testing.T) {
 	}
 }
 
-// ─────────────────────────── #5464: htmx re-init + idempotence guard ───────────────────────────
+// ─────────────────────────── htmx re-init + idempotence guard ───────────────────────────
 
-// TestStickyScrollJS_HTMXAfterSwapReinitWithGuard pins #5464: re-run init on
+// TestStickyScrollJS_HTMXAfterSwapReinitWithGuard pins re-run init on
 // htmx:afterSwap, guarded per element by data-stickyscroll-init so a widget
 // is never observed / click-bound twice.
 func TestStickyScrollJS_HTMXAfterSwapReinitWithGuard(t *testing.T) {

@@ -18,7 +18,7 @@ import (
 	"github.com/inxpired/hexago-runtime/images"
 )
 
-// ─────────────────────── #2012 — global mutex not held across I/O ───────────────────────
+// ─────────────────────── global mutex not held across I/O ───────────────────────
 
 // blockingResponseWriter is a ResponseWriter whose Write blocks until
 // unblocked, simulating a slow TCP client whose send buffer is full.
@@ -57,8 +57,6 @@ func (b *blockingResponseWriter) Write(p []byte) (int, error) {
 //
 // After fix: mu is released before writeImage → B can acquire mu, hit the
 // cache, and complete its writeImage independently of A.
-//
-// Closes #2012.
 func TestHandler_ConcurrentRequestsNotSerialized(t *testing.T) {
 	dir := t.TempDir()
 	src := makeSourcePNG(t, dir, 20, 20)
@@ -127,7 +125,7 @@ func TestHandler_ConcurrentRequestsNotSerialized(t *testing.T) {
 	aWg.Wait()
 }
 
-// ─────────────────────── #2013 — Picture fallback uses largest width ───────────────────────
+// ─────────────────────── Picture fallback uses largest width ───────────────────────
 
 // TestPicture_FallbackUsesLargestWidth asserts that the fallback <img> src
 // uses the numerically largest width, not the last element of the Widths
@@ -136,8 +134,6 @@ func TestHandler_ConcurrentRequestsNotSerialized(t *testing.T) {
 //
 // RED before fix: `largest := p.Widths[len(p.Widths)-1]` returns 400 for
 // {1200, 800, 400}; the fallback would incorrectly point at 400.
-//
-// Closes #2013.
 func TestPicture_FallbackUsesLargestWidth(t *testing.T) {
 	// Descending order: last element (400) is NOT the largest (1200).
 	p := images.Pipeline{
@@ -182,7 +178,7 @@ func TestPicture_FallbackUsesLargestWidth_Ascending(t *testing.T) {
 	}
 }
 
-// ─────────────────────── #2014 — MIMEType / Name escaped in Picture ───────────────────────
+// ─────────────────────── MIMEType / Name escaped in Picture ───────────────────────
 
 // maliciousFormat is a Format whose MIMEType and Name return strings
 // containing HTML injection payloads, used to verify escaping is applied.
@@ -203,8 +199,6 @@ func (maliciousFormat) Encode(w io.Writer, _ image.Image) error {
 //
 // RED before fix: raw strings are written with b.WriteString(f.MIMEType())
 // and b.WriteString(f.Name()), so injected payloads survive verbatim.
-//
-// Closes #2014.
 func TestPicture_MIMETypeAndNameAreEscaped(t *testing.T) {
 	p := images.Pipeline{
 		Source:    "/img/test.png",
@@ -241,7 +235,7 @@ func TestPicture_LegitimateFormatNotMangled(t *testing.T) {
 	}
 }
 
-// ─────────────────────── #2015 — empty CacheDir read guard ───────────────────────
+// ─────────────────────── empty CacheDir read guard ───────────────────────
 
 // TestHandler_EmptyCacheDirNoRelativeRead asserts that Handler does NOT
 // attempt an os.ReadFile on a relative path when CacheDir is empty.
@@ -262,8 +256,6 @@ func TestPicture_LegitimateFormatNotMangled(t *testing.T) {
 // (which writes the file), then copy that file to the cwd-based temp dir.
 //
 // RED before fix: os.ReadFile(name) reads the sentinel; loader is never called.
-//
-// Closes #2015.
 func TestHandler_EmptyCacheDirNoRelativeRead(t *testing.T) {
 	// Step 1: run with a real CacheDir to discover the cache filename.
 	realCacheDir := t.TempDir()

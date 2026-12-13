@@ -15,6 +15,165 @@ import (
 	"github.com/inxpired/hexago-runtime/view/htmltmpl"
 )
 
+// Regression tests: Absolutize and WithBaseURL stored and used
+// the base verbatim, so a base with a trailing slash (the usual way to write
+// CANONICAL_BASE_URL) produced a double slash in every absolute URL.
+
+func TestAbsolutize_TrailingSlashBase(t *testing.T) {
+	t.Parallel()
+	cases := []struct{ base, url, want string }{
+		{"https://shop.example.com/", "/assets/img/og.png", "https://shop.example.com/assets/img/og.png"},
+		{"https://shop.example.com//", "/blog", "https://shop.example.com/blog"},
+		{"https://shop.example.com", "/blog", "https://shop.example.com/blog"},
+		{"https://shop.example.com/", "https://cdn.example.com/x.png", "https://cdn.example.com/x.png"},
+		{"", "/blog", "/blog"},
+	}
+	for _, c := range cases {
+		if got := seo.Absolutize(c.base, c.url); got != c.want {
+			t.Errorf("Absolutize(%q, %q) = %q, want %q", c.base, c.url, got, c.want)
+		}
+	}
+}
+
+func TestSitemapHandler_WithBaseURL_TrailingSlash(t *testing.T) {
+	t.Parallel()
+	h := seo.SitemapHandler([]seo.Route{{Loc: "/"}, {Loc: "/blog"}}, seo.WithBaseURL("https://shop.example.com/"))
+	rec := httptest.NewRecorder()
+	h(rec, httptest.NewRequest(http.MethodGet, "/sitemap.xml", nil))
+	body := rec.Body.String()
+	if strings.Contains(body, "example.com//") {
+		t.Errorf("a trailing-slash base must not yield a double slash; got:\n%s", body)
+	}
+	for _, want := range []string{"<loc>https://shop.example.com/</loc>", "<loc>https://shop.example.com/blog</loc>"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("sitemap must contain %s; got:\n%s", want, body)
+		}
+	}
+}
+
+// ─────────────────── CanonicalLink absolute-URL contract ─────────────
+//
+// CanonicalLink's godoc always required an absolute URL ("for the given
+// absolute URL"; the parameter is named absoluteURL) but the body emitted
+// its argument verbatim — a relative canonical could silently ship.
+// Google's canonical-URL specification requires absolute canonicals: a
+// relative href is re-anchored by each crawler against whatever URL it
+// fetched, which is precisely the ambiguity a canonical exists to remove.
+// The fix enforces the documented contract: emit absolute-or-nothing.
+//
+// Design fork interrogated: "return an error" vs "skip-with-empty". The
+// package posture is that a page-level SEO hint never fails a page render
+// (every helper returns view.Node, never error; jsonLDScript swallows
+// marshal failures; CanonicalLink itself already suppresses dangerous
+// schemes to empty rather than emitting "#"). Skip-with-empty is the only
+// shape consistent with that posture.
+
+// TestCanonicalLink_RelativeURLSuppressed is the RED-before-fix assertion:
+// a site-relative path must not ship as a canonical href.
+func TestCanonicalLink_RelativeURLSuppressed(t *testing.T) {
+	cases := []struct {
+		name string
+		url  string
+	}{
+		{"site-rooted path", "/blog/post"},
+		{"bare relative path", "blog/post"},
+		{"dot-relative path", "./blog/post"},
+		{"query-only", "?page=2"},
+		{"fragment-only", "#section"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := renderHead(t, seo.CanonicalLink(tc.url))
+			if strings.Contains(got, "canonical") {
+				t.Errorf("CanonicalLink(%q): relative URL emitted a canonical link (#3436);\nrendered:\n%s",
+					tc.url, got)
+			}
+		})
+	}
+}
+
+// TestCanonicalLink_ProtocolRelativeSuppressed: "//example.com/x" carries a
+// host but no scheme — not the fully-qualified form Google's spec requires,
+// so it is suppressed too (scheme AND host are both mandatory).
+func TestCanonicalLink_ProtocolRelativeSuppressed(t *testing.T) {
+	got := renderHead(t, seo.CanonicalLink("//example.com/blog/post"))
+	if strings.Contains(got, "canonical") {
+		t.Errorf("protocol-relative canonical must be suppressed (#3436);\nrendered:\n%s", got)
+	}
+}
+
+// TestCanonicalLink_OpaqueURINoHostSuppressed: URIs with a scheme but no
+// host (mailto:, tel:) can never be a page's canonical location — the
+// scheme+host requirement rejects them as a pair.
+func TestCanonicalLink_OpaqueURINoHostSuppressed(t *testing.T) {
+	for _, u := range []string{"mailto:hi@example.com", "tel:+15551234567"} {
+		if got := renderHead(t, seo.CanonicalLink(u)); strings.Contains(got, "canonical") {
+			t.Errorf("CanonicalLink(%q): host-less URI emitted a canonical link (#3436);\nrendered:\n%s", u, got)
+		}
+	}
+}
+
+// TestCanonicalLink_UnparseableURLSuppressed: input net/url cannot parse
+// (control characters) cannot be validated as absolute, so it is
+// suppressed rather than emitted on faith.
+func TestCanonicalLink_UnparseableURLSuppressed(t *testing.T) {
+	got := renderHead(t, seo.CanonicalLink("https://exa\x00mple.com/x"))
+	if strings.Contains(got, "canonical") {
+		t.Errorf("unparseable URL emitted a canonical link (#3436);\nrendered:\n%s", got)
+	}
+}
+
+// TestCanonicalLink_AbsoluteURLStillEmits is the over-suppression guard:
+// the validation must not reject the documented happy path — absolute
+// http(s) URLs, including ones with ports, query strings, and fragments.
+func TestCanonicalLink_AbsoluteURLStillEmits(t *testing.T) {
+	cases := []struct {
+		name string
+		url  string
+		want string
+	}{
+		{
+			"https",
+			"https://example.com/blog/post",
+			`<link rel="canonical" href="https://example.com/blog/post">`,
+		},
+		{
+			"http",
+			"http://example.com/",
+			`<link rel="canonical" href="http://example.com/">`,
+		},
+		{
+			"host with port",
+			"https://example.com:8443/page",
+			`<link rel="canonical" href="https://example.com:8443/page">`,
+		},
+		{
+			"query string survives (escaped)",
+			"https://example.com/search?q=go&page=2",
+			`href="https://example.com/search?q=go&amp;page=2"`,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := renderHead(t, seo.CanonicalLink(tc.url))
+			if !strings.Contains(got, tc.want) {
+				t.Errorf("CanonicalLink(%q): expected %q in output;\nrendered:\n%s", tc.url, tc.want, got)
+			}
+		})
+	}
+}
+
+// TestCanonicalLink_AbsolutizeIsTheDocumentedEscapeHatch pins the caller
+// guidance the godoc gives for relative paths: resolve via Absolutize
+// first, and the resolved URL then round-trips through the validation.
+func TestCanonicalLink_AbsolutizeIsTheDocumentedEscapeHatch(t *testing.T) {
+	got := renderHead(t, seo.CanonicalLink(seo.Absolutize("https://example.com", "/blog/post")))
+	want := `<link rel="canonical" href="https://example.com/blog/post">`
+	if !strings.Contains(got, want) {
+		t.Errorf("Absolutize→CanonicalLink round-trip broken; want %q in:\n%s", want, got)
+	}
+}
+
 // renderHead runs a slice of view.Nodes through the html/template
 // renderer in HEAD context — the position every SEO helper actually
 // renders in. Meta is head-only (would error in a Fragment context),
@@ -377,7 +536,7 @@ func TestAbsolutize_BothEmptyReturnsEmpty(t *testing.T) {
 // -----------------------------------------------------------------------------
 
 func TestOGMetaAbsolute_RelativeImageAbsolutized(t *testing.T) {
-	// Core requirement from issue #1292: og:image and twitter:image must
+	// Core requirement: og:image and twitter:image must
 	// carry an absolute URL when a relative path is passed.
 	nodes := seo.OGMetaAbsolute(
 		"https://example.com",
@@ -612,7 +771,7 @@ func TestSitemapHandler_CacheControlOneHour(t *testing.T) {
 
 // TestSitemapHandler_NosniffHeader asserts that SitemapHandler emits
 // X-Content-Type-Options: nosniff, consistent with sibling handlers in the
-// package family (issue #2447). Without this header a proxy or CDN that
+// package family. Without this header a proxy or CDN that
 // mis-types the response could allow a browser to sniff it as HTML or script.
 func TestSitemapHandler_NosniffHeader(t *testing.T) {
 	rec := httptest.NewRecorder()
@@ -665,7 +824,7 @@ func TestRobotsHandler_CacheControlOneDay(t *testing.T) {
 
 // TestRobotsHandler_NosniffHeader asserts that RobotsHandler emits
 // X-Content-Type-Options: nosniff, consistent with sibling handlers in the
-// package family (issue #2447). Without this header a proxy or CDN that
+// package family. Without this header a proxy or CDN that
 // mis-types the response could allow a browser to sniff it as HTML or script.
 func TestRobotsHandler_NosniffHeader(t *testing.T) {
 	rec := httptest.NewRecorder()
@@ -701,8 +860,8 @@ func TestThemeInitScript_EmitsInlineScript(t *testing.T) {
 }
 
 // TestThemeInitScript_GuardsBlockedStorage pins the script byte-for-byte —
-// the doc on themeInitScript promises an exact pin — and the property issue
-// #4965 added: the localStorage read sits inside try/catch, so a browser that
+// the doc on themeInitScript promises an exact pin — and the property the
+// blocked-storage fix added: the localStorage read sits inside try/catch, so a browser that
 // throws on storage access (private mode, blocked site data) still reaches
 // the matchMedia fallback instead of aborting before any theme is applied.
 // The rendered head carries the body verbatim inside one <script> element.
@@ -981,7 +1140,6 @@ func TestInitialLoaderHTML_GodocAdvisesPageBodyPlacement(t *testing.T) {
 	// Rationale: placing block-level elements inside <head> causes browsers to
 	// implicitly open <body>, producing an invalid DOM (HTML5 spec violation).
 	// The godoc on InitialLoaderHTML explicitly documents the correct placement.
-	// See: issue #650.
 
 	var buf bytes.Buffer
 	page := view.Page{

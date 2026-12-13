@@ -5,7 +5,7 @@
 //
 // Before this package, each of the six view builder packages that needed to
 // sanitise href or URL values maintained its own copy of the scheme-block
-// predicate (#1793):
+// predicate:
 //
 //   - view/htmltmpl   (safeHref — two callers: renderLink, renderImage)
 //   - view/filterbar  (safeHref)
@@ -21,7 +21,7 @@
 // browser normalisation — the HasPrefix check fires on the un-normalised
 // string and the dangerous scheme survives into the attribute value.
 //
-// A second class of bypass (issue #3196) uses Unicode format characters
+// A second class of bypass uses Unicode format characters
 // (unicode.Cf) such as U+FEFF BOM and U+200B ZWSP. These are invisible to
 // [strings.TrimSpace] (they are not "space" in the Unicode sense) yet browsers
 // strip them from scheme prefixes during URL normalisation.  Prepending
@@ -97,7 +97,7 @@ func hasControlChar(s string) bool {
 //     [strings.TrimSpace], but included here so a single pass covers both.
 //   - Unicode format characters (General Category Cf, e.g. U+FEFF BOM,
 //     U+200B ZWSP, U+200D ZWJ, U+00AD soft hyphen).  These are NOT covered
-//     by IsSpace, making them an evasion vector (issue #3196).
+//     by IsSpace, making them an evasion vector.
 //
 // A legitimate URL never begins with either class of rune.
 func isSchemeBypassRune(r rune) bool {
@@ -109,7 +109,7 @@ func isSchemeBypassRune(r rune) bool {
 // on the normalised string that a browser would produce.
 //
 // Unlike [strings.TrimSpace] alone, this also strips Cf-category runes such
-// as U+FEFF BOM and U+200B ZWSP that TrimSpace leaves untouched (issue #3196).
+// as U+FEFF BOM and U+200B ZWSP that TrimSpace leaves untouched.
 func stripSchemeBypassPrefix(s string) string {
 	return strings.TrimLeftFunc(s, isSchemeBypassRune)
 }
@@ -124,7 +124,7 @@ func stripSchemeBypassPrefix(s string) string {
 // a "js:" / "javascript:" prefix hidden behind a BOM or zero-width rune is
 // caught before the htmx JS-eval prefix check — mirroring the Cf-stripping
 // browsers (and htmx's own value.trim()) apply, which a strings.TrimLeft over
-// an ASCII-only whitespace set misses (issue #3295). A legitimate value never
+// an ASCII-only whitespace set misses. A legitimate value never
 // begins with either class of rune, so stripping them for the check is safe;
 // callers that decide the value is benign still emit the original bytes.
 func StripSchemeBypassPrefix(s string) string {
@@ -148,7 +148,7 @@ func sanitize(u string) string {
 	// Unicode format/zero-width runes (Cf category: U+FEFF BOM, U+200B ZWSP,
 	// U+200D ZWJ, U+00AD soft hyphen, etc.) from the scheme prefix.  Both
 	// classes are stripped by browsers during URL normalisation so both can be
-	// used to bypass a raw-string HasPrefix check (issue #1793/#3196).
+	// used to bypass a raw-string HasPrefix check.
 	// Note: strings.TrimSpace does NOT cover Cf — stripSchemeBypassPrefix
 	// handles both in a single pass.
 	trimmed := stripSchemeBypassPrefix(u)
@@ -174,7 +174,7 @@ func sanitize(u string) string {
 // The check is case-insensitive on the scheme prefix. Leading Unicode
 // whitespace and format/zero-width runes (Cf category, e.g. U+FEFF BOM and
 // U+200B ZWSP) are stripped before the check; browsers strip both classes
-// during URL normalisation (issue #3196).
+// during URL normalisation.
 // Any ASCII C0 control character (< 0x20) or DEL (0x7F) anywhere in the
 // input is treated as a bypass attempt and returns [Placeholder] immediately.
 //
@@ -206,7 +206,7 @@ func SanitizeURL(url string) string {
 // This is the single shared srcset sanitiser for every view builder
 // that emits a caller-supplied "srcset" attribute (htmltmpl's writeExtraAttrs
 // and rotator's Section.Attrs loop). Consolidating it here prevents the
-// scheme-block from drifting between builders (issues #3182, #3243).
+// scheme-block from drifting between builders.
 //
 // Parsing rule: the first unquoted space in each comma-separated token is the
 // URL/descriptor boundary. Everything before that space is the URL; everything
@@ -216,10 +216,10 @@ func SanitizeURL(url string) string {
 // rare and not produced by any Hexago code path. Only the URL half of each
 // token is filtered; the descriptor is preserved verbatim.
 //
-// Design note (issue #2949): the function always tokenises and validates every
+// Design note: the function always tokenises and validates every
 // candidate URL — there is no fast-path early return that scans the raw string
 // for literal scheme substrings. A substring scan (e.g. Contains(lower,
-// "javascript:")) was the #2949 bypass root cause: control-char-obfuscated
+// "javascript:")) was the bypass root cause: control-char-obfuscated
 // candidates such as "java\tscript:alert(1) 1x" do not contain the literal
 // "javascript:" string yet the browser normalises them to "javascript:". Since
 // [sanitize] rejects any input carrying an ASCII control character, the only

@@ -84,7 +84,7 @@ func TestRun_WritesPortFile_Uppercase(t *testing.T) {
 // immediately. A stopped server is exactly the outcome the cancelled ctx
 // requested, so Run must map it to nil — pre-fix this surfaced as an
 // intermittent "Run returned grpc: the server has been stopped, want nil"
-// red on loaded CI runners (first pinned on PR #3546). The loop drives
+// red on loaded CI runners. The loop drives
 // both race orderings; every iteration must yield nil.
 func TestRun_PreCancelledCtx_StopBeforeServeIsNil(t *testing.T) {
 	for i := range 50 {
@@ -148,8 +148,8 @@ func TestRun_NoPortFileWhenEnvUnset(t *testing.T) {
 	<-done
 }
 
-// TestRun_ForcedStop_ReturnsAfterGracefulStopTimeout_2277 is the failing-first
-// regression test for issue #2277. When graceful-stop times out (timer fires
+// TestRun_ForcedStop_ReturnsAfterGracefulStopTimeout is the failing-first
+// regression test for the graceful-stop deadlock. When graceful-stop times out (timer fires
 // before GracefulStop completes), Run must call Stop() and return. Before the
 // fix, the GracefulStop goroutine used a naked `close(done)` — if GracefulStop
 // panicked or blocked after Stop() was issued concurrently, <-done could
@@ -159,7 +159,7 @@ func TestRun_NoPortFileWhenEnvUnset(t *testing.T) {
 // This test exercises the forced-stop code path by configuring a very short
 // shutdownTimeout so the timer fires before GracefulStop finishes, and asserts
 // that Run returns within a reasonable deadline (verifying no deadlock).
-func TestRun_ForcedStop_ReturnsAfterGracefulStopTimeout_2277(t *testing.T) {
+func TestRun_ForcedStop_ReturnsAfterGracefulStopTimeout(t *testing.T) {
 	// Set a very short shutdown timeout to force the timer path.
 	// Restore the original value when done (package-level var).
 	old := shutdownTimeout
@@ -207,7 +207,7 @@ func TestRun_ReturnsListenError(t *testing.T) {
 	}
 }
 
-// TestRunBarrier_OnBindSuccess pins the #3991 barrier contract on the happy
+// TestRunBarrier_OnBindSuccess pins the barrier contract on the happy
 // path: RunBarrier must invoke onBind exactly once with a nil error on a
 // successful bind, before it starts serving — mirroring
 // server.RunHTTPBarrier so the generated main.go can coordinate a mixed
@@ -247,7 +247,7 @@ func TestRunBarrier_OnBindSuccess(t *testing.T) {
 	}
 }
 
-// TestRunBarrier_OnBindFailure pins the #3991 barrier contract on the failure
+// TestRunBarrier_OnBindFailure pins the barrier contract on the failure
 // path: when net.Listen fails, RunBarrier must invoke onBind exactly once
 // with the bind error and return that same error without serving.
 func TestRunBarrier_OnBindFailure(t *testing.T) {

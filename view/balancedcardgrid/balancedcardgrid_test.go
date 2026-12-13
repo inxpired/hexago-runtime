@@ -42,7 +42,7 @@ func makeCards(n int) []balancedcardgrid.CardOpts {
 
 // rowNodes returns the row-wrapper children of the outer grid Section,
 // skipping the leading RawHTML <style> child that Grid() now emits as its
-// first child (issue #889 fix).
+// first child.
 func rowNodes(t *testing.T, n view.Node) []view.Node {
 	t.Helper()
 	all := asSection(t, n).Children
@@ -273,7 +273,7 @@ func TestRowAssignments_ContiguousRowNumbers(t *testing.T) {
 func TestGrid_EmptyCards(t *testing.T) {
 	n := balancedcardgrid.Grid(balancedcardgrid.BalancedCardGridOpts{})
 	s := asSection(t, n)
-	// The scoped <style> block is always emitted as the first child (#889).
+	// The scoped <style> block is always emitted as the first child.
 	// Row count (excluding the style child) must be zero.
 	if rc := rowCount(t, n); rc != 0 {
 		t.Errorf("empty Cards: want 0 row children, got %d", rc)
@@ -637,7 +637,7 @@ func TestGrid_NilContent(t *testing.T) {
 }
 
 // TestGrid_ScopedCSSEmitted verifies that Grid always emits a scoped <style>
-// block as the first child of the outer container, satisfying the #889 fix:
+// block as the first child of the outer container, satisfying the requirement:
 // the .no-anim suppression is self-contained in the package, not delegated to
 // a consumer stylesheet.
 func TestGrid_ScopedCSSEmitted(t *testing.T) {
@@ -685,7 +685,7 @@ func TestGrid_NoAnimSuppressesHoverLift(t *testing.T) {
 	}
 	// The suppression rule must reference both the .no-anim class and the
 	// .balancedcardgrid-card hover target. Without this, Class:"no-anim" is
-	// a no-op (issue #889).
+	// a no-op.
 	if !strings.Contains(raw.HTML, ".no-anim .balancedcardgrid-card") {
 		t.Errorf("CSS missing '.no-anim .balancedcardgrid-card' suppression selector:\n%s", raw.HTML)
 	}
@@ -694,7 +694,7 @@ func TestGrid_NoAnimSuppressesHoverLift(t *testing.T) {
 	}
 }
 
-// TestGrid_HeadingLevel_H3UnderH2 is the regression backstop for issue #1038:
+// TestGrid_HeadingLevel_H3UnderH2 is the regression backstop for the heading-level skip:
 // a card grid embedded under an <h2> section should use <h3> card headings to
 // avoid the h2→h4 skip that violates WCAG 1.3.1. This test verifies that a
 // card with a view.Heading{Level: 3} content renders correctly — i.e., the
@@ -729,7 +729,7 @@ func TestGrid_HeadingLevel_H3UnderH2(t *testing.T) {
 // TestGrid_HeadingLevel_H4UnderH3 verifies that a grid embedded under an <h3>
 // section correctly passes through h4 card headings (the correct level in that
 // context). The grid must not alter the heading level — level discipline is the
-// caller's responsibility per the package contract (issue #1038).
+// caller's responsibility per the package contract.
 func TestGrid_HeadingLevel_H4UnderH3(t *testing.T) {
 	cards := []balancedcardgrid.CardOpts{
 		{Content: view.Heading{Level: 4, Text: "Feature A"}},
@@ -756,17 +756,17 @@ func TestGrid_HeadingLevel_H4UnderH3(t *testing.T) {
 	}
 }
 
-// ─────────────────────────── #1147 mobile-collapse self-emit ────────────────────────────
+// ─────────────────────────── mobile-collapse self-emit ────────────────────────────
 
 // TestGrid_MobileCollapseRuleEmitted verifies that the self-emitted <style>
 // block produced by [Grid] contains an @media (max-width: MobileCollapseMaxWidth)
 // rule that sets flex-direction: column on .balancedcardgrid-row, collapsing the
 // multi-column desktop layout to a single-column stack on narrow viewports.
 //
-// This is the CI-hardening backstop for issue #1147: the self-emitter table
+// This is the CI-hardening backstop: the self-emitter table
 // of the view patterns claimed "Mobile-collapse self-emitted: yes"
 // for balancedcardgrid but the package emitted NO @media rule. This test FAILS on
-// the prior code (zero @media rule) and PASSES after the #1147 fix.
+// the prior code (zero @media rule) and PASSES after the fix.
 func TestGrid_MobileCollapseRuleEmitted(t *testing.T) {
 	grid := balancedcardgrid.Grid(balancedcardgrid.BalancedCardGridOpts{
 		Cards: makeCards(3),
@@ -797,7 +797,7 @@ func TestGrid_MobileCollapseRuleEmitted(t *testing.T) {
 // TestGrid_MobileCollapseBreakpointFromConstant verifies that the mobile-collapse
 // breakpoint in the emitted CSS matches the canonical view.MobileCollapseMaxWidth
 // constant (not a hand-typed literal). This ensures a future breakpoint change
-// propagates from a single edit (issue #1147; TestNoHandTyped767_98InEmissionCode gate).
+// propagates from a single edit (TestNoHandTyped767_98InEmissionCode gate).
 func TestGrid_MobileCollapseBreakpointFromConstant(t *testing.T) {
 	grid := balancedcardgrid.Grid(balancedcardgrid.BalancedCardGridOpts{
 		Cards: makeCards(3),

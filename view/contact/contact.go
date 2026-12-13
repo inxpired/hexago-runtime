@@ -33,7 +33,7 @@
 // the form in Page.Body) so the JS submit interceptor runs. Do NOT rely on
 // Page.Head alone: htmx does not execute <script> tags in a swapped <head>,
 // so on a boosted (hx-boost) navigation to the contact page the form would
-// stay un-intercepted (#5464). The script re-initialises on htmx:afterSwap,
+// stay un-intercepted. The script re-initialises on htmx:afterSwap,
 // guarded by a data-contact-init attribute so a form is wired once. Without ContactScript the form degrades
 // gracefully to the no-JS GET fallback.
 //
@@ -76,8 +76,6 @@
 // ContactScript() to get a view.Node <script> tag. The script uses the
 // data-contact-form attribute to find forms, reads FormData on submit,
 // expands the template, and opens the deep link in a new tab.
-//
-// See: issue #752.
 package contact
 
 import (
@@ -352,7 +350,7 @@ func HandoffForm(opts HandoffOpts) view.Node {
 	if fallbackAction != "" {
 		// safeURL blocks javascript:/data:/vbscript: in the form action —
 		// a javascript: action executes when the user submits the form.
-		// Mirrors the safeHref chokepoint in htmltmpl.renderForm (#824 class).
+		// Mirrors the safeHref chokepoint in htmltmpl.renderForm.
 		sb.WriteString(` action="`)
 		sb.WriteString(attrEscape(safeURL(fallbackAction)))
 		sb.WriteString(`"`)
@@ -379,7 +377,7 @@ func HandoffForm(opts HandoffOpts) view.Node {
 		sb.WriteString(attrEscape(opts.ID))
 		sb.WriteString(`"`)
 	}
-	// #816: named ARIA landmark — aria-label takes precedence over aria-labelledby.
+	// named ARIA landmark — aria-label takes precedence over aria-labelledby.
 	if opts.AriaLabel != "" {
 		sb.WriteString(` aria-label="`)
 		sb.WriteString(attrEscape(opts.AriaLabel))
@@ -393,7 +391,7 @@ func HandoffForm(opts HandoffOpts) view.Node {
 
 	// Render each field.
 	for _, f := range opts.Fields {
-		// #813: stable field id used for label association and error wiring.
+		// stable field id used for label association and error wiring.
 		fieldID := "contact-field-" + f.Name
 		errorID := fieldID + "-error"
 
@@ -404,7 +402,7 @@ func HandoffForm(opts HandoffOpts) view.Node {
 		sb.WriteString(`">`)
 		sb.WriteString(`<span>`)
 		sb.WriteString(htmlEscape(f.Label))
-		// #812: visible required indicator.
+		// visible required indicator.
 		if f.Required {
 			sb.WriteString(` <span aria-hidden="true">*</span>`)
 		}
@@ -416,10 +414,10 @@ func HandoffForm(opts HandoffOpts) view.Node {
 			sb.WriteString(attrEscape(f.Name))
 			sb.WriteString(`"`)
 			if f.Required {
-				// #812: aria-required for screen readers (WCAG SC 1.3.1 / 3.3.2).
+				// aria-required for screen readers (WCAG SC 1.3.1 / 3.3.2).
 				sb.WriteString(` required aria-required="true"`)
 			}
-			// #813: error-message association.
+			// error-message association.
 			sb.WriteString(` aria-describedby="`)
 			sb.WriteString(attrEscape(errorID))
 			sb.WriteString(`"`)
@@ -430,7 +428,7 @@ func HandoffForm(opts HandoffOpts) view.Node {
 			}
 			sb.WriteString(`></textarea>`)
 		} else {
-			// #814: Type field — default to "text" when empty.
+			// Type field — default to "text" when empty.
 			inputType := f.Type
 			if inputType == "" {
 				inputType = "text"
@@ -443,14 +441,14 @@ func HandoffForm(opts HandoffOpts) view.Node {
 			sb.WriteString(attrEscape(f.Name))
 			sb.WriteString(`"`)
 			if f.Required {
-				// #812: aria-required for screen readers (WCAG SC 1.3.1 / 3.3.2).
+				// aria-required for screen readers (WCAG SC 1.3.1 / 3.3.2).
 				sb.WriteString(` required aria-required="true"`)
 			}
-			// #813: error-message association.
+			// error-message association.
 			sb.WriteString(` aria-describedby="`)
 			sb.WriteString(attrEscape(errorID))
 			sb.WriteString(`"`)
-			// #814: autocomplete-purpose mapping (WCAG SC 1.3.5).
+			// autocomplete-purpose mapping (WCAG SC 1.3.5).
 			switch inputType {
 			case "email":
 				sb.WriteString(` autocomplete="email"`)
@@ -465,7 +463,7 @@ func HandoffForm(opts HandoffOpts) view.Node {
 			sb.WriteString(`>`)
 		}
 		sb.WriteString(`</label>`)
-		// #813: error-message container — always emitted; caller writes into it.
+		// error-message container — always emitted; caller writes into it.
 		sb.WriteString(`<div id="`)
 		sb.WriteString(attrEscape(errorID))
 		sb.WriteString(`" role="alert" aria-live="polite" class="contact-field-error"></div>`)
@@ -485,7 +483,7 @@ func HandoffForm(opts HandoffOpts) view.Node {
 // ContactScript returns a view.Node inline <script> element containing the
 // contact form submit interceptor. Place this at the end of Page.Body (or in
 // the persistent layout shell), not only in Page.Head: htmx boosted swaps do
-// not execute head scripts (#5464). It re-initialises on htmx:afterSwap.
+// not execute head scripts. It re-initialises on htmx:afterSwap.
 //
 // The script is inlined from the embedded contact.js file. It is safe to
 // call ContactScript() multiple times per page — consumer templates that
@@ -523,7 +521,7 @@ func attrEscape(s string) string {
 
 // safeURL returns url unchanged when its scheme is safe or unknown, and
 // returns "#" when the scheme is known-dangerous (or when the input contains
-// an ASCII control character — issue #1793 hardening).
+// an ASCII control character).
 // Delegates to [urlsafe.SanitizeURL] — the single hardened sanitiser for
 // all view builder packages.
 func safeURL(url string) string {

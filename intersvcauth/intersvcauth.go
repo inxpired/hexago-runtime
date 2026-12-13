@@ -315,7 +315,7 @@ func NewJWTSigner(key []byte, opts ...JWTSignerOption) (*JWTSigner, error) {
 // downstream handlers read it via [TenantFromContext].
 //
 // Scope: tenant ID propagation only. Generic arbitrary-claim injection
-// is deferred (issue #588).
+// is deferred.
 func WithTenantID(id string) JWTSignerOption {
 	return func(s *JWTSigner) {
 		s.tenantID = id
@@ -447,7 +447,7 @@ func WithVerifierClockSkew(skew time.Duration) JWTVerifierOption {
 // disable the allow-list check. This prevents the silent
 // "reject-everything" failure that occurs when a non-nil empty map is
 // set: VerifyFull's `allowedIssuers != nil` guard passes but every
-// lookup returns false → ErrUnknownIssuer for ALL valid tokens (#2159).
+// lookup returns false → ErrUnknownIssuer for ALL valid tokens.
 func WithAllowedIssuers(issuers ...string) JWTVerifierOption {
 	return func(v *JWTVerifier) {
 		m := make(map[string]struct{}, len(issuers))
@@ -553,7 +553,7 @@ func (v *JWTVerifier) VerifyFull(ctx context.Context, token, expectedCallee stri
 // configured clock skew) are evaluated at the instant at instead of the
 // verifier's clock. A zero at means "now" (identical to VerifyFull).
 //
-// It exists for DURABLE message delivery (#5113): a JetStream message is
+// It exists for DURABLE message delivery: a JetStream message is
 // verified when it is consumed, which can be long after it was published
 // — a consumer that was down, a redelivery deferred by an in-flight
 // idempotency lease, a nak backoff — while the token minted at publish
@@ -604,7 +604,7 @@ func (v *JWTVerifier) verifyFullAt(ctx context.Context, token, expectedCallee st
 	parser := jwt.NewParser(jwt.WithoutClaimsValidation())
 	tryParse := func(key []byte) (*jwt.Token, error) {
 		return parser.Parse(token, func(t *jwt.Token) (any, error) {
-			// Algorithm pinning (issue #2449): use a pointer-identity check
+			// Algorithm pinning: use a pointer-identity check
 			// against jwt.SigningMethodHS256, not a family-type assertion
 			// (*jwt.SigningMethodHMAC). The family type is shared by HS256,
 			// HS384, and HS512 — a type assertion matches all three, letting

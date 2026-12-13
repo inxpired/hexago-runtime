@@ -11,7 +11,7 @@ import (
 )
 
 // TestHTTPMiddleware_StampsRawKeyNotScopedKey is the regression test for
-// issue #2009: HTTPMiddleware must stamp the RAW client key into context,
+// HTTPMiddleware must stamp the RAW client key into context,
 // not the server-internal uid+"\x00"+rawKey storage composite.
 //
 // Design property: IdempotencyKeyFromContext returns the original
@@ -129,7 +129,7 @@ func TestHTTPMiddleware_ScopedDedup_RawKeyInContext(t *testing.T) {
 	}
 
 	// user-A duplicate: deduped — the handler does not run again (the
-	// recorded 200 is replayed, #5430; the call count below pins it).
+	// recorded 200 is replayed; the call count below pins it).
 	if code := runReq("user-A"); code != http.StatusOK {
 		t.Errorf("user-A duplicate: status=%d want the replayed 200", code)
 	}

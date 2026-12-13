@@ -229,7 +229,7 @@ func TestHTTPMiddleware_VerifierNonSentinel_Returns503(t *testing.T) {
 	}
 }
 
-// TestHTTPMiddleware_End2End_FutureNbf_Returns401 guards #3867 through the
+// TestHTTPMiddleware_End2End_FutureNbf_Returns401 guards the future-nbf case through the
 // real claimsVerifier (VerifyFull) dispatch path — not just the stubbed
 // isAuthSentinel table above. A future-`nbf` token previously fell through
 // isAuthSentinel's incomplete sentinel list to the 503/Unavailable branch,
@@ -586,7 +586,7 @@ func TestTransport_FallsBackToSignForNonTenantSigner(t *testing.T) {
 	}
 }
 
-// ── RequireTenant tests (issue #658) ──────────────────────────────────────────
+// ── RequireTenant tests ──────────────────────────────────────────
 
 // TestRequireTenant_RejectsWithoutClaim verifies that RequireTenant
 // returns 403 with the documented JSON error when no tenant claim has
@@ -808,7 +808,7 @@ func TestHTTPMiddleware_End2End_KeyRotation_AcceptsOldKeyToken(t *testing.T) {
 }
 
 // TestWriteJSONError_ProducesValidJSON_2216 is the regression test for
-// issue #2216. writeJSONError previously used raw string concatenation
+// the writeJSONError JSON-escaping bug. writeJSONError previously used raw string concatenation
 // (`{"error":"` + msg + `"}`), so a message containing `"` or `}` would
 // produce malformed or injectable JSON. All current callers pass
 // compile-time literals (no live exploit), but the fix — using
@@ -822,7 +822,7 @@ func TestHTTPMiddleware_End2End_KeyRotation_AcceptsOldKeyToken(t *testing.T) {
 // directly by asserting the response body is parseable. The function
 // itself is tested in isolation via writeJSONError_validJSON below
 // (internal package test).
-func TestWriteJSONError_ResponseBodyIsValidJSON_2216(t *testing.T) {
+func TestWriteJSONError_ResponseBodyIsValidJSON(t *testing.T) {
 	// Trigger the nil-verifier path which calls writeJSONError.
 	mw := HTTPMiddleware(nil /* nil verifier */, "billing")(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Error("inner handler must not be called on nil-verifier path")

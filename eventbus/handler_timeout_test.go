@@ -1,6 +1,6 @@
 package eventbus
 
-// handler_timeout_test.go — #5420: NATS dispatch bounds every delivery's
+// handler_timeout_test.go: NATS dispatch bounds every delivery's
 // handlers by NATSConfig.HandlerTimeout. Before, a message without a
 // deadline header ran on context.Background(), so one handler stalled on a
 // downstream blocked its subscription forever (core NATS then dropped
@@ -39,7 +39,7 @@ func dispatchBus(t *testing.T, logger *slog.Logger, handlerTimeout time.Duration
 var userRegisteredPayload = []byte(`{"user_id":"u1","email":"a@b.c"}`)
 
 // TestDispatch_HandlerTimeoutBoundsAHandlerWithNoDeadlineHeader is the
-// #5420 regression: a handler that waits on a stalled downstream is
+// regression: a handler that waits on a stalled downstream is
 // cancelled by the bus instead of holding the subscription forever.
 func TestDispatch_HandlerTimeoutBoundsAHandlerWithNoDeadlineHeader(t *testing.T) {
 	var logs lockedBuffer
@@ -162,7 +162,7 @@ func TestResolveHandlerTimeout(t *testing.T) {
 const jsServerDefaultAckWait = 30 * time.Second
 
 // TestDefaultHandlerTimeout_FitsTheDeliveryModel pins the co-designed
-// ordering (#5116/#5419/#5420): the default handler budget never outlives
+// ordering: the default handler budget never outlives
 // the broker's default AckWait, so a cancelled handler naks before the
 // broker would redeliver it mid-flight. (Its ordering against the
 // idempotency in-flight lease is pinned in idempotency.)
@@ -173,9 +173,9 @@ func TestDefaultHandlerTimeout_FitsTheDeliveryModel(t *testing.T) {
 	}
 }
 
-// TestNewNATS_NoWarningWhenHandlerTimeoutOutlivesAckWait: #5420 warned at
-// boot that a HandlerTimeout above AckWait lets the broker redeliver a
-// still-running handler. The in-progress heartbeat (#5553) removed that
+// TestNewNATS_NoWarningWhenHandlerTimeoutOutlivesAckWait: the bus used to warn
+// at boot that a HandlerTimeout above AckWait lets the broker redeliver a
+// still-running handler. The in-progress heartbeat removed that
 // redelivery (TestNATSBus_JetStream_HandlerTimeoutAboveAckWaitIsSafe), so
 // the warning would be false.
 func TestNewNATS_NoWarningWhenHandlerTimeoutOutlivesAckWait(t *testing.T) {

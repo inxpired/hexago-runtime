@@ -15,7 +15,7 @@ import (
 // happy path: a ctx that carries a locale explicitly attached via
 // i18n.WithLocale causes injectLocale to write LocaleHeader with that
 // locale value — mirroring the tenant/deadline propagation over the
-// same NATS envelope (issue #3407).
+// same NATS envelope.
 func TestInjectLocale_ExplicitLocaleWritesHeader(t *testing.T) {
 	ctx := i18n.WithLocale(context.Background(), i18n.Locale("id-ID"))
 	headers := nats.Header{}
@@ -32,7 +32,7 @@ func TestInjectLocale_ExplicitLocaleWritesHeader(t *testing.T) {
 // LocaleHeader even though i18n.FromContext would return the process
 // default. The process default must not cross the hop — a consumer
 // with a different default must keep resolving its own (LocalBus
-// parity). The wire format is byte-identical to pre-#3407 behavior.
+// parity). The wire format is byte-identical to the earlier behavior.
 func TestInjectLocale_NoExplicitLocaleSkipsHeader(t *testing.T) {
 	headers := nats.Header{}
 	injectLocale(context.Background(), headers)
@@ -68,7 +68,7 @@ func TestExtractLocale_HeaderAbsentReturnsParent(t *testing.T) {
 	}
 }
 
-// TestExtractLocale_MalformedHeaderReturnsParent guards #4018:
+// TestExtractLocale_MalformedHeaderReturnsParent guards a validation rule:
 // extractLocale is a second, independent context-locale producer
 // (crossing a service boundary via a wire header) that previously
 // passed headers.Get(LocaleHeader) straight into i18n.WithLocale with
@@ -101,7 +101,7 @@ func TestExtractLocale_MalformedHeaderReturnsParent(t *testing.T) {
 }
 
 // TestExtractLocale_ValidBCP47TagsAccepted is the negative-space guard
-// for #4018: the new validation must not reject well-formed BCP-47 tags
+// for the malformed-tag check: the new validation must not reject well-formed BCP-47 tags
 // — including region subtags and case variance, both of which
 // [isBCP47Tag] must accept (only grammar is checked here, not a
 // supported-locale allowlist; extractLocale has never filtered against
@@ -127,9 +127,9 @@ func TestExtractLocale_ValidBCP47TagsAccepted(t *testing.T) {
 }
 
 // TestNATSBus_LocalePropagation_RoundTrip is the primary regression
-// backstop for issue #3407. A publisher whose ctx carries an explicit
-// locale should deliver that same locale to the consumer handler's ctx
-// — mirroring the existing trace + deadline + tenant propagation over
+// backstop for locale propagation. A publisher whose ctx carries an explicit
+// locale should deliver that same locale to the consumer handler's ctx —
+// mirroring the existing trace + deadline + tenant propagation over
 // the same NATS envelope.
 //
 // This test FAILS on main before the fix (publisher injects no
@@ -244,7 +244,7 @@ func TestNATSBus_LocalePropagation_NoLocale(t *testing.T) {
 //
 // LocalBus propagates locale by passing ctx through directly (it was
 // always correct); NATSBus now matches it via the LocaleHeader
-// envelope (the fix for issue #3407).
+// envelope (the fix for that gap).
 func TestNATSBus_LocaleLocalBusParity(t *testing.T) {
 	wantLocale := i18n.Locale("id-ID")
 
@@ -313,7 +313,7 @@ func TestNATSBus_LocaleLocalBusParity(t *testing.T) {
 	}
 }
 
-// TestWithLocaleHeader_RestoresAValidLocaleOnly (#5566): the map-header
+// TestWithLocaleHeader_RestoresAValidLocaleOnly: the map-header
 // helper the generated relay shim's interim path uses validates exactly
 // like the NATS consumer — a BCP-47 tag is stamped, a missing or
 // malformed one leaves ctx untouched.

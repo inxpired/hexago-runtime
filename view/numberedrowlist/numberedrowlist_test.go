@@ -69,7 +69,7 @@ func firstText(t *testing.T, nodes []view.Node) string {
 
 // unwrapRow asserts that li is a view.Section with tag SectionLi and
 // exactly one child (the visual row node), and returns that child.
-// Post-#1029 List() wraps every row in an <li> so the surrounding <ol>
+// List() wraps every row in an <li> so the surrounding <ol>
 // exposes list semantics; the row's own type (Section vs Link) is
 // preserved as the <li>'s sole child.
 func unwrapRow(t *testing.T, li view.Node) view.Node {
@@ -85,7 +85,7 @@ func unwrapRow(t *testing.T, li view.Node) view.Node {
 }
 
 // listOl extracts the inner <ol> from the outer <div> wrapper returned by
-// numberedrowlist.List(). After #1150 the structure is:
+// numberedrowlist.List(). The structure is:
 //
 //	Section{Tag: SectionDiv}
 //	  RawHTML{<style>...</style>}   ← first child
@@ -114,7 +114,7 @@ func listOl(t *testing.T, n view.Node) view.Section {
 }
 
 // rowChildren returns the <li> children of the <ol> returned by listOl.
-// Since #1150 the <ol> no longer contains a <style> child (the <style>
+// The <ol> no longer contains a <style> child (the <style>
 // is in the outer <div>). rowChildren simply returns ol.Children directly.
 // The helper is retained so callers stay readable and the contract is clear.
 func rowChildren(t *testing.T, ol view.Section) []view.Node {
@@ -408,9 +408,9 @@ func TestList_RowThreeColumns(t *testing.T) {
 // TestList_WrapperIsOrderedList verifies that List() returns an outer
 // <div> (SectionDiv) whose second child is the <ol> (SectionOl) carrying
 // the "numberedrowlist" class. This two-level structure satisfies both
-// the HTML5 content-model constraint (WCAG 4.1.2, #1150) — <style> is a
+// the HTML5 content-model constraint (WCAG 4.1.2) — <style> is a
 // valid child of <div>, not <ol> — and the list-semantics requirement
-// (WCAG 1.3.1, #1029).
+// (WCAG 1.3.1).
 func TestList_WrapperIsOrderedList(t *testing.T) {
 	n := numberedrowlist.List(nil, numberedrowlist.ListOpts{})
 	outer := asSection(t, n)
@@ -428,8 +428,8 @@ func TestList_WrapperIsOrderedList(t *testing.T) {
 
 // TestList_RowsAreListItems verifies every row is wrapped in an <li>
 // (SectionLi) so the surrounding <ol> is a real list — WCAG 1.3.1
-// (#1029). Each <li> has exactly one child: the visual row node.
-// After #1150 the <ol> carries NO <style> child (the <style> is in the
+// Each <li> has exactly one child: the visual row node.
+// The <ol> carries NO <style> child (the <style> is in the
 // outer <div>), so rowChildren() returns ol.Children directly.
 func TestList_RowsAreListItems(t *testing.T) {
 	rows := []numberedrowlist.RowOpts{
@@ -481,15 +481,15 @@ func TestList_MixedHrefRows(t *testing.T) {
 	}
 }
 
-// ── self-emitter tests (closes #1115, #1150) ───────────────────────────
+// ── self-emitter tests ───────────────────────────
 
 // TestList_StyleNotDirectOlChild verifies WCAG 4.1.2 / HTML5 content-model
-// compliance (closes #1150): the self-emitted <style> block must NOT be a
+// compliance: the self-emitted <style> block must NOT be a
 // direct child of the <ol>. The <ol>'s content model only permits <li>,
-// <script>, and <template>. After #1150 the <style> is the first child of
+// <script>, and <template>. The <style> is the first child of
 // the outer <div> wrapper instead.
 //
-// This test is the CI hardening gate for #1150: if List() is reverted to
+// This test is the CI hardening gate: if List() is reverted to
 // place <style> inside <ol>, this test fails.
 func TestList_StyleNotDirectOlChild(t *testing.T) {
 	n := numberedrowlist.List([]numberedrowlist.RowOpts{{Name: "Row"}}, numberedrowlist.ListOpts{})
@@ -532,7 +532,7 @@ func TestList_StyleNotDirectOlChild(t *testing.T) {
 
 // TestList_ScopedCSS_Emitted verifies that List emits a scoped <style> block
 // as the first child of the outer <div> wrapper (self-emitter contract
-// updated by #1150; previously first child of <ol>).
+// updated when the <style> moved; previously first child of <ol>).
 func TestList_ScopedCSS_Emitted(t *testing.T) {
 	n := numberedrowlist.List(nil, numberedrowlist.ListOpts{})
 	outer := asSection(t, n)
@@ -568,8 +568,7 @@ func TestList_ScopedCSS_ReducedMotion(t *testing.T) {
 }
 
 // TestList_ScopedCSS_MobileCollapse verifies that the self-emitted <style>
-// block contains the @media (max-width: 767.98px) mobile-collapse rule (closes
-// #1115).
+// block contains the @media (max-width: 767.98px) mobile-collapse rule.
 func TestList_ScopedCSS_MobileCollapse(t *testing.T) {
 	n := numberedrowlist.List(nil, numberedrowlist.ListOpts{})
 	outer := asSection(t, n)
@@ -618,12 +617,12 @@ func TestNumberedRowList_MobileCollapseMaxWidth_Constant(t *testing.T) {
 	}
 }
 
-// ─────────────────────────── #2917: numeral aria-hidden ─────────────────────
+// ─────────────────────────── numeral aria-hidden ─────────────────────
 
 // TestList_AutoNumeralAriaHidden verifies that when no custom Numeral is set
 // the numeral column carries aria-hidden="true" so screen readers do not
 // double-announce the row position (the <ol>/<li> already conveys it via
-// WCAG 1.3.1 semantics — fixes #2917).
+// WCAG 1.3.1 semantics).
 func TestList_AutoNumeralAriaHidden(t *testing.T) {
 	rows := []numberedrowlist.RowOpts{
 		{Name: "First"},
@@ -645,7 +644,7 @@ func TestList_AutoNumeralAriaHidden(t *testing.T) {
 // TestList_CustomNumeralNoAriaHidden verifies that when RowOpts.Numeral is set
 // to a custom label the numeral column does NOT carry aria-hidden, because the
 // caller has indicated the label carries meaningful content beyond the ordinal
-// position (adversarial-verify caveat from #2917).
+// position (adversarial-verify caveat).
 func TestList_CustomNumeralNoAriaHidden(t *testing.T) {
 	rows := []numberedrowlist.RowOpts{
 		{Numeral: "A", Name: "Alpha"},
@@ -702,11 +701,11 @@ func TestList_AutoNumeralAriaHidden_Rendered(t *testing.T) {
 	}
 }
 
-// ─────────────────────────── #1936: arrow aria-hidden ───────────────────────────
+// ─────────────────────────── arrow aria-hidden ───────────────────────────
 
 // TestNumberedRowList_ArrowAriaHidden verifies that the "→" arrow column carries
 // aria-hidden="true" so it is invisible to screen readers and does not pollute
-// the link's accessible name on linked rows (#1936).
+// the link's accessible name on linked rows.
 func TestNumberedRowList_ArrowAriaHidden(t *testing.T) {
 	rows := []numberedrowlist.RowOpts{
 		{Name: "View services", Href: "/services"},

@@ -28,10 +28,10 @@ const pgSchemaSQL = `CREATE TABLE IF NOT EXISTS outbox (
 // pgLeaseTokenProbeSQL counts the lease_token column on the outbox table
 // the unqualified name resolves to (to_regclass follows search_path
 // exactly like the store's own statements): 0 on a table created before
-// #5439.
+// the lease_token column existed.
 const pgLeaseTokenProbeSQL = `SELECT COUNT(*) FROM pg_attribute WHERE attrelid = to_regclass('outbox') AND attname = 'lease_token' AND NOT attisdropped`
 
-// pgAddLeaseTokenSQL adds the #5439 lease_token column to a pre-#5439
+// pgAddLeaseTokenSQL adds the lease_token column to an older
 // outbox table in place (a metadata-only add on PostgreSQL 11+, the
 // literal DEFAULT giving every existing row the "never claimed" token).
 // IF NOT EXISTS makes a concurrent replica's simultaneous add a no-op.
@@ -62,7 +62,7 @@ RETURNING subject, payload, headers`
 
 // pgScopedClaimSQL is pgClaimSQL for an origin-scoped store: the picked CTE
 // adds the own-or-legacy origin predicate and RETURNING adds origin. It keeps
-// pgClaimSQL's MATERIALIZED-CTE shape (#5728: never an `id IN (SELECT … LIMIT
+// pgClaimSQL's MATERIALIZED-CTE shape (never an `id IN (SELECT … LIMIT
 // … FOR UPDATE SKIP LOCKED)` subquery, whose semi-join plan can claim more
 // than LIMIT rows); the predicate is two equality tests joined by OR rather
 // than an origin-IN list, so the statement carries no `IN (` at all.
@@ -82,7 +82,7 @@ RETURNING o.id, o.subject, o.payload, o.headers, o.created_at, o.attempts, o.ori
 
 // pgInsertSQL is the enqueue: it inserts the record or, when the ID exists,
 // rewrites subject with its own value, which changes nothing but makes
-// RETURNING hand back the stored row for Enqueue to compare (#5930). A new row
+// RETURNING hand back the stored row for Enqueue to compare. A new row
 // takes the lease columns' defaults.
 const pgInsertSQL = `INSERT INTO outbox (id, subject, payload, headers, created_at, attempts, leased_until)
 VALUES ($1, $2, $3, $4, $5, $6, 0)
@@ -94,12 +94,12 @@ RETURNING subject, payload, headers`
 // claimable ids ascending under FOR UPDATE SKIP LOCKED (a concurrent
 // claimer skips — never blocks on or double-serves — rows this
 // statement has locked), the UPDATE stamps the lease and this claim's
-// lease token (#5439), and RETURNING hands back the claimed rows. One
+// lease token, and RETURNING hands back the claimed rows. One
 // statement, autocommit: no explicit transaction to manage and no
 // SELECT-then-UPDATE window.
 //
 // The ids are picked by a MATERIALIZED CTE joined with FROM, never an
-// `id IN (SELECT … LIMIT … FOR UPDATE SKIP LOCKED)` subquery (#5728):
+// `id IN (SELECT … LIMIT … FOR UPDATE SKIP LOCKED)` subquery:
 // the planner may turn that IN into a nested-loop semi-join that
 // re-runs the LIMIT subquery per outer row, and on a re-run the rows
 // this statement already updated are skipped, so a further row is
@@ -126,12 +126,12 @@ const pgMarkDeliveredSQL = `DELETE FROM outbox WHERE id = ANY($1) AND lease_toke
 
 // pgRequeueSQL releases the rows still leased under the caller's token
 // (clearing the token), bumps Attempts and stamps the next-attempt time
-// (#5440); ids bind as one text-array argument, the token as the second,
+// ids bind as one text-array argument, the token as the second,
 // the next-attempt leased_until as the third.
 const pgRequeueSQL = `UPDATE outbox SET leased_until = $3, lease_token = '', attempts = attempts + 1 WHERE id = ANY($1) AND lease_token = $2`
 
 // pgReleaseSQL clears the lease and its token on the rows still leased
-// under the caller's token, leaving Attempts untouched (#5442); ids bind
+// under the caller's token, leaving Attempts untouched; ids bind
 // as one text-array argument, the token as the second.
 const pgReleaseSQL = `UPDATE outbox SET leased_until = 0, lease_token = '' WHERE id = ANY($1) AND lease_token = $2`
 
@@ -233,7 +233,7 @@ func NewPostgresStore(exec PgExecFunc, query PgQueryFunc, opts ...StoreOption) *
 }
 
 // EnsureSchema creates the outbox table if it does not exist yet, and
-// adds the lease_token column (#5439) to a table an older hexago runtime
+// adds the lease_token column to a table an older hexago runtime
 // created — idempotent, called at boot before the relay starts (the
 // `auto_fill: sequence` side-table precedent). An existing project picks
 // the column up on its first boot after bumping the hexago module; no
@@ -293,7 +293,7 @@ func (s *PostgresStore) columnExists(ctx context.Context, probeSQL string) (bool
 // rolled-back business transaction erases the record and a committed one
 // leaves exactly one row. A pending record is immutable: an identical
 // re-enqueue of its ID changes nothing, and different content returns an
-// error wrapping [ErrRecordConflict] (#5930, see [Store.Enqueue]).
+// error wrapping [ErrRecordConflict] (see [Store.Enqueue]).
 func (s *PostgresStore) Enqueue(ctx context.Context, rec Record) error {
 	if err := s.enqueue(ctx, rec); err != nil {
 		return fmt.Errorf("outbox: enqueue %s: %w", rec.ID, err)
@@ -412,7 +412,7 @@ func (s *PostgresStore) MarkDelivered(ctx context.Context, leaseToken string, id
 }
 
 // Requeue releases the ids still leased under leaseToken, bumps their
-// Attempts and hides them until retryAfter has passed (#5440; unknown,
+// Attempts and hides them until retryAfter has passed (unknown,
 // delivered or no-longer-owned ids are ignored; an empty token or no ids
 // skips the round trip). Runs on the bare pool.
 func (s *PostgresStore) Requeue(ctx context.Context, leaseToken string, ids []string, retryAfter time.Duration) error {
@@ -426,7 +426,7 @@ func (s *PostgresStore) Requeue(ctx context.Context, leaseToken string, ids []st
 }
 
 // Release clears the lease on the ids still leased under leaseToken
-// without bumping their Attempts (#5442; unknown, delivered or
+// without bumping their Attempts (unknown, delivered or
 // no-longer-owned ids are ignored; an empty token or no ids skips the
 // round trip). Runs on the bare pool.
 func (s *PostgresStore) Release(ctx context.Context, leaseToken string, ids []string) error {

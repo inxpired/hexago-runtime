@@ -49,7 +49,7 @@ type Behavior interface {
 //
 // This is the ONLY supported path for hx-on event handlers. Caller-supplied
 // Attrs["hx-on:..."] / Attrs["hx-on::..."] / Attrs["hx-on-..."] are blocked
-// by the renderer (issue #3197) because htmx evaluates hx-on values as
+// by the renderer because htmx evaluates hx-on values as
 // JavaScript, making them an active XSS sink when set from untrusted input.
 //
 // On is framework / trusted-author-controlled — never assign user-supplied
@@ -58,7 +58,7 @@ type Behavior interface {
 // JavaScript by htmx. Treat On values the same as Script.Body — only safe
 // when the author controls the string.
 //
-// Nil On emits no hx-on attributes (back-compat; all pre-#3197 callers are
+// Nil On emits no hx-on attributes (back-compat; all older callers are
 // unchanged). An empty-string value for a key is emitted as an empty attr.
 type HTMXBehavior struct {
 	Get        string

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -22,6 +23,224 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 )
+
+// TestRequestID_OversizedInboundIDIsRejected asserts that an inbound
+// X-Request-ID header longer than 128 bytes is not echoed. Instead a
+// freshly generated ID is used so an attacker cannot stuff arbitrarily
+// large strings into structured log entries.
+//
+// RED before fix: the oversized value was echoed verbatim.
+// GREEN after fix: the oversized value is replaced by a fresh generated ID.
+func TestRequestID_OversizedInboundIDIsRejected(t *testing.T) {
+	var gotCtxID string
+	h := RequestID(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotCtxID = RequestIDFromContext(r.Context())
+	}))
+	oversized := strings.Repeat("a", requestIDMaxLen+1)
+	req := httptest.NewRequest("GET", "/", nil)
+	req.Header.Set(RequestIDHeader, oversized)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	echoed := rec.Header().Get(RequestIDHeader)
+	if echoed == oversized {
+		t.Errorf("oversized inbound ID was echoed verbatim (len=%d)", len(echoed))
+	}
+	if gotCtxID == oversized {
+		t.Errorf("oversized inbound ID was placed in context verbatim")
+	}
+	// The fallback should be a non-empty hex string.
+	if len(echoed) == 0 {
+		t.Errorf("no fallback ID generated")
+	}
+}
+
+// TestRequestID_InvalidCharInboundIDIsRejected asserts that an inbound
+// X-Request-ID containing characters outside [alnum/-/_] is rejected
+// and replaced with a fresh generated ID.
+//
+// RED before fix: the hostile value (e.g. containing spaces/newlines
+// for log injection) was echoed verbatim.
+// GREEN after fix: it is replaced.
+func TestRequestID_InvalidCharInboundIDIsRejected(t *testing.T) {
+	cases := []string{
+		"id with spaces",
+		"id\nwith\nnewlines",
+		"id\rwith\rcr",
+		"id=with=equals",
+		"id<with>brackets",
+		"id\"with\"quotes",
+	}
+	for _, hostile := range cases {
+		t.Run(hostile, func(t *testing.T) {
+			var gotCtxID string
+			h := RequestID(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				gotCtxID = RequestIDFromContext(r.Context())
+			}))
+			req := httptest.NewRequest("GET", "/", nil)
+			req.Header.Set(RequestIDHeader, hostile)
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+
+			echoed := rec.Header().Get(RequestIDHeader)
+			if echoed == hostile {
+				t.Errorf("hostile ID %q was echoed verbatim", hostile)
+			}
+			if gotCtxID == hostile {
+				t.Errorf("hostile ID %q was placed in context verbatim", hostile)
+			}
+		})
+	}
+}
+
+// TestRequestID_ValidAlnumDashUnderscoreAccepted asserts that legitimate
+// IDs (alnum, hyphens, underscores, within length limit) are still
+// accepted and echoed — the guard must not break normal callers.
+func TestRequestID_ValidAlnumDashUnderscoreAccepted(t *testing.T) {
+	cases := []string{
+		"abc123",
+		"ABC-def_456",
+		strings.Repeat("x", requestIDMaxLen), // exactly at limit
+		"01234567890abcdef",
+	}
+	for _, valid := range cases {
+		t.Run(valid, func(t *testing.T) {
+			var gotCtxID string
+			h := RequestID(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				gotCtxID = RequestIDFromContext(r.Context())
+			}))
+			req := httptest.NewRequest("GET", "/", nil)
+			req.Header.Set(RequestIDHeader, valid)
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+
+			if gotCtxID != valid {
+				t.Errorf("valid ID %q was not honored; got %q", valid, gotCtxID)
+			}
+			if rec.Header().Get(RequestIDHeader) != valid {
+				t.Errorf("valid ID %q not echoed in response header; got %q",
+					valid, rec.Header().Get(RequestIDHeader))
+			}
+		})
+	}
+}
+
+// TestNewRequestID_NonZeroOnSuccess asserts that newRequestID normally
+// returns a non-zero (non-all-zeros) hex string — the crypto/rand path
+// produces random bytes. This indirectly validates the non-zero fallback
+// contract: the zero ID "00000000000000000000000000000000" must not be
+// a valid output under normal conditions.
+func TestNewRequestID_NonZeroOnSuccess(t *testing.T) {
+	// Generate several IDs; all should be non-zero.
+	for i := range 20 {
+		id := newRequestID()
+		if id == strings.Repeat("0", 32) {
+			t.Errorf("iteration %d: newRequestID returned all-zero ID", i)
+		}
+		if len(id) != 32 {
+			t.Errorf("iteration %d: ID length = %d, want 32", i, len(id))
+		}
+	}
+}
+
+// TestRequestIDValid_EmptyIsRejected asserts that an empty inbound ID
+// is treated as absent (generates a fresh one) rather than echoed.
+func TestRequestIDValid_EmptyIsRejected(t *testing.T) {
+	if requestIDValid("") {
+		t.Error("requestIDValid(\"\") = true, want false")
+	}
+}
+
+// TestRequestIDValid_TooLongIsRejected asserts that values longer than
+// requestIDMaxLen fail validation.
+func TestRequestIDValid_TooLongIsRejected(t *testing.T) {
+	s := strings.Repeat("a", requestIDMaxLen+1)
+	if requestIDValid(s) {
+		t.Errorf("requestIDValid(len=%d) = true, want false", len(s))
+	}
+}
+
+// TestRequestIDValid_AtLimitIsAccepted asserts that a value of exactly
+// requestIDMaxLen bytes passes validation (boundary check).
+func TestRequestIDValid_AtLimitIsAccepted(t *testing.T) {
+	s := strings.Repeat("a", requestIDMaxLen)
+	if !requestIDValid(s) {
+		t.Errorf("requestIDValid(len=%d) = false, want true", len(s))
+	}
+}
+
+// TestDeadlineFromHeader_FarFutureDeadlineIsCapped is the security regression
+// for the far-future deadline cap. A hostile or clock-skewed caller sending a far-future
+// X-Deadline-Ms value (e.g. math.MaxInt64 milliseconds) must NOT receive an
+// effectively-never deadline. The middleware MUST cap it to now+maxDeadlineRelative
+// (24 h), symmetrically with the NATS extractDeadline guard.
+//
+// RED before fix: context.WithDeadline(ctx, time.UnixMilli(math.MaxInt64)) → year
+// 292278994, ctx.Done() never fires on the deadline path.
+// GREEN after fix: deadline is clamped to ≤ now+24h.
+func TestDeadlineFromHeader_FarFutureDeadlineIsCapped(t *testing.T) {
+	const headerName = "X-Deadline-Ms"
+
+	// Use math.MaxInt64 milliseconds — year 292278994, clearly hostile.
+	hostile := fmt.Sprintf("%d", int64(math.MaxInt64))
+
+	before := time.Now()
+	mw := DeadlineFromHeader(headerName, 0)
+	var gotDeadline time.Time
+	var deadlineSet bool
+	handler := mw(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		gotDeadline, deadlineSet = r.Context().Deadline()
+	}))
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header.Set(headerName, hostile)
+	handler.ServeHTTP(httptest.NewRecorder(), req)
+
+	if !deadlineSet {
+		t.Fatal("#2793: context deadline not set at all for far-future header — expected a capped deadline")
+	}
+
+	// The applied deadline must be at most now+maxDeadlineRelative+1s (small
+	// timing slack for test execution). It must NOT be anywhere near year 292278994.
+	cap := before.Add(maxDeadlineRelative)
+	slack := cap.Add(time.Second) // generous 1-second buffer for test execution
+	if gotDeadline.After(slack) {
+		t.Errorf("#2793: far-future deadline not capped: got %v, want ≤ %v (now+24h+1s)",
+			gotDeadline, slack)
+	}
+}
+
+// TestDeadlineFromHeader_LegitimateNearFutureIsNotCapped asserts that a
+// reasonable deadline (e.g. 1 hour from now) is NOT clamped by the
+// far-future cap — the cap must only fire on clearly unreasonable values.
+func TestDeadlineFromHeader_LegitimateNearFutureIsNotCapped(t *testing.T) {
+	const headerName = "X-Deadline-Ms"
+
+	// 1 hour from now is well within the 24h cap.
+	want := time.Now().Add(time.Hour)
+	header := fmt.Sprintf("%d", want.UnixMilli())
+
+	mw := DeadlineFromHeader(headerName, 0)
+	var gotDeadline time.Time
+	var deadlineSet bool
+	handler := mw(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		gotDeadline, deadlineSet = r.Context().Deadline()
+	}))
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header.Set(headerName, header)
+	handler.ServeHTTP(httptest.NewRecorder(), req)
+
+	if !deadlineSet {
+		t.Fatal("1h deadline: context deadline should be set")
+	}
+	// Should be within 100ms of the requested value (not clamped earlier).
+	diff := gotDeadline.Sub(want).Abs()
+	if diff > 100*time.Millisecond {
+		t.Errorf("1h deadline: got %v, want ~%v (diff=%v) — may have been incorrectly clamped",
+			gotDeadline, want, diff)
+	}
+}
 
 func okHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -137,12 +356,12 @@ func TestRecover_BodyIsJSON(t *testing.T) {
 	}
 }
 
-// TestRecover_BodyHasTrailingNewline_2199 is the regression test for
-// issue #2199. Recover's panic JSON body must end with a trailing '\n'
+// TestRecover_BodyHasTrailingNewline is the regression test for the
+// trailing-newline bug. Recover's panic JSON body must end with a trailing '\n'
 // so it is consistent with httperr.Write (which uses json.Encoder.Encode
 // that always appends '\n'). Line-delimited JSON consumers otherwise
 // diverge between panic-path and error-path bodies.
-func TestRecover_BodyHasTrailingNewline_2199(t *testing.T) {
+func TestRecover_BodyHasTrailingNewline(t *testing.T) {
 	logger := discardLogger()
 	h := Recover(logger)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		panic("newline-test")
@@ -156,10 +375,10 @@ func TestRecover_BodyHasTrailingNewline_2199(t *testing.T) {
 	}
 }
 
-// --- Regression tests for #4020: http.ErrAbortHandler carve-out ---
+// --- Regression tests: http.ErrAbortHandler carve-out ---
 
 // TestRecover_ErrAbortHandlerRepanicsWithoutLogging is the regression test
-// for issue #4020. net/http documents http.ErrAbortHandler as a sentinel a
+// for the ErrAbortHandler carve-out. net/http documents http.ErrAbortHandler as a sentinel a
 // handler panics with to abort the response WITHOUT net/http logging a
 // stack trace. Before the fix, Recover's deferred recover had no carve-out:
 // it logged every recovered value (including ErrAbortHandler) via
@@ -227,7 +446,7 @@ func TestRecover_WrappedErrAbortHandlerRepanicsWithoutLogging(t *testing.T) {
 }
 
 // TestRecover_OtherPanicsStillLoggedAndConverted is the negative-space
-// guard for #4020: the ErrAbortHandler carve-out must not swallow the
+// guard for the ErrAbortHandler carve-out: the carve-out must not swallow the
 // carve-out's own check for ordinary panics — every non-ErrAbortHandler
 // panic (including an unrelated *error* value) must still be logged and
 // converted to a 500, exactly as before the fix.
@@ -448,7 +667,7 @@ func withInMemoryTracing(t *testing.T) {
 	t.Helper()
 	recorder := tracetest.NewSpanRecorder()
 	// AlwaysSample overrides OTEL_TRACES_SAMPLER, which the SDK would
-	// otherwise apply: these tests need recording spans (#5925).
+	// otherwise apply: these tests need recording spans.
 	tp := sdktrace.NewTracerProvider(
 		sdktrace.WithSpanProcessor(recorder),
 		sdktrace.WithSampler(sdktrace.AlwaysSample()),
@@ -465,7 +684,7 @@ func withInMemoryTracing(t *testing.T) {
 // the Go type name of the panicked value under "panic_type" and does NOT log
 // the raw value (which would leak exported struct fields into error logs).
 // Design property: PII-bearing domain structs must not serialize into ERROR logs
-// on panic (#1682).
+// on panic.
 func TestRecover_LogsPanicTypeNotRawValue(t *testing.T) {
 	// Use a struct whose exported fields would reveal PII if logged as a raw value.
 	type secretOrder struct {
@@ -513,7 +732,7 @@ func TestRecover_LogsPanicTypeNotRawValue(t *testing.T) {
 // TestSlogLogger_StampsTraceIDSpanIDWhenSpanValid asserts that SlogLogger appends
 // trace_id and span_id to the access log line when the request context carries a
 // valid (non-noop) OTEL span. Design property: correlate access logs with traces
-// without a separate trace-correlation step (#1682).
+// without a separate trace-correlation step.
 func TestSlogLogger_StampsTraceIDSpanIDWhenSpanValid(t *testing.T) {
 	withInMemoryTracing(t)
 	logger, buf := jsonLogger()
@@ -560,8 +779,8 @@ func TestSlogLogger_NoTraceIDWhenNoSpan(t *testing.T) {
 	}
 }
 
-// TestRecover_NilLoggerFallsBackToSlogDefault is the regression test for
-// issue #2754. Before the fix, Recover(nil) panicked inside its recover'd defer
+// TestRecover_NilLoggerFallsBackToSlogDefault is the regression test for the
+// nil-logger crash. Before the fix, Recover(nil) panicked inside its recover'd defer
 // when the downstream handler panicked — logger.ErrorContext on nil *slog.Logger
 // causes a secondary panic, converting handler panics into TCP closes.
 //
@@ -585,8 +804,8 @@ func TestRecover_NilLoggerFallsBackToSlogDefault(t *testing.T) {
 	}
 }
 
-// TestSlogLogger_NilLoggerFallsBackToSlogDefault is the regression test for
-// issue #2754. Before the fix, SlogLogger(nil) panicked inside its deferred
+// TestSlogLogger_NilLoggerFallsBackToSlogDefault is the regression test for the
+// nil-logger crash. Before the fix, SlogLogger(nil) panicked inside its deferred
 // access-log closure on every request, converting requests into TCP closes.
 // After the fix, nil falls back to slog.Default().
 func TestSlogLogger_NilLoggerFallsBackToSlogDefault(t *testing.T) {
@@ -605,8 +824,8 @@ func TestSlogLogger_NilLoggerFallsBackToSlogDefault(t *testing.T) {
 	}
 }
 
-// TestDefault_NilLoggerFallsBackToSlogDefault is the regression test for
-// issue #2754 (Default helper). Default(nil) must not panic — it must forward
+// TestDefault_NilLoggerFallsBackToSlogDefault is the regression test for the
+// nil-logger crash in the Default helper. Default(nil) must not panic — it must forward
 // nil to SlogLogger and Recover which each fall back to slog.Default().
 func TestDefault_NilLoggerFallsBackToSlogDefault(t *testing.T) {
 	h := Default(nil)(okHandler())
@@ -627,9 +846,9 @@ func TestDefault_NilLoggerFallsBackToSlogDefault(t *testing.T) {
 // Ensure discardLogger is used somewhere to avoid an unused-helper lint.
 var _ = discardLogger
 
-// --- Regression tests for #2021, #2022, #2023 ---
+// --- Regression tests ---
 
-// TestStatusWriter_103EarlyHintNotCapturedAsFinalStatus pins #2021:
+// TestStatusWriter_103EarlyHintNotCapturedAsFinalStatus pins the 103 early-hint case:
 // WriteHeader(103) must not latch s.status; only 2xx+ codes set the
 // final logged status. An early-hint sequence must log 200, not 103.
 func TestStatusWriter_103EarlyHintNotCapturedAsFinalStatus(t *testing.T) {
@@ -661,7 +880,7 @@ func (c *countingWriter) WriteHeader(code int) {
 	c.ResponseWriter.WriteHeader(code)
 }
 
-// TestStatusWriter_NoDuplicateForwardToUnderlying pins #2022:
+// TestStatusWriter_NoDuplicateForwardToUnderlying pins the no-duplicate-forward rule:
 // statusWriter must NOT forward WriteHeader to the underlying writer more
 // than once. Pre-fix, the guard only prevented s.status from being
 // overwritten, but always forwarded to s.ResponseWriter — calling
@@ -683,7 +902,7 @@ func TestStatusWriter_NoDuplicateForwardToUnderlying(t *testing.T) {
 	}
 }
 
-// TestStatusWriter_UnwrapReturnsInner pins #2023:
+// TestStatusWriter_UnwrapReturnsInner pins the Unwrap contract:
 // statusWriter must implement Unwrap() returning the underlying
 // http.ResponseWriter so http.NewResponseController can traverse
 // the chain to reach net.Conn for per-chunk write deadlines.
@@ -703,15 +922,15 @@ func TestStatusWriter_UnwrapReturnsInner(t *testing.T) {
 	}
 }
 
-// TestRecover_NoWriteHeaderAfterPartialBody_2291 is the failing-first regression
-// test for issue #2291. When the handler has already begun writing the response
+// TestRecover_NoWriteHeaderAfterPartialBody is the failing-first regression
+// test for the partial-body case. When the handler has already begun writing the response
 // body (committed state), a subsequent panic must NOT cause Recover to call
 // WriteHeader again — doing so produces a net/http "superfluous response.WriteHeader
 // call" and corrupts the response for the client.
 //
 // Design property: once the response is committed (status or bytes sent by the
 // handler before the panic), Recover must skip the JSON error body entirely.
-func TestRecover_NoWriteHeaderAfterPartialBody_2291(t *testing.T) {
+func TestRecover_NoWriteHeaderAfterPartialBody(t *testing.T) {
 	inner := httptest.NewRecorder()
 	cw := &countingWriter{ResponseWriter: inner}
 
@@ -742,7 +961,7 @@ func TestRecover_NoWriteHeaderAfterPartialBody_2291(t *testing.T) {
 	}
 }
 
-// TestStatusWriter_ResponseControllerCanSetDeadlineThroughUnwrap pins #2023
+// TestStatusWriter_ResponseControllerCanSetDeadlineThroughUnwrap pins the Unwrap contract
 // end-to-end: http.NewResponseController(statusWriter).SetWriteDeadline must
 // NOT return http.ErrNotSupported. We use a hijackable net/http/httptest server
 // for the real conn path, but for the unit path we at least confirm the
@@ -770,9 +989,9 @@ func TestStatusWriter_ResponseControllerCanSetDeadlineThroughUnwrap(t *testing.T
 	_ = rc.SetWriteDeadline(time.Time{}) // error expected (recorder); panic means Unwrap missing
 }
 
-// --- Regression tests for #2960 ---
+// --- Regression tests ---
 
-// TestRecoverWriter_SatisfiesHTTPFlusher is the regression test for issue #2960.
+// TestRecoverWriter_SatisfiesHTTPFlusher is the regression test for the missing Flush method.
 // recoverWriter wraps the ResponseWriter given to the Recover middleware. Before
 // this fix, recoverWriter had no Flush method, so a direct type-assertion
 // w.(http.Flusher) — exactly what streaming.Shell does to begin SSE streaming —
@@ -780,7 +999,7 @@ func TestStatusWriter_ResponseControllerCanSetDeadlineThroughUnwrap(t *testing.T
 //
 // Design property: the Recover wrapper must not erase the http.Flusher interface
 // that the underlying writer exposes.
-func TestRecoverWriter_SatisfiesHTTPFlusher_2960(t *testing.T) {
+func TestRecoverWriter_SatisfiesHTTPFlusher(t *testing.T) {
 	inner := &flushRecorder{ResponseRecorder: httptest.NewRecorder()}
 	rw := &recoverWriter{ResponseWriter: inner}
 
@@ -816,7 +1035,7 @@ func TestRecoverWriter_FlushNoopOnNonFlusherInner(t *testing.T) {
 // see w.(http.Flusher) == true. This is the integration complement to the unit
 // tests above — it catches any new wrapper in Default's chain that forgets to
 // forward Flush.
-func TestDefault_FlusherPreservedThroughFullChain_2960(t *testing.T) {
+func TestDefault_FlusherPreservedThroughFullChain(t *testing.T) {
 	inner := &flushRecorder{ResponseRecorder: httptest.NewRecorder()}
 
 	var gotFlusher bool
@@ -830,10 +1049,10 @@ func TestDefault_FlusherPreservedThroughFullChain_2960(t *testing.T) {
 	}
 }
 
-// --- Regression tests for #3313: newRequestID fallback fills both halves ---
+// --- Regression tests: newRequestID fallback fills both halves ---
 
 // TestNewRequestIDFallback_FillsBothHalves is the regression test for issue
-// #3313 — the backport of the grpcserver #2439 fix into middleware.
+// the backport of the grpcserver #2439 fix into middleware.
 // Before the fix, newRequestID's crypto/rand-failure path wrote ONLY the
 // nanosecond timestamp into b[:8], leaving b[8:16] as zero bytes, so two HTTP
 // requests hitting the fallback at the same UnixNano produced the same 32-char
@@ -868,7 +1087,7 @@ func TestNewRequestIDFallback_FillsBothHalves(t *testing.T) {
 }
 
 // TestNewRequestIDFallback_ConcurrentUniqueness spawns many goroutines calling
-// the fallback simultaneously and asserts no two IDs collide. Pre-#3313,
+// the fallback simultaneously and asserts no two IDs collide. Before the fix,
 // goroutines racing to the same UnixNano all produced the identical all-zero-
 // upper-half ID.
 func TestNewRequestIDFallback_ConcurrentUniqueness(t *testing.T) {
@@ -893,10 +1112,10 @@ func TestNewRequestIDFallback_ConcurrentUniqueness(t *testing.T) {
 	}
 }
 
-// --- Regression tests for #3456: panic ERROR log carries trace correlation ---
+// --- Regression tests: panic ERROR log carries trace correlation ---
 
-// TestRecover_PanicLogIncludesTraceCorrelation is the regression test for issue
-// #3456. Before the fix, Recover's ERROR panic log carried only
+// TestRecover_PanicLogIncludesTraceCorrelation is the regression test for the panic-log gap.
+// Before the fix, Recover's ERROR panic log carried only
 // panic_type/stack/path — an operator filtering on level=ERROR could not
 // correlate the panic with its trace. After the fix, the panic line stamps the
 // same request_id/trace_id/span_id fields the SlogLogger access line carries.
@@ -962,10 +1181,10 @@ func TestRecover_PanicLogNoTraceFieldsWhenNoSpan(t *testing.T) {
 	}
 }
 
-// --- Regression tests for #3457: access-log level branches on 5xx status ---
+// --- Regression tests: access-log level branches on 5xx status ---
 
-// TestSlogLogger_ServerErrorLogsAtErrorLevel is the regression test for issue
-// #3457. Before the fix, SlogLogger always emitted the access line at
+// TestSlogLogger_ServerErrorLogsAtErrorLevel is the regression test for the 5xx log level.
+// Before the fix, SlogLogger always emitted the access line at
 // slog.LevelInfo regardless of status, so a non-panic 500 was indistinguishable
 // from a 200 in severity-routed log pipelines. After the fix, status >= 500
 // emits at ERROR.
@@ -1031,7 +1250,7 @@ func TestSlogLogger_ClientErrorStaysInfoLevel(t *testing.T) {
 // 500 contract: the "http" ERROR line names the cause httperr.Write was given
 // (through the Recover→Logger writer chain the generated app composes), while
 // a 4xx line carries no "error" attr and the client body stays flattened
-// (#4775: a 500 whose only trace was status=500 duration_ms=2).
+// (a 500 whose only trace was status=500 duration_ms=2).
 func TestSlogLogger_AccessLogCarriesCauseOn5xx(t *testing.T) {
 	var buf bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&buf, nil))

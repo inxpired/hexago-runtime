@@ -2,10 +2,9 @@ package seo_test
 
 // godoc_symbol_test.go — regression guard for godoc-rot in seo.
 //
-// History: issues #876 and #878 surfaced that seo.go godoc examples
-// referenced a non-existent seo.AsyncStylesheet symbol (real location:
-// serveassets.AsyncStylesheet) and omitted the mandatory companion
-// serveassets.FontPreload cross-reference. The compile-time and
+// History: seo.go godoc examples referenced a non-existent seo.AsyncStylesheet
+// symbol (real location: serveassets.AsyncStylesheet) and omitted the mandatory
+// companion serveassets.FontPreload cross-reference. The compile-time and
 // source-scan checks below ensure these specific mis-attributions cannot
 // quietly recur.
 
@@ -21,7 +20,7 @@ import (
 )
 
 // ---------------------------------------------------------------------------
-// Compile-time existence checks (issues #876, #878)
+// Compile-time existence checks
 //
 // These blank-identifier assignments fail to compile if the symbols are ever
 // moved or deleted from serveassets. They pin the package location
@@ -81,7 +80,7 @@ func scanNonTestGoFiles(t *testing.T, dir string) map[string][]string {
 // The correct reference in all examples is serveassets.AsyncStylesheet.
 //
 // This protects against godoc rot: a future editor copying an old example
-// would be caught before the docs ship (issues #876, #878).
+// would be caught before the docs ship.
 func TestGodoc_SeoDoesNotClaimAsyncStylesheet(t *testing.T) {
 	for filename, lines := range scanNonTestGoFiles(t, ".") {
 		for i, line := range lines {
@@ -97,7 +96,7 @@ func TestGodoc_SeoDoesNotClaimAsyncStylesheet(t *testing.T) {
 // TestGodoc_SeoDoesNotClaimFontPreload verifies that the seo package source
 // (non-test files only) never uses the pattern "seo.FontPreload" in any
 // line — which would imply a non-existent symbol. FontPreload lives in
-// serveassets (issues #876, #878).
+// serveassets.
 func TestGodoc_SeoDoesNotClaimFontPreload(t *testing.T) {
 	for filename, lines := range scanNonTestGoFiles(t, ".") {
 		for i, line := range lines {

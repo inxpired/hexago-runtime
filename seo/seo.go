@@ -315,7 +315,7 @@ func OGMeta(title, description, image, ogType string) []view.Node {
 	// og:title is required per the OpenGraph spec and must be non-empty.
 	// Emitting a content-less og:title / twitter:title tag (content="")
 	// produces invalid OG markup; guard on non-empty matching the existing
-	// guards for description, image, and ogType (issue #2246).
+	// guards for description, image, and ogType.
 	if title != "" {
 		out = append(out,
 			view.Meta{Property: "og:title", Content: title},
@@ -331,7 +331,7 @@ func OGMeta(title, description, image, ogType string) []view.Node {
 	if image != "" {
 		// Sanitize the image URL so javascript: / data: / vbscript: schemes are
 		// replaced with the safe placeholder "#" — the same guard applied by the
-		// renderer's safeHref path (issue #2747). HTML-escaping alone does not
+		// renderer's safeHref path. HTML-escaping alone does not
 		// prevent a browser from following a javascript: URL embedded in a meta
 		// Content attribute.
 		safeImage := urlsafe.SanitizeURL(image)
@@ -364,7 +364,7 @@ func OGMeta(title, description, image, ogType string) []view.Node {
 //
 // This is the same one-liner used by ArticleJSONLD / ServiceJSONLD /
 // BreadcrumbListJSONLD inside a reference site's scaffolded JSON-LD
-// builders (issue #1292): `url = canonicalBase + url` when the three
+// builders: `url = canonicalBase + url` when the three
 // conditions hold; verbatim otherwise.
 //
 // Typical usage in a scaffolded head builder:
@@ -382,7 +382,7 @@ func Absolutize(canonicalBase, url string) string {
 	if url != "" && canonicalBase != "" && url[0] == '/' && (len(url) < 2 || url[1] != '/') {
 		// Trailing slashes on the base are dropped: url starts with exactly
 		// one "/", so "https://example.com/" + "/blog" would otherwise
-		// yield a non-canonical double slash (issue #5313). This also
+		// yield a non-canonical double slash. This also
 		// normalises the base [WithBaseURL] hands to the sitemap handler.
 		return strings.TrimRight(canonicalBase, "/") + url
 	}
@@ -409,8 +409,6 @@ func Absolutize(canonicalBase, url string) string {
 //	seo.OGMeta(title, description, image, ogType)
 //	// After:
 //	seo.OGMetaAbsolute(siteConfig.CanonicalBase, title, description, image, ogType)
-//
-// Issue: #1292.
 func OGMetaAbsolute(canonicalBase, title, description, image, ogType string) []view.Node {
 	return OGMeta(title, description, Absolutize(canonicalBase, image), ogType)
 }
@@ -418,7 +416,7 @@ func OGMetaAbsolute(canonicalBase, title, description, image, ogType string) []v
 // OGMetaWithURL is the og:url-bearing variant of OGMetaAbsolute — the
 // only OGMeta-family helper that can emit all four properties the
 // OpenGraph Protocol (ogp.me) marks as REQUIRED for every page:
-// og:title, og:type, og:image, and og:url (issue #3338). OGMeta and
+// og:title, og:type, og:image, and og:url. OGMeta and
 // OGMetaAbsolute predate the og:url requirement being surfaced and
 // keep their signatures for compatibility; new call sites that own a
 // page URL should prefer OGMetaWithURL.
@@ -436,13 +434,13 @@ func OGMetaAbsolute(canonicalBase, title, description, image, ogType string) []v
 // and a host): a relative og:url is invalid OGP markup and reproduces
 // the exact fetched-URL ambiguity og:url exists to prevent, so the
 // helper emits absolute-or-nothing — the same contract CanonicalLink
-// applies to its href (issue #3436). In practice this means a relative
+// applies to its href. In practice this means a relative
 // pageURL with an empty canonicalBase (local dev, tests) silently
 // skips og:url rather than shipping invalid markup to crawlers.
 //
 // The resolved URL is routed through [urlsafe.SanitizeURL] — the same
 // chokepoint policy as og:image here and PageMeta.OGURL in the
-// renderer (issue #2289); a dangerous scheme suppresses the tag
+// renderer; a dangerous scheme suppresses the tag
 // entirely rather than emitting the "#" placeholder, because a "#"
 // og:url would mislead crawlers more than no og:url at all.
 //
@@ -490,8 +488,8 @@ func isAbsoluteURL(raw string) bool {
 // Google's canonical-URL specification requires absolute canonicals,
 // and a relative canonical is resolved by each crawler against
 // whatever URL it happened to fetch — the ambiguity a canonical exists
-// to remove. The contract is enforced, not just documented (issue
-// #3436): a non-absolute input — a site-relative path ("/blog/post"),
+// to remove. The contract is enforced, not just documented: a non-absolute
+// input — a site-relative path ("/blog/post"),
 // a protocol-relative URL ("//example.com/x"), or an opaque URI with
 // no host — emits an empty RawHTML node, matching the package posture
 // that a malformed SEO hint suppresses itself rather than shipping
@@ -504,7 +502,7 @@ func isAbsoluteURL(raw string) bool {
 // through [urlsafe.SanitizeHref] (scheme-blocking) followed by
 // escapeAttr (HTML attribute context) so dangerous schemes such as
 // javascript: / data: / vbscript: are replaced with "#" and query
-// strings with `&` survive the round-trip (issue #2747).
+// strings with `&` survive the round-trip.
 //
 // When the URL is determined to be dangerous, the canonical link is
 // omitted entirely (empty RawHTML) rather than emitting a "#" canonical
@@ -513,7 +511,7 @@ func CanonicalLink(absoluteURL string) view.Node {
 	if absoluteURL == "" {
 		return view.RawHTML{}
 	}
-	// Enforce the documented absolute-URL contract (#3436): a relative
+	// Enforce the documented absolute-URL contract: a relative
 	// canonical is technically invalid per Google's canonical spec and is
 	// re-anchored by each crawler to the URL it fetched — worse than no
 	// canonical. Emit absolute-or-nothing, same as OGMetaWithURL's og:url.
@@ -585,7 +583,7 @@ func escapeAttr(s string) string {
 //
 // # Blocked storage
 //
-// The localStorage read is wrapped in try/catch (issue #4965). Private
+// The localStorage read is wrapped in try/catch. Private
 // browsing modes, sandboxed frames and browsers with site data blocked throw
 // a SecurityError on the first touch of `localStorage`; unguarded, that
 // would abort the script before any theme is applied. A failed read is
@@ -605,8 +603,6 @@ func escapeAttr(s string) string {
 // localStorage + matchMedia are baseline-universal (IE11+). The script
 // has no external dependencies and no async operations — it is safe to
 // use as the first head node in every Hexago HTML project.
-//
-// See: issue #644.
 func ThemeInitScript() view.Node {
 	return view.Script{Body: themeInitScript}
 }
@@ -617,7 +613,7 @@ func ThemeInitScript() view.Node {
 //
 // Script semantics:
 //  1. Read localStorage['theme'] inside try/catch; a throwing read (blocked
-//     storage, issue #4965) leaves t null.
+//     storage) leaves t null.
 //  2. If "dark" or "light", set html.dataset.theme directly.
 //  3. Otherwise: if OS prefers dark, set html.dataset.theme = "dark";
 //     leave the attribute absent for light-OS (CriticalCSS defaults to
@@ -694,8 +690,6 @@ var styleCloseTagRE = regexp.MustCompile(`(?i)</style`)
 //
 // The extra CSS guard rejects any string containing a </style> close tag
 // (including variants like "</style >") to prevent style-block breakout.
-//
-// See: issues #624, #626, #632, #644, #651.
 func CriticalCSS(extraCSS ...string) view.Node {
 	body := criticalCSS
 	if len(extraCSS) > 0 {
@@ -789,8 +783,6 @@ const criticalCSS = `` +
 // The aria-hidden="true" attribute excludes the overlay from
 // accessibility trees — it is decorative and adds no information for
 // screen-reader users; the actual page content is what matters.
-//
-// See: issues #626, #632, #650.
 func InitialLoaderHTML(brandName string) view.Node {
 	inner := `<div class="initial-loader-dot"></div>` + htmlEscape(brandName)
 	return view.RawHTML{HTML: `` +
@@ -921,8 +913,6 @@ func htmlEscape(s string) string {
 // (backslash + single-quote + HTML-special characters) so a dynamic
 // family name cannot inject script. Pass only values you control; in
 // practice font family names come from source code, not user input.
-//
-// See: issue #633.
 func FontReadyScript(families ...string) view.Node {
 	var active []string
 	for _, f := range families {
@@ -1012,7 +1002,7 @@ type Route struct {
 
 // SitemapOption configures [SitemapHandler] via its variadic option list.
 // The zero-option call preserves SitemapHandler's original, pre-existing
-// behavior exactly (issue #2690's request-derived-base contract) —
+// behavior exactly (the request-derived-base contract) —
 // SitemapOption is purely additive.
 type SitemapOption func(*sitemapConfig)
 
@@ -1031,12 +1021,12 @@ type sitemapConfig struct {
 // X-Forwarded-* headers) the client sends. This closes the
 // host-header-injection gap where a spoofed Host reflects verbatim into
 // every absolute `<loc>` the sitemap emits, poisoning the URLs crawlers
-// see for the site (issue #3996) — the same class of defect
-// [CanonicalLink] (#3436) and og:url (#3338) were hardened against.
+// see for the site — the same class of defect
+// [CanonicalLink] and og:url were hardened against.
 //
 // Without WithBaseURL, SitemapHandler falls back to its original,
 // pre-existing request-derived-base behavior (deriving scheme+host from
-// r.TLS / X-Forwarded-Proto / r.Host, per issue #2690) — set this option
+// r.TLS / X-Forwarded-Proto / r.Host, per the request-derived base contract) — set this option
 // in production; the fallback exists only for backward compatibility
 // with callers that haven't adopted it (dev/test convenience — trusts
 // r.Host unconditionally, exactly as before this fix).
@@ -1056,13 +1046,12 @@ func WithBaseURL(base string) SitemapOption {
 //     content within an hour)
 //   - emits `X-Content-Type-Options: nosniff` (consistent with sibling
 //     handlers; prevents a proxy or CDN that mis-types the response from
-//     allowing a browser to sniff it as HTML or script — issue #2447)
+//     allowing a browser to sniff it as HTML or script)
 //   - joins site-relative Loc values (starting with "/") to a base URL
 //     so the emitted `<loc>` is always absolute as required by
-//     sitemaps.org §2.1 (issue #2690). The base is [WithBaseURL]'s fixed
+//     sitemaps.org §2.1. The base is [WithBaseURL]'s fixed
 //     value when supplied (recommended for production — see
-//     [WithBaseURL]'s docs for why r.Host must not be trusted, issue
-//     #3996); otherwise it falls back to the request-derived base
+//     [WithBaseURL]'s docs for why r.Host must not be trusted); otherwise it falls back to the request-derived base
 //     (r.Host and r.TLS / X-Forwarded-Proto header — when r.Host is
 //     empty, e.g. tests using path-only URLs, Loc is emitted verbatim)
 //   - escapes Loc through escapeAttr (handles `& < >` in slugs)
@@ -1114,7 +1103,7 @@ func SitemapHandler(routes []Route, opts ...SitemapOption) http.HandlerFunc {
 // incoming request for use as the canonicalBase argument to Absolutize.
 // This is SitemapHandler's FALLBACK path, used only when the handler was
 // NOT configured with [WithBaseURL] — production deployments should set
-// WithBaseURL (see its docs, issue #3996) rather than rely on this
+// WithBaseURL (see its docs) rather than rely on this
 // request-derived fallback, which trusts r.Host unconditionally (see
 // Security note below). Scheme detection order:
 //  1. r.TLS non-nil → "https"
@@ -1129,12 +1118,12 @@ func SitemapHandler(routes []Route, opts ...SitemapOption) http.HandlerFunc {
 // only "http" and "https" (case-insensitive) are accepted; any other value
 // (e.g. "javascript") is discarded. This prevents a spoofed header from
 // injecting an arbitrary scheme into the absolute <loc> URLs emitted by
-// SitemapHandler (issue #2877). r.Host itself, however, IS trusted
+// SitemapHandler. r.Host itself, however, IS trusted
 // verbatim by this fallback path — that is the documented, pre-existing
-// behavior pinned by issue #2690's regression test and is why
+// behavior pinned by the request-derived-base regression test and is why
 // [WithBaseURL] exists: a caller that cannot guarantee a trusted Host
 // header (i.e. every internet-facing deployment) must configure
-// WithBaseURL to avoid host-header injection (issue #3996).
+// WithBaseURL to avoid host-header injection.
 func sitemapRequestBase(r *http.Request) string {
 	host := r.Host
 	if host == "" {
@@ -1176,7 +1165,7 @@ func robotsStripNewlines(s string) string {
 //     cadence used by every observed Hexago consumer)
 //   - emits `X-Content-Type-Options: nosniff` (consistent with sibling
 //     handlers; prevents a proxy or CDN that mis-types the response from
-//     allowing a browser to sniff it as HTML or script — issue #2447)
+//     allowing a browser to sniff it as HTML or script)
 //   - emits one `Disallow: <path>` line per entry in disallow
 //   - when sitemapURL is non-empty, emits a trailing
 //     `Sitemap: <url>` line — most crawlers honor this hint to find

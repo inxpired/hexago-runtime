@@ -35,13 +35,13 @@
 // [Retry] holds no mutable state across calls; one shared instance
 // per call site is fine.
 //
-// # Token-correlated admissions (#5446)
+// # Token-correlated admissions
 //
 // [Breaker.AllowToken] hands out a [Token] that carries the breaker's
 // generation at admission; [Breaker.RecordToken] reports the outcome of
 // exactly that admission. The generation moves on every state transition
 // and on every HalfOpen probe grant (including the re-issue of an
-// abandoned probe, #5445), so a result from an earlier epoch is ignored:
+// abandoned probe), so a result from an earlier epoch is ignored:
 // a slow call admitted while Closed that finishes after the breaker has
 // tripped and entered HalfOpen can no longer close the breaker ahead of
 // the real probe. [Breaker.ReleaseToken] gives an admission back with no
@@ -188,11 +188,11 @@ type Breaker struct {
 	probeInFlight bool
 	// probeStartedAt — when the current probe slot was handed out.
 	// A probe older than Cooldown plus one attempt budget
-	// ([probeStaleGrace], #5634) is treated as abandoned (its caller
+	// ([probeStaleGrace]) is treated as abandoned (its caller
 	// never Recorded, e.g. a call with no deadline hung) and the slot
-	// is re-issued to the next caller (#5445).
+	// is re-issued to the next caller.
 	probeStartedAt time.Time
-	// gen — the admission generation (#5446). Starts at 1 so the zero
+	// gen — the admission generation. Starts at 1 so the zero
 	// [Token] never matches, and is bumped on every state transition and
 	// on every probe-slot grant or re-grant. [Breaker.RecordToken] and
 	// [Breaker.ReleaseToken] ignore a token whose gen differs, which is
@@ -200,7 +200,7 @@ type Breaker struct {
 	gen uint64
 }
 
-// Token is the admission ticket [Breaker.AllowToken] hands out (#5446).
+// Token is the admission ticket [Breaker.AllowToken] hands out.
 // It carries the breaker generation at admission and whether this
 // admission holds the HalfOpen probe slot. The zero Token is never
 // valid: [Breaker.RecordToken] and [Breaker.ReleaseToken] ignore it.
@@ -215,8 +215,8 @@ type Token struct {
 // Probe reports whether this admission holds the HalfOpen probe slot.
 // A probe token MUST be passed to [Breaker.RecordToken] or
 // [Breaker.ReleaseToken], or the slot stays taken until it is treated as
-// abandoned after [BreakerConfig.Cooldown] plus one attempt budget (#5445,
-// #5634). A non-probe (Closed) token MAY be dropped without recording —
+// abandoned after [BreakerConfig.Cooldown] plus one attempt budget.
+// A non-probe (Closed) token MAY be dropped without recording —
 // that is how a caller observes the breaker without feeding the failure
 // accumulator.
 //
@@ -276,7 +276,7 @@ func NewBreaker(cfg BreakerConfig) (*Breaker, error) {
 	}, nil
 }
 
-// AllowToken asks the breaker to admit one call (#5446). It returns
+// AllowToken asks the breaker to admit one call. It returns
 // [ErrBreakerOpen] and the zero [Token] when the call must fail fast
 // (Open before the cooldown, or HalfOpen with the probe slot taken), and
 // otherwise a Token the caller hands back with exactly one
@@ -288,9 +288,9 @@ func NewBreaker(cfg BreakerConfig) (*Breaker, error) {
 // every other concurrent caller gets [ErrBreakerOpen] until the probe
 // reports. That single-flight prevents a thundering herd against a
 // still-sick peer. A probe left unrecorded for [BreakerConfig.Cooldown]
-// plus one attempt budget ([DefaultRPCTimeout], #5634) is treated as
+// plus one attempt budget ([DefaultRPCTimeout]) is treated as
 // abandoned and the slot is re-issued under a new generation, so the
-// abandoned token can no longer move the FSM (#5445).
+// abandoned token can no longer move the FSM.
 func (b *Breaker) AllowToken() (Token, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -304,7 +304,7 @@ func (b *Breaker) AllowToken() (Token, error) {
 // granted or re-granted the probe slot, since t was issued — is IGNORED,
 // as is the zero Token. In particular a stale success can no longer close
 // a HalfOpen breaker or clear its probe slot, and a stale failure from a
-// previous Closed epoch is not counted against the next one (#5446).
+// previous Closed epoch is not counted against the next one.
 //
 // For a current token: in Closed, success resets the consecutive-failure
 // accumulator and failure counts toward [BreakerConfig.FailureThreshold];
@@ -330,7 +330,7 @@ func (b *Breaker) RecordToken(t Token, success bool) {
 	}
 }
 
-// ReleaseToken gives back an admission WITHOUT a verdict (#5446). For the
+// ReleaseToken gives back an admission WITHOUT a verdict. For the
 // current probe token it frees the HalfOpen probe slot and leaves the
 // breaker HalfOpen, so the next [Breaker.AllowToken] grants a fresh probe;
 // the released token is invalidated (a later RecordToken with it is
@@ -361,13 +361,13 @@ func (b *Breaker) ReleaseToken(t Token) {
 // Callers MUST pair every Allow() == nil with exactly one Record(...)
 // call so the FSM transitions correctly. As a backstop, a HalfOpen probe
 // that has gone unrecorded for [BreakerConfig.Cooldown] plus one attempt
-// budget (#5634) is treated as abandoned and the slot is re-issued to the
+// budget is treated as abandoned and the slot is re-issued to the
 // next caller, so a hung or leaked probe cannot reject a recovered peer
-// indefinitely (#5445).
+// indefinitely.
 //
 // Deprecated: Allow's admission is not correlated with its outcome, so a
 // slow call admitted before a trip can close a later HalfOpen breaker via
-// [Breaker.Record] ahead of the real probe (#5446). Use
+// [Breaker.Record] ahead of the real probe. Use
 // [Breaker.AllowToken] and [Breaker.RecordToken].
 func (b *Breaker) Allow() error {
 	b.mu.Lock()
@@ -380,8 +380,8 @@ func (b *Breaker) Allow() error {
 // also returns the breaker's state as observed within the SAME lock
 // acquisition that makes the allow decision.
 //
-// It closed the TOCTOU window in healthz.BreakerCheckWithProbe (issue
-// #2126): calling [Breaker.State] then [Breaker.Allow] in two separate
+// It closed the TOCTOU window in healthz.BreakerCheckWithProbe: calling
+// [Breaker.State] then [Breaker.Allow] in two separate
 // lock acquisitions lets a concurrent goroutine race between them — it
 // can steal the probe slot and call [Breaker.Record] in that window,
 // closing the breaker back to StateClosed. The subsequent [Breaker.Allow]
@@ -409,7 +409,7 @@ func (b *Breaker) Allow() error {
 //
 // Deprecated: use [Breaker.AllowToken]. [Token.Probe] is the
 // `stateBefore != StateClosed` condition, and [Breaker.RecordToken]
-// correlates the outcome with the admission it reports on (#5446).
+// correlates the outcome with the admission it reports on.
 func (b *Breaker) AllowWithStateBefore() (stateBefore State, err error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -429,7 +429,7 @@ func (b *Breaker) AllowWithStateBefore() (stateBefore State, err error) {
 // Deprecated: Record acts on the breaker's CURRENT state with no link to
 // the admission it reports on, so a slow call admitted while Closed that
 // finishes during HalfOpen closes the breaker before the real probe
-// reports (#5446). Use [Breaker.RecordToken] with the [Token] from
+// reports. Use [Breaker.RecordToken] with the [Token] from
 // [Breaker.AllowToken].
 func (b *Breaker) Record(success bool) {
 	b.mu.Lock()
@@ -475,7 +475,7 @@ func (b *Breaker) admitLocked() (stateBefore State, tok Token, err error) {
 		// concurrent callers during HalfOpen would all hit the
 		// dependency simultaneously — exactly the thundering-herd the
 		// breaker exists to prevent. A probe outstanding for Cooldown plus
-		// one attempt budget is abandoned (#5445, #5634); its slot is
+		// one attempt budget is abandoned; its slot is
 		// re-issued below.
 		if b.probeInFlight && !b.probeStale() {
 			return stateBefore, Token{}, ErrBreakerOpen
@@ -537,7 +537,7 @@ func (b *Breaker) State() State {
 
 // grantProbeLocked hands out the HalfOpen probe slot, stamping its start
 // time, and moves the generation so any earlier token — including an
-// abandoned probe's (#5445) — can no longer record (#5446). It returns
+// abandoned probe's — can no longer record. It returns
 // the probe token. Callers hold b.mu.
 func (b *Breaker) grantProbeLocked() Token {
 	b.probeInFlight = true
@@ -551,7 +551,7 @@ func (b *Breaker) grantProbeLocked() Token {
 func (b *Breaker) bumpLocked() { b.gen++ }
 
 // probeStaleGrace is how long past Cooldown an in-flight probe stays live
-// (#5634): one attempt budget. A generated client's per-attempt budget
+// one attempt budget. A generated client's per-attempt budget
 // ([DefaultRPCTimeout]) equals [DefaultCooldown], so a probe to a stalled
 // peer reaches its budget at the very instant a Cooldown-only staleness
 // test would call it abandoned; a request in that window re-granted the

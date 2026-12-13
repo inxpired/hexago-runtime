@@ -257,7 +257,7 @@ func BentoGrid(tiles []Tile, opts BentoGridOpts) view.Node {
 	// pre-escape it with htmlAttrEscape here. The outer node is a structured
 	// view.Section whose Attrs map is escaped by the renderer's writeAttrValue
 	// (template.HTMLEscapeString). Pre-escaping would cause double-escaping:
-	// & → &amp; → &amp;amp;. (#2861)
+	// & → &amp; → &amp;amp;.
 	gridStyle := fmt.Sprintf(
 		"display: grid; grid-template-columns: repeat(%d, 1fr); gap: %s;",
 		opts.Columns,
@@ -341,7 +341,7 @@ func buildTileChildren(t Tile) []view.Node {
 			// positioned wrapper. We use RawHTML for the <img> directly
 			// (same approach as imagefade) to carry loading/decoding
 			// attrs cleanly.
-			// #2648: route ImageSrc through urlsafe.SanitizeURL before
+			// route ImageSrc through urlsafe.SanitizeURL before
 			// htmlAttrEscape, mirroring the overlay path which routes
 			// through imagefade → urlsafe.SanitizeURL. htmlAttrEscape
 			// alone only escapes HTML metacharacters; it does NOT strip

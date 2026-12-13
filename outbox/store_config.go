@@ -53,7 +53,7 @@ func WithStoreLeaseTTL(d time.Duration) StoreOption {
 // loop forever — the adapter counterpart of the MemStore's
 // [WithParkAfter]. The row stays in the store for operator inspection
 // (parking is never a silent drop) and nothing ever deletes it: it stays
-// until an operator removes it or resets its attempts column (#5437).
+// until an operator removes it or resets its attempts column.
 // n <= 0 (the default) disables parking.
 func WithStoreParkAfter(n int) StoreOption {
 	return func(c *storeConfig) { c.parkAfter = n }
@@ -69,7 +69,7 @@ const maxOriginBytes = 128
 // records stamped id plus the unstamped "legacy" ones (written by an
 // unscoped store or before this option existed), so the relay of one binary
 // never claims — and, on a bus that does not reach the record's consumers,
-// silently deletes — another binary's records (#5734: several per-context
+// silently deletes — another binary's records (several per-context
 // binaries sharing one outbox table). ParkedCount counts the same set, so
 // each binary's gauge reports the rows it would serve. Lease tokens, parking,
 // requeue and unpark are unchanged.
@@ -116,7 +116,6 @@ func validateOrigin(id string) error {
 
 // retryAt is the leased_until value a Requeue writes: now+retryAfter in
 // unix microseconds, or 0 ("claimable now") for a non-positive retryAfter
-// (#5440).
 func (c storeConfig) retryAt(retryAfter time.Duration) int64 {
 	if retryAfter <= 0 {
 		return 0
@@ -125,7 +124,7 @@ func (c storeConfig) retryAt(retryAfter time.Duration) int64 {
 }
 
 // newLeaseToken returns a fresh, unguessable lease token for one Claim
-// call (#5439): 26 base32 characters from crypto/rand, so it fits every
+// call: 26 base32 characters from crypto/rand, so it fits every
 // adapter's lease_token column (MySQL's is VARCHAR(64)) and never
 // collides with another claim's token or with the empty string a
 // never-claimed (or requeued) row carries.

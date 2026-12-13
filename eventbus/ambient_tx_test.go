@@ -1,9 +1,9 @@
 package eventbus
 
-// ambient_tx_test.go — #5416: a Publish that is skipped because ctx is
+// ambient_tx_test.go: a Publish that is skipped because ctx is
 // already done must not report success inside an ambient transaction.
-// The txmanager SQL/pgx managers commit on a detached context (#2568), so
-// before #5416 the nil return let the enclosing transaction commit its
+// The txmanager SQL/pgx managers commit on a detached context, so
+// before the fix the nil return let the enclosing transaction commit its
 // write WITHOUT the event: the client disconnects after the awaits pending
 // flip, Publish(Requested) is skipped and returns nil, and the row commits
 // stuck at pending with no request ever sent.
@@ -149,8 +149,8 @@ func TestPublish_DoneCtxInsideAmbientTxRollsTheTransactionBack(t *testing.T) {
 	}
 }
 
-// TestPublish_DoneCtxOutsideTxStillSkipsWithNil pins that #5416 keeps the
-// #3889/#4258 contract everywhere else: request-scoped code with no
+// TestPublish_DoneCtxOutsideTxStillSkipsWithNil pins that the fix keeps the
+// contract everywhere else: request-scoped code with no
 // ambient transaction still gets a silent skip.
 func TestPublish_DoneCtxOutsideTxStillSkipsWithNil(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())

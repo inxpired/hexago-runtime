@@ -1,12 +1,12 @@
 package urlsafe_test
 
 // ban_contract_test.go — structural contract locking the merged
-// URL-sanitiser consolidation (issue #1801 / #1809).
+// URL-sanitiser consolidation.
 //
 // # Bug class killed
 //
 // Copy-pasted URL-scheme sanitisers drift from their siblings and retain (or
-// regrow) an evasion gap.  Before issue #1801 six byte-identical copies
+// regrow) an evasion gap.  Before the consolidation, six byte-identical copies
 // existed across view:
 //
 //   - view/htmltmpl   (safeHref)
@@ -19,7 +19,7 @@ package urlsafe_test
 // All six shared the same control-char/whitespace bypass: the raw
 // strings.HasPrefix check on an un-normalised string let "\tjavascript:" and
 // "java\tscript:" slip through, because a browser strips those chars but the
-// sanitiser did not.  Issue #1801 consolidated all six into one hardened body
+// sanitiser did not.  A consolidation put all six into one hardened body
 // in view/urlsafe.  This contract locks that consolidation.
 //
 // # Two complementary directions
@@ -94,7 +94,7 @@ type schemeBlockerWaiver struct {
 }
 
 // schemeBlockerWaivers is the exhaustive ledger of permitted hand-rolled
-// scheme-blocker FuncDecls.  Currently empty: the consolidation (#1801) moved
+// scheme-blocker FuncDecls.  Currently empty: the consolidation moved
 // every such body to view/urlsafe/, which is exempt from the ban by
 // construction (the scan skips that sub-directory).
 var schemeBlockerWaivers = []schemeBlockerWaiver{}
@@ -378,7 +378,7 @@ var maliciousURLs = []struct {
 	{"DATA: upper", "DATA:text/html,x"},
 	{"VBSCRIPT: upper", "VBSCRIPT:MsgBox(1)"},
 
-	// --- Control-char bypass (issue #1793) ---
+	// --- Control-char bypass ---
 	// Browsers strip ASCII control characters during URL normalisation so
 	// "\tjavascript:" becomes "javascript:" after browser normalisation —
 	// a naive HasPrefix-only check on the un-normalised string misses it.
@@ -398,7 +398,7 @@ var maliciousURLs = []struct {
 	{"leading space before data:", " data:text/html,x"},
 	{"leading tab+space before vbscript:", "\t vbscript:msgbox(1)"},
 
-	// --- Unicode format/zero-width bypass (issue #3196) ---
+	// --- Unicode format/zero-width bypass ---
 	// unicode.Cf runes such as U+FEFF BOM and U+200B ZWSP are invisible to
 	// strings.TrimSpace; browsers strip them from scheme prefixes during URL
 	// normalisation, making "\ufeffjavascript:" a live bypass of the old
@@ -481,7 +481,7 @@ func TestURLSanitizerPassThrough(t *testing.T) {
 // scheme-blocker shape MUST be flagged by scanFileForSchemeBlockers.
 // This is the "inject a copy with a HasPrefix loop → CI must go RED" check.
 func TestURLSanitizerBanScanner_FlagsInjectedHandRolled(t *testing.T) {
-	// This is exactly the shape that existed in the 6 packages before #1801.
+	// This is exactly the shape that existed in the 6 packages before the consolidation.
 	// If the scanner is correct it will flag safeURL below.
 	const positiveFixture = `package fake
 
@@ -521,9 +521,9 @@ func safeURL(u string) string {
 }
 
 // TestURLSanitizerBanScanner_ClearsDelegate is the adversarial NEGATIVE proof:
-// a thin delegation wrapper (the post-#1801 shape) must NOT be flagged.
+// a thin delegation wrapper (the post-consolidation shape) must NOT be flagged.
 func TestURLSanitizerBanScanner_ClearsDelegate(t *testing.T) {
-	// This is the shape every package uses AFTER #1801 — a thin wrapper that
+	// This is the shape every package uses after the consolidation — a thin wrapper that
 	// delegates to urlsafe.SanitizeHref.  It contains no for...range loop and
 	// no strings.HasPrefix call, so it must NOT flag.
 	const negativeFixture = `package fake

@@ -1,7 +1,7 @@
 package eventbus
 
 // jetstream.go — the opt-in JetStream (persistent-stream) half of the
-// NATS-backed bus (#4562).
+// NATS-backed bus.
 //
 // Core NATS is fire-and-forget: a publish that leaves the client buffer
 // is gone if no subscriber is online, and the broker never confirms
@@ -21,9 +21,9 @@ package eventbus
 // replay) is implemented further down in this file:
 // a handler's nil acks, an error naks with a paced delay, a permanent
 // failure terms, and an [ErrRetryLater] outcome (an in-flight duplicate
-// deferred by idempotency.ConsumerWrap, #5116) naks with the handler's
+// deferred by idempotency.ConsumerWrap) naks with the handler's
 // delay; every nak spends one delivery of the MaxDeliver budget (finite by
-// default: [DefaultJetStreamMaxDeliver], #5419).
+// default: [DefaultJetStreamMaxDeliver]).
 
 import (
 	"context"
@@ -58,16 +58,16 @@ const DefaultJetStreamDedupWindow = 2 * time.Minute
 const jsProvisionTimeout = 5 * time.Second
 
 // jsReconcileInterval is how often a JetStream bus checks that the stream
-// still captures every subject it owns (#5929).
+// still captures every subject it owns.
 const jsReconcileInterval = 30 * time.Second
 
 // JetStreamConfig opts the NATS bus into JetStream-backed publishing
-// (`hexago init --delivery jetstream`; #4562 Phase 2). Set it on
+// (`hexago init --delivery jetstream`; Phase 2). Set it on
 // [NATSConfig.JetStream]; leave it nil for today's core-NATS behavior.
 //
 // When configured, [NewNATS] provisions the named stream over Subjects
 // (idempotently, merging into an existing stream — its subjects are
-// unioned with Subjects, never replaced (#5417) — so every replica and
+// unioned with Subjects, never replaced — so every replica and
 // every per-context binary of a project can run the same provisioning
 // without stripping each other's subjects), and
 // [NATSBus.PublishRaw] publishes through JetStream, returning nil only
@@ -89,7 +89,7 @@ const jsReconcileInterval = 30 * time.Second
 // broker does not guard against a concurrent writer, so it runs under a
 // short lease in the key-value bucket hexago_provision (the stream
 // KV_hexago_provision), created the first time a stream has to be changed or
-// an earlier runtime's durable has to be labelled (#5929). A boot that
+// an earlier runtime's durable has to be labelled. A boot that
 // spends its budget waiting on another instance's lease, or on a broker too
 // slow to finish the update, logs a warning and carries on; the next publish
 // or consumer bind retries. A stream that already
@@ -123,7 +123,7 @@ const jsReconcileInterval = 30 * time.Second
 // punctuation as '_', so two pairs can derive one name; the second claimant
 // is refused, receives nothing, logs an Error and fails
 // [NATSBus.HealthCheck] until its queue group (or the event) is renamed or
-// the consumer is deleted (#5928). Binding therefore also needs publish on
+// the consumer is deleted. Binding therefore also needs publish on
 // `$JS.API.CONSUMER.INFO.<stream>.*`; an account without it binds without
 // the check, with one warning, and learns of a deleted durable only from the
 // broker's reply to a pending pull request, which can be missed (the bus was
@@ -139,7 +139,7 @@ type JetStreamConfig struct {
 	// capture — for a hexago project, its event names (the generated
 	// composition root passes the event registry's Names()).
 	// Provisioning adds them to whatever subjects the stream already
-	// captures (#5417); it never removes one. A publish to a subject no stream
+	// captures; it never removes one. A publish to a subject no stream
 	// captures is NOT persisted and fails with a no-responders error —
 	// which the outbox relay treats as a failed attempt and retries —
 	// so keep Subjects covering every event the project publishes.
@@ -153,10 +153,10 @@ type JetStreamConfig struct {
 	// broker-side no-ops.
 	DedupWindow time.Duration
 	// AckWait is how long the broker waits for a durable consumer's
-	// explicit ack before redelivering a message (#4562, the
+	// explicit ack before redelivering a message (the
 	// subscribe side). Zero means the NATS server default (30s). A
 	// handler may run longer than AckWait: while it runs, the consumer
-	// sends InProgress every AckWait/2 (#5553), up to
+	// sends InProgress every AckWait/2, up to
 	// [NATSConfig.HandlerTimeout], so the broker does not redeliver it
 	// mid-flight. AckWait is then the time a delivery whose consumer died
 	// (or whose handler outran HandlerTimeout and ignored its ctx) waits
@@ -165,7 +165,7 @@ type JetStreamConfig struct {
 	// MaxDeliver caps how many times the broker delivers one message to
 	// a durable consumer (the initial delivery plus redeliveries from
 	// naks and ack-wait expiries). Zero means [DefaultJetStreamMaxDeliver];
-	// a negative value means unlimited (the pre-#5419 behaviour). A
+	// a negative value means unlimited (the earlier behaviour). A
 	// message that exhausts MaxDeliver stops being redelivered but
 	// remains in the stream for operator inspection (the stream is
 	// limits-based, not consumer-drained); the bus logs the final failed
@@ -173,8 +173,8 @@ type JetStreamConfig struct {
 	// own max-deliveries advisory.
 	MaxDeliver int
 	// MaxAge is the stream's retention: a stored message older than this
-	// is discarded by the broker (#5418). Zero or a negative value means
-	// NO age limit — the pre-#5418 behaviour and the NATS default — so a
+	// is discarded by the broker. Zero or a negative value means
+	// NO age limit — the earlier behaviour and the NATS default — so a
 	// binary that does not set it never bounds (and never purges) a
 	// stream, whatever runtime version it is built against. A positive
 	// value bounds the stream; [DefaultJetStreamMaxAge] (7 days) is the
@@ -206,18 +206,18 @@ type JetStreamConfig struct {
 }
 
 // DefaultJetStreamMaxAge is the recommended stream retention, the value a
-// new project sets explicitly in [JetStreamConfig.MaxAge] (#5418;
-// `hexago init --delivery jetstream` writes `jetstream_max_age: 7d` and
+// new project sets explicitly in [JetStreamConfig.MaxAge]
+// (`hexago init --delivery jetstream` writes `jetstream_max_age: 7d` and
 // `MaxAge: 7 * 24 * time.Hour`). It is NOT applied when MaxAge is zero:
 // zero means unlimited, so a project that bumps the runtime without opting
-// in keeps every message, exactly as before #5418. Without a limit a stream
+// in keeps every message, exactly as before the change. Without a limit a stream
 // grows until the broker's storage limit makes every PubAck fail; seven
 // days covers a long consumer outage while bounding storage and the replay
 // a new durable consumer performs.
 const DefaultJetStreamMaxAge = 7 * 24 * time.Hour
 
 // DefaultJetStreamMaxDeliver is the per-message delivery cap applied when
-// [JetStreamConfig.MaxDeliver] is zero (#5419). Before #5419 a zero meant
+// [JetStreamConfig.MaxDeliver] is zero. Before that change a zero meant
 // unlimited, so a handler failing deterministically was nak'd every second
 // forever. With transient naks backing off ([jsNakDelay] doubling per
 // delivery up to [jsNakBackoffMax]), 100 deliveries span roughly 95 minutes
@@ -272,7 +272,7 @@ func (c *JetStreamConfig) withDefaults() *JetStreamConfig {
 		out.MaxDeliver = -1 // the server's "unlimited"
 	}
 	if out.MaxAge <= 0 {
-		// Unlimited (#5418): zero is the pre-#5418 / NATS default, so a
+		// Unlimited: zero is the NATS default, so a
 		// runtime bump alone never bounds an existing stream. See
 		// streamMaxAge for the server's spelling.
 		out.MaxAge = -1
@@ -303,7 +303,7 @@ func (c *JetStreamConfig) validate() error {
 }
 
 // jsRebindInterval is how often a failed durable-consumer bind is
-// retried by the background rebind loop (#4562). Kept short: a
+// retried by the background rebind loop. Kept short: a
 // NATS that was down at boot should start replaying missed deliveries
 // within seconds of recovering, not minutes.
 const jsRebindInterval = 5 * time.Second
@@ -314,7 +314,7 @@ const jsRebindInterval = 5 * time.Second
 const natsServerAckWait = 30 * time.Second
 
 // startJSHeartbeat keeps one durable delivery from being redelivered while
-// its handlers are still running (#5553): every ackWait/2 it calls
+// its handlers are still running: every ackWait/2 it calls
 // inProgress (the message's InProgress, which resets the broker's ack-wait
 // timer) until stop is called or budget — the bus's resolved
 // [NATSConfig.HandlerTimeout], 0 = unbounded — has elapsed since the
@@ -384,7 +384,7 @@ const jsRetryLaterFallbackDelay = 5 * time.Second
 const jsRetryLaterMaxDelay = time.Hour
 
 // retryLaterNakDelay picks the nak delay for a retry-later outcome
-// (#5116): the largest [RetryLaterError.Delay] in err (zero falls back to
+// the largest [RetryLaterError.Delay] in err (zero falls back to
 // [jsRetryLaterFallbackDelay]), at least [jsNakDelay] and at most
 // [jsRetryLaterMaxDelay].
 //
@@ -414,7 +414,7 @@ func retryLaterNakDelay(err error) time.Duration {
 // when [NATSConfig.JetStream] was configured (b.js non-nil).
 //
 // Provisioning MERGES into an existing stream rather than replacing it
-// (#5417): every binary and replica of a project provisions the same
+// every binary and replica of a project provisions the same
 // stream, and they need not agree on the subject list (a per-context
 // binary knows only its own events; an old replica in a rolling deploy
 // knows an older list). The existing stream's subjects are unioned with
@@ -428,7 +428,7 @@ func retryLaterNakDelay(err error) time.Duration {
 //
 // One attempt is bounded by jsProvisionTimeout even when ctx has no
 // deadline, and returns errJSProvisionDeferred when it spent that time
-// waiting on another instance's lease (#5929).
+// waiting on another instance's lease.
 func (b *NATSBus) ensureJetStream(ctx context.Context) error {
 	b.jsMu.Lock()
 	defer b.jsMu.Unlock()
@@ -453,7 +453,7 @@ func (b *NATSBus) ensureJetStream(ctx context.Context) error {
 // different configuration, so a create that loses a race with another
 // instance (name already in use) falls through to the update path. An update
 // replaces the whole configuration, so two instances that read the same
-// stream would each drop the subjects the other added (#5929): it runs
+// stream would each drop the subjects the other added: it runs
 // under the stream's lease and reads the stream again while holding it. A
 // stream that already matches is not written at all, so an instance with
 // nothing to add cannot overwrite a newer configuration.
@@ -555,7 +555,7 @@ func (b *NATSBus) reconcileJetStream() {
 }
 
 // reconcileJetStreamSubjects provisions the stream again when it no longer
-// captures every subject this bus owns (#5929). A publish recovers only the
+// captures every subject this bus owns. A publish recovers only the
 // subject it publishes ([NATSBus.PublishRaw]), so without this a stripped
 // subject that this binary only subscribes to stayed uncaptured until a
 // restart. Only a missing subject triggers a write: retention settings that
@@ -601,10 +601,10 @@ func (b *NATSBus) streamConfig(existing *jetstream.StreamConfig) jetstream.Strea
 	cfg.Name = b.jsCfg.Stream
 	cfg.Subjects = unionSubjects(cfg.Subjects, b.jsCfg.Subjects)
 	cfg.Duplicates = b.jsCfg.DedupWindow
-	// Retention is bus-owned (#5418): every binary renders it from the
+	// Retention is bus-owned: every binary renders it from the
 	// same .hexago.yaml jetstream_max_age, so it is applied, not merged.
 	// An unset MaxAge applies unlimited retention, exactly what the
-	// pre-#5418 CreateOrUpdateStream (which sent no MaxAge) did, so a
+	// old CreateOrUpdateStream (which sent no MaxAge) did, so a
 	// binary that has not opted in never bounds the stream.
 	cfg.MaxAge = b.jsCfg.streamMaxAge()
 	cfg.MaxBytes = b.jsCfg.MaxBytes
@@ -617,7 +617,7 @@ func (b *NATSBus) streamConfig(existing *jetstream.StreamConfig) jetstream.Strea
 // byte-identical update.
 //
 // A local subject an existing one already matches under NATS wildcard
-// rules is skipped, not appended (#5572): an operator may widen the stream
+// rules is skipped, not appended: an operator may widen the stream
 // by hand (`nats stream edit --subjects "orders.>"`), and nats-server
 // rejects a stream whose own subjects overlap, so appending
 // "orders.placed" next to "orders.>" failed the boot. The wildcard
@@ -660,7 +660,7 @@ func subjectCovers(pattern, subject string) bool {
 }
 
 // resetJetStreamReady clears the cached provisioning flag so the next
-// [NATSBus.ensureJetStream] re-provisions (#5417). Called when the broker
+// [NATSBus.ensureJetStream] re-provisions. Called when the broker
 // proves the cached state stale: a publish to a subject this bus owns got
 // no stream response (the stream was deleted, or another replica stripped
 // the subject), or a consumer bind found the stream gone.
@@ -682,13 +682,13 @@ func (b *NATSBus) ownsSubject(subject string) bool {
 // wildcards, or path separators, so every character outside
 // [A-Za-z0-9_-] is replaced with '_'. The queue group is part of the
 // identity: distinct groups (e.g. two bounded contexts subscribing to
-// the same subject, per the #3451 per-context qualification) get
+// the same subject, per the per-context qualification) get
 // distinct durables and therefore each receive every message — unless
 // their names differ only in what the replacement erases ("billing.eu"
 // and "billing_eu", or group "a" with event "b_c" and group "a_b" with
 // event "c"). Such a pair derives ONE name; the durable is labelled with
-// its owner and the second claimant is refused (#5928,
-// [NATSBus.claimJSConsumer]). Replicas sharing a group share one durable
+// its owner and the second claimant is refused
+// ([NATSBus.claimJSConsumer]). Replicas sharing a group share one durable
 // and load-balance — exactly the core queue-group semantics, but with
 // replay. With an empty group the durable derives from the event name
 // alone, which all replicas share: under JetStream there is no per-replica
@@ -725,7 +725,7 @@ func (b *NATSBus) bindJSConsumerLoop(eventName string) {
 		var clash *jsClashError
 		if errors.As(err, &clash) {
 			// Retried quietly: only an operator can resolve it, and the
-			// health check keeps reporting it (#5928).
+			// health check keeps reporting it.
 			b.mu.Lock()
 			changed := b.recordJSClashLocked(eventName, clash)
 			b.mu.Unlock()
@@ -772,12 +772,12 @@ func (b *NATSBus) bindJSConsumer(eventName string) error {
 		if errors.Is(err, jetstream.ErrStreamNotFound) {
 			// The stream was deleted after this bus provisioned it: clear
 			// the cached flag so the rebind loop's next attempt recreates
-			// it rather than failing here forever (#5417).
+			// it rather than failing here forever.
 			b.resetJetStreamReady()
 		}
 		return fmt.Errorf("eventbus: create/update JetStream consumer for %q: %w", eventName, err)
 	}
-	// The heartbeat (#5553) paces itself on the consumer's EFFECTIVE
+	// The heartbeat paces itself on the consumer's EFFECTIVE
 	// AckWait: the server fills in its default when the config leaves it
 	// zero, and the bound consumer reports what it applied.
 	ackWait := b.jsCfg.AckWait
@@ -833,19 +833,19 @@ func (b *NATSBus) bindJSConsumer(eventName string) error {
 //     application-level "reject with a Failed announcement" path is
 //     unchanged: a handler that decides an event is a business-level
 //     reject announces Failed and returns nil, which acks)
-//   - retry-later ([ErrRetryLater], #5116)  → Nak with the handler's
+//   - retry-later ([ErrRetryLater])  → Nak with the handler's
 //     delay hint, bounded by [retryLaterNakDelay] — an in-flight
 //     duplicate is never Acked as if it were done
 //   - anything else (transient handler)   → Nak with [transientNakDelay]:
-//     1s doubling per delivery up to [jsNakBackoffMax] (#5419)
+//     1s doubling per delivery up to [jsNakBackoffMax]
 //
 // Every nak spends one delivery of the consumer's MaxDeliver budget
 // ([DefaultJetStreamMaxDeliver] unless configured). The attempt that
 // reaches it is logged at Error with the stream sequence: the broker will
 // not redeliver the message, which stays in the stream for inspection.
 //
-// While the handlers run, an in-progress heartbeat ([startJSHeartbeat],
-// #5553) resets the broker's ack-wait timer every ackWait/2, up to the
+// While the handlers run, an in-progress heartbeat ([startJSHeartbeat])
+// resets the broker's ack-wait timer every ackWait/2, up to the
 // bus's handler timeout, so a handler slower than AckWait is not
 // redelivered mid-flight (each such redelivery used to spend a delivery
 // on a retry-later nak). The heartbeat stops before the outcome is sent.
@@ -856,9 +856,9 @@ func (b *NATSBus) bindJSConsumer(eventName string) error {
 func (b *NATSBus) makeJSMsgHandler(eventName string, ackWait time.Duration) jetstream.MessageHandler {
 	return func(m jetstream.Msg) {
 		// The metadata comes from the reply subject: the delivery count
-		// drives the nak backoff and the exhaustion report (#5419), and
+		// drives the nak backoff and the exhaustion report, and
 		// the stored timestamp is the instant the signed tenant token is
-		// judged at (#5113). nats-server builds that subject, but anyone
+		// judged at. nats-server builds that subject, but anyone
 		// allowed to publish to the consumer's inbox can forge it, so
 		// extractVerifiedTenantID uses the timestamp only inside the
 		// redelivery horizon. nil on a malformed reply subject: the
@@ -901,14 +901,14 @@ func (b *NATSBus) makeJSMsgHandler(eventName string, ackWait time.Duration) jets
 				// holder needs at least its hinted wait.
 				delay = retryLaterNakDelay(err)
 			} else {
-				// Transient handler failure: back off per delivery (#5419)
+				// Transient handler failure: back off per delivery
 				// so a long outage does not burn MaxDeliver in seconds.
 				delay = transientNakDelay(delivered)
 			}
 			if md := b.jsCfg.MaxDeliver; md > 0 && delivered >= uint64(md) {
 				// The broker will not redeliver after this attempt. The
 				// message stays in the stream; say so loudly, with the
-				// sequence an operator needs to find it (#5419).
+				// sequence an operator needs to find it.
 				attrs := []any{
 					"event", eventName,
 					"num_delivered", delivered,
@@ -941,7 +941,7 @@ func (b *NATSBus) makeJSMsgHandler(eventName string, ackWait time.Duration) jets
 }
 
 // exhaustLogInterval is the least time between two "delivery attempts
-// exhausted" Error logs for the same event (#5601). The line is rare in
+// exhausted" Error logs for the same event. The line is rare in
 // honest operation (one per message that outlives MaxDeliver), but the
 // delivery count comes from the reply subject, which a principal allowed
 // to publish to the consumer's inbox can forge: without a limit that
@@ -954,12 +954,12 @@ const exhaustLogInterval = time.Minute
 const exhaustLogMaxKeys = 1024
 
 // exhaustHeldMsg is the line that reports exhaustions the limiter held
-// back when no later exhaustion line came to carry them (#5601). It keeps
+// back when no later exhaustion line came to carry them. It keeps
 // the "JetStream delivery attempts exhausted" text operators alert on.
 const exhaustHeldMsg = "eventbus: JetStream delivery attempts exhausted for more messages than were logged (one line per event per minute) — they will not be redelivered and stay in the stream for inspection"
 
 // exhaustLogLimiter rate-limits the exhaustion log per event name and
-// keeps what it holds back observable (#5601): the count and the stream
+// keeps what it holds back observable: the count and the stream
 // sequences of the suppressed exhaustions are reported on the next line
 // for the event or, when none comes within the interval, by a flush armed
 // for the end of the interval, whichever comes first, and at Close. The
@@ -1100,7 +1100,7 @@ func (l *exhaustLogLimiter) drain() map[string]heldExhaustions {
 
 // reportExhausted writes the "delivery attempts exhausted" Error line for
 // a message of event at stream sequence seq, at most once per event per
-// exhaustLogInterval (#5601). A suppressed line is counted and reported
+// exhaustLogInterval. A suppressed line is counted and reported
 // with the next one written, or by the flush armed for the end of the
 // interval, or at Close, whichever comes first.
 func (b *NATSBus) reportExhausted(event, msg string, attrs []any, seq uint64) {
@@ -1166,7 +1166,7 @@ func (b *NATSBus) exhaustAfter(d time.Duration, f func()) func() bool {
 // drain; a no-op when the bus has no JetStream configuration. Safe to
 // call more than once.
 func (b *NATSBus) stopJetStreamConsumers() {
-	// Report the exhaustion lines the rate limiter still holds (#5601):
+	// Report the exhaustion lines the rate limiter still holds:
 	// the process may exit before their flush is due.
 	b.flushAllExhausted()
 	if b.js == nil {

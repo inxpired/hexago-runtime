@@ -1,7 +1,7 @@
 package htmltmpl_test
 
 // Regression tests for the head primitives + RawHTML escape hatch
-// landed in #393/#394:
+// landed earlier:
 //
 //   - Stylesheet, Meta — head-only; rendering them in body context
 //     returns a wrapped ErrUnsupportedNode.
@@ -195,7 +195,7 @@ func TestScriptEscapesAttributeAttacks(t *testing.T) {
 }
 
 func TestScriptValidInBody(t *testing.T) {
-	// Property: Script renders in body context (per #394 item 3 — page
+	// Property: Script renders in body context (per item 3 — page
 	// -local JS like Chart.js init). Other head-only nodes (Stylesheet,
 	// Meta) error in body; Script does not.
 	var buf bytes.Buffer
@@ -726,7 +726,7 @@ func TestMetaOmitsEmptyAxes(t *testing.T) {
 		t.Fatalf("expected bare <meta>\n got: %s", got)
 	}
 	// The page shell emits `charset="utf-8"`, and the viewport fallback
-	// (#2685) emits `name="viewport"` and `content="..."` after Head nodes.
+	// emits `name="viewport"` and `content="..."` after Head nodes.
 	// Check that those known-good tags exist but that the BARE <meta> itself
 	// carries no additional axis attrs.
 	afterTitle := got[strings.Index(got, "</title>"):]

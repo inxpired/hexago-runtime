@@ -8,7 +8,7 @@ import (
 )
 
 // Unparker is the OPTIONAL operator surface of a [Store] that can park
-// records (#5593). Delivery is unchanged — a failing event keeps retrying
+// records. Delivery is unchanged — a failing event keeps retrying
 // by default and nothing is ever dropped — but a store configured with
 // [WithStoreParkAfter] / [WithParkAfter] stops serving a record once its
 // Attempts reaches the threshold, and until now the only way to see or
@@ -45,7 +45,7 @@ type Unparker interface {
 var ErrParkedCountUnsupported = errors.New("outbox: parked-row count is not supported by this store")
 
 // DefaultWarnAfterAttempts is the attempt count at which the relay logs a
-// warning that a record keeps failing (#5593; see [WithWarnAfterAttempts]).
+// warning that a record keeps failing (see [WithWarnAfterAttempts]).
 const DefaultWarnAfterAttempts = 10
 
 // DefaultParkedRefresh is how often [Relay.Run] re-counts the parked rows
@@ -58,7 +58,7 @@ const DefaultParkedRefresh = 30 * time.Second
 const warnKeepsFailingMsg = "outbox relay: record keeps failing and is still being retried"
 
 // WithWarnAfterAttempts sets the attempt count at which the relay logs ONE
-// warning for a record that keeps failing (#5593; default
+// warning for a record that keeps failing (default
 // [DefaultWarnAfterAttempts]). The warning fires when the record's failed
 // attempts reach n — once per crossing, not on every retry; a record that
 // is [Unparker.Unpark]ed and fails again crosses afresh. n <= 0 disables

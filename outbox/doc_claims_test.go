@@ -24,7 +24,7 @@ func readGodoc(t *testing.T, path string) string {
 	return strings.Join(words, " ")
 }
 
-// TestDocs_RecordIDIsNotAConsumerDedupKey pins #5146: Record.ID reaches
+// TestDocs_RecordIDIsNotAConsumerDedupKey pins the rule that Record.ID reaches
 // the wire only as the Nats-Msg-Id publish header (JetStream's broker-side
 // dedup); the subscribe side never hands it to a handler, so the package
 // must not tell operators it is "the natural dedup key" — that sent them
@@ -51,7 +51,7 @@ func TestDocs_RecordIDIsNotAConsumerDedupKey(t *testing.T) {
 	}
 }
 
-// TestDocs_NoStaleFutureWorkOrRetentionGCClaims pins #5437: the package
+// TestDocs_NoStaleFutureWorkOrRetentionGCClaims pins that the package
 // docs called the RawPublisher transports, the --delivery wiring and
 // JetStream future work (all shipped in eventbus and the
 // generated composition root), and said CreatedAt drives a retention GC

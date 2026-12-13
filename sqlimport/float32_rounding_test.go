@@ -4,7 +4,7 @@ import "testing"
 
 // TestCoerceMoney_Float32RoundsLikeFloat64AndString pins that a float32
 // column is rounded on the shortest decimal form of its own precision
-// (#5924). Widened to float64 first, 1.005 reads 1.00499999523... and
+// Widened to float64 first, 1.005 reads 1.00499999523... and
 // rounded down to 100, while float64 and string input gave 101.
 func TestCoerceMoney_Float32RoundsLikeFloat64AndString(t *testing.T) {
 	cases := []struct {
@@ -30,7 +30,7 @@ func TestCoerceMoney_Float32RoundsLikeFloat64AndString(t *testing.T) {
 	}
 }
 
-// TestCoerceMoney_Float32KeepsStoredDigits pins the other side of #5924:
+// TestCoerceMoney_Float32KeepsStoredDigits pins the other side of the float32 fix:
 // every input here is held exactly by a float32, but its shortest 32-bit form
 // has fewer than three fractional digits and names another amount
 // (1500000.125 reads 1500000.1, 200000.625 can read 200000.62, 123456792

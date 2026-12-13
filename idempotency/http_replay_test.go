@@ -1,7 +1,7 @@
 package idempotency
 
 // http_replay_test.go — HTTPMiddleware over a TwoPhaseStore replays the
-// recorded response of a COMPLETED request to a same-key retry (#5430),
+// recorded response of a COMPLETED request to a same-key retry,
 // instead of answering 409. The 409 stays for an in-flight duplicate, a
 // key reused for a different request, a non-replayable response and a
 // store without the two-phase contract.
@@ -90,7 +90,7 @@ func assertConflict(t *testing.T, rec *httptest.ResponseRecorder, wantMsg string
 	}
 }
 
-// TestHTTPMiddleware_2xxCompletedDuplicateReplaysResponse is the #5430
+// TestHTTPMiddleware_2xxCompletedDuplicateReplaysResponse is the
 // regression: a same-key retry of a completed 201 gets the original
 // status, allow-listed headers and body back, marked as a replay, and the
 // handler is not invoked again. Before the fix it got 409.
@@ -234,7 +234,7 @@ func TestHTTPMiddleware_SetCookieNotReplayed(t *testing.T) {
 
 // TestHTTPMiddleware_OverCapOrFlushedNotReplayed409: a response the
 // middleware cannot replay faithfully still completes the key (the
-// handler never runs twice) but a duplicate gets the pre-#5430 409.
+// handler never runs twice) but a duplicate gets the earlier 409.
 func TestHTTPMiddleware_OverCapOrFlushedNotReplayed409(t *testing.T) {
 	cases := map[string]http.HandlerFunc{
 		"body over MaxReplayBodyBytes": func(w http.ResponseWriter, _ *http.Request) {
@@ -382,10 +382,10 @@ func TestHTTPMiddleware_ReplayNeverCrossesPrincipals(t *testing.T) {
 // TestHTTPMiddleware_UnreplayableRecordsAnswer409: a completed recording
 // this transport did not write as a replayable HTTP record — a legacy
 // Mark value, a consumer-wrap completion (nil payload), a gRPC record, a
-// garbled payload or another version — gets the pre-#5430 409. Every
+// garbled payload or another version — gets the earlier 409. Every
 // seed sits under the bound test user's key and, where it has one,
 // carries that user's binding, so the 409 comes from the record itself
-// and not from a missing principal (#5559).
+// and not from a missing principal.
 func TestHTTPMiddleware_UnreplayableRecordsAnswer409(t *testing.T) {
 	bound := httpPrincipal(testUser)
 	fp := httpFingerprint(httptest.NewRequest(http.MethodPost, "/orders", nil))
@@ -428,9 +428,9 @@ func TestHTTPMiddleware_UnreplayableRecordsAnswer409(t *testing.T) {
 }
 
 // seedKey is the store key of Idempotency-Key "k-seed" sent by testUser:
-// the partitioned client key (#5586), so the seeds reach the transport
+// the partitioned client key, so the seeds reach the transport
 // directly rather than through the legacy probe, which honours only client
-// replay records (#5588).
+// replay records.
 var seedKey = clientKey{user: testUser, key: "k-seed"}.storeKey()
 
 // completeWith records seedKey as completed with payload.
@@ -459,7 +459,7 @@ func (failingBeginStore) Begin(context.Context, string, time.Duration) (BeginRes
 	return BeginResult{}, io.ErrUnexpectedEOF
 }
 
-// TestHTTPMiddleware_LegacyStoreDuplicateStill409 pins the pre-#5430
+// TestHTTPMiddleware_LegacyStoreDuplicateStill409 pins the earlier
 // contract for a custom store without TwoPhaseStore: every duplicate
 // within the TTL — after a 2xx or a 4xx — is a 409, never a replay; a
 // 5xx, a retry-later 4xx and a panic still release the key.

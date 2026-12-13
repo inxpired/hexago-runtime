@@ -474,9 +474,9 @@ func TestSpotlight_FullComposition(t *testing.T) {
 	}
 }
 
-// ─────────────────────── wrapper semantics regression backstop (#950) ─────────────────────────
+// ─────────────────────── wrapper semantics regression backstop ─────────────────────────
 
-// TestSpotlight_WrapperRole_None is the regression backstop for issue #950.
+// TestSpotlight_WrapperRole_None is the regression backstop for the wrapper's role.
 // The package godoc previously claimed the outer wrapper carried
 // ARIA role="blockquote" (via [view.SectionDiv] + [view.RoleSection]).
 // This was triply wrong: no Role was set, RoleSection resolves to "region"
@@ -501,13 +501,13 @@ func TestSpotlight_WrapperRole_None(t *testing.T) {
 	}
 }
 
-// ─────────────────────────── reduced-motion CSS guard (#817) ───────────────────────────
+// ─────────────────────────── reduced-motion CSS guard ───────────────────────────
 
 // TestSpotlight_CSS_ReducedMotion_GuardsTransitionAndAnimation asserts that
 // the scoped <style> block emitted by Spotlight contains a
 // prefers-reduced-motion: reduce media query that neutralises BOTH
 // transition AND animation on the --anim modifier class.
-// This is the regression backstop for issue #817.
+// This is the regression backstop for the reduced-motion guard.
 func TestSpotlight_CSS_ReducedMotion_GuardsTransitionAndAnimation(t *testing.T) {
 	n := testimonialspotlight.Spotlight(testimonialspotlight.SpotlightOpts{
 		Quote: "A quote.",
@@ -619,7 +619,7 @@ func TestSpotlight_FullComposition_NoRoleNoAvatar(t *testing.T) {
 	}
 }
 
-// ─────────────────────────── §6 mobile-collapse ledger pin (#2676) ───────────────────────────
+// ─────────────────────────── §6 mobile-collapse ledger pin ───────────────────────────
 
 // TestSpotlight_ScopedCSS_NoMobileCollapseRule is the regression backstop for
 // issue #2676 (mobile-collapse half REFUTED by adversarial verify). The package

@@ -53,7 +53,7 @@ func h6WantNeutralProbe(t *testing.T, b *Breaker, what string) {
 		t.Fatalf("%s: state=%v, want half_open (probe released, no verdict)", what, got)
 	}
 	// Check the slot BEFORE asking for a new token: after a real-clock
-	// cooldown AllowToken re-issues a stale probe (#5445), which would hide a
+	// cooldown AllowToken re-issues a stale probe, which would hide a
 	// leaked token.
 	if h6ProbeHeld(b) {
 		t.Fatalf("%s: the probe slot is still held (leaked, not released)", what)

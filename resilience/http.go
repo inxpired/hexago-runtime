@@ -140,7 +140,7 @@ func methodSafeToRetry(req *http.Request) bool {
 // wraps the base transport). This means a circuit-breaker fail-fast or
 // a retry loop runs INSIDE the tracing span, so each attempt gets its
 // own child span and the outermost span covers the full retry budget.
-// See #980 for the rationale behind tracing-outermost on the client
+// See the rationale behind tracing-outermost on the client
 // transport (the server-side middleware stack has a different, correct
 // order where resilience wraps the handler from the outside).
 //
@@ -156,7 +156,7 @@ func methodSafeToRetry(req *http.Request) bool {
 //  3. [Retry.Do] — up to [RetryConfig.MaxAttempts] of base.RoundTrip,
 //     with full-jitter exponential backoff between attempts.
 //  4. Settle the admission's [Token] — exactly once per admitted request,
-//     so a result that outlives a breaker state change is ignored (#5446).
+//     so a result that outlives a breaker state change is ignored.
 //     The verdict is three-way ([classifyHTTP] per attempt, folded across
 //     attempts: the last non-neutral attempt wins): success is a peer
 //     answer (status < 500) and is recorded with [Breaker.RecordToken](true);
@@ -195,7 +195,7 @@ func methodSafeToRetry(req *http.Request) bool {
 // deadline is never tripped. With it, every attempt gets a breaker-owned
 // budget d, from the start of the attempt to the response headers, armed
 // only when the caller has strictly more time left than d and the request
-// body is absent or replayable (#5630). The attempt then runs under its own
+// body is absent or replayable. The attempt then runs under its own
 // ctx; when d fires first, the attempt fails with an error that
 // Is([context.DeadlineExceeded]), has Timeout() true, and counts as a
 // FAILURE, even if the caller cancels afterwards; it is not retried
@@ -309,7 +309,7 @@ func (e errStatus5xx) Error() string {
 // handling, and connection-leak guarantees.
 func (t *resilientTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	// The RoundTripper contract: the request body is closed on every path,
-	// errors included (#5935). The first hand-off to base moves that duty to
+	// errors included. The first hand-off to base moves that duty to
 	// base; a return (or panic) before it closes the body here. One flag
 	// covers every early exit, the Retry helper's own ctx check among them.
 	delegated := false
@@ -336,13 +336,13 @@ func (t *resilientTransport) RoundTrip(req *http.Request) (*http.Response, error
 	// (2) Breaker fail-fast. When Open, return ErrBreakerOpen WITHOUT
 	// hitting base — the whole point of the breaker.
 	//
-	// The admission is token-correlated (#5446): tok carries the breaker
+	// The admission is token-correlated: tok carries the breaker
 	// generation at admission, so this call's outcome is recorded against
 	// the epoch that admitted it. A slow call admitted while Closed that
 	// finishes after the breaker tripped and entered HalfOpen is ignored
 	// instead of closing the breaker ahead of the real probe.
 	//
-	// Probe-slot panic guard (issue #2453). After AllowToken admits, the
+	// Probe-slot panic guard. After AllowToken admits, the
 	// breaker may have granted a HalfOpen probe slot (probeInFlight=true).
 	// The ONLY way to clear it is to settle it once through settle()
 	// (RecordToken on a peer verdict, ReleaseToken when the caller ended the
@@ -350,7 +350,7 @@ func (t *resilientTransport) RoundTrip(req *http.Request) (*http.Response, error
 	// transport / the retry closure panics and is caught higher up (e.g. the
 	// gRPC RecoveryInterceptor), settle() is never called — probeInFlight
 	// stays true and every subsequent admission returns ErrBreakerOpen until
-	// the slot is treated as abandoned after a full Cooldown (#5445).
+	// the slot is treated as abandoned after a full Cooldown.
 	//
 	// probeRecorded is set to true immediately before the normal
 	// settle call below. The defer fires on the panic path
@@ -408,7 +408,7 @@ func (t *resilientTransport) RoundTrip(req *http.Request) (*http.Response, error
 		lastResp = nil
 	}
 
-	// Panic-path body-close guard (issue #2961). closeLast() ordinarily
+	// Panic-path body-close guard. closeLast() ordinarily
 	// fires at the TOP of each doAttempt call — but if attempt N stashes
 	// an open 5xx body in lastResp and attempt N+1 panics before reaching
 	// that top-of-attempt closeLast(), the stashed body is never closed.
@@ -437,12 +437,11 @@ func (t *resilientTransport) RoundTrip(req *http.Request) (*http.Response, error
 			return errCallerBudgetSpent
 		}
 
-		// On attempt 2+ the METHOD must be safe to retry (issue
-		// #4002). Check this BEFORE the body-replayability gate and
-		// BEFORE closing the prior attempt's response — a
-		// non-idempotent method without an Idempotency-Key opt-in
-		// must surface the prior attempt's outcome untouched rather
-		// than risk double-executing the mutation at the peer.
+		// On attempt 2+ the METHOD must be safe to retry. Check this BEFORE
+		// the body-replayability gate and BEFORE closing the prior attempt's
+		// response — a non-idempotent method without an Idempotency-Key opt-in
+		// must surface the prior attempt's outcome untouched rather than risk
+		// double-executing the mutation at the peer.
 		attemptReq := req
 		if req.Context() != ctx {
 			attemptReq = req.Clone(ctx)
@@ -471,7 +470,7 @@ func (t *resilientTransport) RoundTrip(req *http.Request) (*http.Response, error
 				// leaked (the http.Client connection pool requires
 				// Body.Close to return the connection). Then surface the
 				// error; the default classifier WILL retry, but the next
-				// attempt hits the same problem. Fixes #2218.
+				// attempt hits the same problem.
 				closeLast()
 				return err
 			}
@@ -486,7 +485,7 @@ func (t *resilientTransport) RoundTrip(req *http.Request) (*http.Response, error
 		// next one. Prevents connection leaks.
 		closeLast()
 
-		// Breaker-owned attempt budget (#5630), armed after every gate
+		// Breaker-owned attempt budget, armed after every gate
 		// above so a sentinel return never starts a timer. The attempt
 		// runs under its own ctx, cancelled with a per-attempt cause when
 		// the budget fires. WithCancelCause plus a timer, not
@@ -514,7 +513,7 @@ func (t *resilientTransport) RoundTrip(req *http.Request) (*http.Response, error
 			}
 		}()
 
-		delegated = true                          // base owns the request body from here (#5935)
+		delegated = true                          // base owns the request body from here
 		resp, err := t.base.RoundTrip(attemptReq) //nolint:bodyclose // closed via closeLast() on retry, or by caller after RoundTrip returns
 		// The timer stops as soon as the headers arrive; the cause is read
 		// before any release(nil) can overwrite it.
@@ -593,7 +592,7 @@ func (t *resilientTransport) RoundTrip(req *http.Request) (*http.Response, error
 	// Translate the retry-loop outcome to the (resp, err) tuple.
 	//
 	// Each branch that returns a response to the caller must first nil
-	// out lastResp so the deferred closeLast() (panic-path guard, #2961)
+	// out lastResp so the deferred closeLast() (panic-path guard)
 	// does not double-close a body the caller now owns.
 	if retryErr == nil {
 		// 2xx / 3xx / 4xx success path.
@@ -603,7 +602,7 @@ func (t *resilientTransport) RoundTrip(req *http.Request) (*http.Response, error
 	}
 	if errors.Is(retryErr, errBodyNotRetryable) || errors.Is(retryErr, errMethodNotRetryable) || errors.Is(retryErr, errCallerBudgetSpent) {
 		// Non-replayable body, OR a non-idempotent method without an
-		// Idempotency-Key opt-in (#4002), OR a spent caller budget; either
+		// Idempotency-Key opt-in, OR a spent caller budget; either
 		// way we surface the
 		// FIRST attempt's outcome. lastResp holds attempt-1's
 		// response (5xx or whatever); we did NOT close it because

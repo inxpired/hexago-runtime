@@ -5,17 +5,17 @@
 // rollback), ascending-ID bounded claims, lease hide/expiry/re-claim,
 // terminal + idempotent MarkDelivered, Requeue attempt-bumping,
 // lease ownership (a stale or empty lease token marks, requeues and
-// releases nothing, #5439), Requeue's next-attempt backoff (#5440),
-// Release without an attempt (#5442), one immutable record per ID (an
+// releases nothing), Requeue's next-attempt backoff,
+// Release without an attempt, one immutable record per ID (an
 // identical re-enqueue changes nothing, a different one returns
-// [outbox.ErrRecordConflict], a delivered ID is accepted again, #5930),
+// [outbox.ErrRecordConflict], a delivered ID is accepted again),
 // header/payload round-trips, concurrent-claim
 // no-double-serve, and (when the harness supplies origin-scoped stores,
 // [Harness.NewScopedStores]) origin isolation — a scoped store claims only
 // its own binary's records plus unstamped legacy ones, never another
-// binary's (#5734) — and (when the harness supplies a transaction on another
+// binary's — and (when the harness supplies a transaction on another
 // database, [Harness.WithForeignTx]) transaction ownership: an enqueue joins
-// only a transaction of the store's own database (#5916) — so every
+// only a transaction of the store's own database — so every
 // per-store adapter (SQLite/MySQL/Postgres/Mongo) proves the identical
 // semantics, both against in-repo fakes and against a live database in the
 // store's e2e CI job.
@@ -90,7 +90,7 @@ type Harness struct {
 	// nil, roll back on error — scoped into the ctx it is given the way the
 	// adapter's transaction manager scopes it, so it nests with
 	// [Harness.WithTx] in either order. The suite then adds the ownership
-	// teeth (#5916): under the foreign transaction alone Enqueue returns
+	// teeth: under the foreign transaction alone Enqueue returns
 	// [outbox.ErrForeignTx] and writes nothing; a transaction of the store's
 	// own database is joined even below the foreign one, and survives the
 	// foreign one's rollback when it is the inner of the two. Nil skips them
@@ -129,7 +129,7 @@ func rec(id, subject string, payload []byte, headers map[string]string) outbox.R
 // test touches: the live e2e toothes give each t.Parallel sibling its
 // own throwaway database, because a shared `outbox` table lets a
 // sibling's relay lease this suite's rows and this suite's per-tooth
-// clear erase the sibling's (hexago #4627).
+// clear erase the sibling's rows.
 //
 // When any tooth fails, Run logs the host's /proc/loadavg once, so a
 // red on a CPU-starved CI runner is distinguishable from a real store
@@ -223,7 +223,7 @@ func Run(t *testing.T, h Harness) {
 	})
 
 	t.Run("ClaimNeverExceedsLimit", func(t *testing.T) {
-		// #5728: one claim statement must never lease more rows than its
+		// one claim statement must never lease more rows than its
 		// LIMIT. Exact counts: five rows claimed 1, 2, 2 leave nothing.
 		s := h.NewStore(t, longTTL)
 		for i := 1; i <= 5; i++ {
@@ -369,7 +369,7 @@ func Run(t *testing.T, h Harness) {
 	})
 
 	t.Run("RequeueRetryAfterHidesUntilDue", func(t *testing.T) {
-		// #5440: a requeued record's leased_until is its next-attempt
+		// a requeued record's leased_until is its next-attempt
 		// time, so a record that keeps failing is not re-served ahead of
 		// newer ones on every drain.
 		s := h.NewStore(t, longTTL)
@@ -424,7 +424,7 @@ func Run(t *testing.T, h Harness) {
 		}
 	})
 
-	// --- Lease ownership (#5439) -------------------------------------
+	// --- Lease ownership -------------------------------------
 	// MarkDelivered and Requeue act only on rows still leased under the
 	// caller's token. A relay whose lease expired mid-batch, and whose
 	// rows another claim has since taken, must not delete them, reset
@@ -538,7 +538,7 @@ func Run(t *testing.T, h Harness) {
 	})
 
 	t.Run("ReleaseReturnsTheRecordWithoutAnAttempt", func(t *testing.T) {
-		// #5442: the relay releases the records of a batch it did not try
+		// the relay releases the records of a batch it did not try
 		// to publish; they must not accrue an attempt (or a backoff) for
 		// another record's failure.
 		s := h.NewStore(t, longTTL)
@@ -789,7 +789,7 @@ func Run(t *testing.T, h Harness) {
 	}
 }
 
-// runImmutableRecordTeeth runs the one-ID-one-message teeth (#5930): while a
+// runImmutableRecordTeeth runs the one-ID-one-message teeth: while a
 // record is pending, its ID accepts only the same subject, payload and
 // headers again.
 func runImmutableRecordTeeth(t *testing.T, h Harness) {
@@ -950,7 +950,7 @@ func runImmutableRecordTeeth(t *testing.T, h Harness) {
 	})
 }
 
-// runForeignTxTeeth runs the transaction-ownership teeth (#5916) when
+// runForeignTxTeeth runs the transaction-ownership teeth when
 // [Harness.WithForeignTx] is set.
 func runForeignTxTeeth(t *testing.T, h Harness) {
 	t.Helper()
@@ -1189,7 +1189,7 @@ func runOriginTeeth(t *testing.T, h Harness) {
 		// An unscoped retry and another scoped store's retry of the same
 		// record are accepted but must not move it to another origin: origin
 		// is the writer identity, set once at insert. Different content is
-		// refused whichever store sends it (#5930).
+		// refused whichever store sends it.
 		if err := unscoped.Enqueue(ctx, first); err != nil {
 			t.Fatalf("unscoped re-Enqueue: %v", err)
 		}
@@ -1243,7 +1243,7 @@ func runOriginTeeth(t *testing.T, h Harness) {
 	})
 
 	t.Run("OriginScopedClaimNeverExceedsLimit", func(t *testing.T) {
-		// #5728 on the origin-scoped claim statement: it must lease exactly
+		// On the origin-scoped claim statement: it must lease exactly
 		// its LIMIT of the rows it may serve (own plus legacy), never more
 		// and never another binary's. Three own rows, two legacy rows and
 		// two of B's: claims of 1, 2, 2 take exactly the five servable rows.

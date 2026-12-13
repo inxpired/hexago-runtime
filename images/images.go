@@ -27,7 +27,7 @@
 //
 // Transparency. JPEG output has no alpha channel, so the built-in JPEG
 // Format flattens transparent PNG/GIF sources onto an opaque white
-// background before encoding (issue #5435). Custom Formats receive the
+// background before encoding. Custom Formats receive the
 // resized image with its alpha intact.
 //
 // The Format interface controls output encoding, not input decoding —
@@ -62,7 +62,7 @@
 // `Cache-Control: public, max-age=0, must-revalidate` and a strong ETag
 // computed from the bytes served: a browser or CDN keeps the copy but asks
 // before using it again, and gets 304 with no body while the bytes are
-// unchanged (issue #5920). HEAD and Range requests are answered too
+// unchanged. HEAD and Range requests are answered too
 // (net/http.ServeContent).
 //
 // Set CacheDir. A 304 saves the transfer, not the work: the handler needs
@@ -78,7 +78,7 @@
 // best-effort removes the OLD key's variant file for every entry of
 // the Pipeline's full Widths × Formats set, under the current encoder
 // settings, before serving the new content — so CacheDir does not grow
-// unbounded across repeated in-place re-uploads (issue #4389). Files
+// unbounded across repeated in-place re-uploads. Files
 // written under earlier encoder settings stay on disk. Removal errors
 // are logged and otherwise ignored; eviction is a disk-reclamation
 // nicety, never a request-path failure. Eviction only applies to the
@@ -151,7 +151,7 @@ type Format interface {
 
 // CacheKeyer is an optional interface of a [Format]. A Format that
 // implements it keeps the disk-cached variants of different settings apart
-// (issue #5921). Without it the cache file name depends only on the source
+// Without it the cache file name depends only on the source
 // bytes, the width and the Format name, so pipelines that share a CacheDir
 // serve each other's files whatever their settings are.
 //
@@ -220,16 +220,16 @@ type Pipeline struct {
 	// on the fallback <img> in addition to width=, allowing the browser to
 	// derive the intrinsic aspect ratio and reserve the correct vertical space
 	// before the image loads — completing the Cumulative Layout Shift (CLS)
-	// prevention that width= alone cannot achieve (issue #2706). The height is
+	// prevention that width= alone cannot achieve. The height is
 	// computed proportionally: height = ceil(targetWidth × SourceHeight / SourceWidth).
 	//
 	// When either field is zero (the default), only width= is emitted on the
-	// fallback <img> (backward-compatible behaviour; issue #2250).
+	// fallback <img> (backward-compatible behaviour).
 	//
 	// These fields control the HTML hint only — the transform pipeline uses the
 	// actual decoded image dimensions and is unaffected by these values.
 	//
-	// EXIF orientation caveat (issue #3926). transform reorients pixels per
+	// EXIF orientation caveat. transform reorients pixels per
 	// the source's EXIF orientation tag (see the package doc's "EXIF
 	// orientation" section) AFTER computing raw dimensions but BEFORE
 	// resizing, so for orientation values 5–8 (a 90° turn — the common
@@ -251,7 +251,7 @@ type Pipeline struct {
 	// Set to "eager" for above-the-fold LCP images (hero/product) so the
 	// browser fetches them immediately instead of deferring until after
 	// layout — lazy-loading an LCP image inflates Largest Contentful Paint
-	// and hurts Core Web Vitals (issue #2840).
+	// and hurts Core Web Vitals.
 	//
 	// Example: Loading: "eager"  // hero image above the fold
 	Loading string
@@ -261,7 +261,7 @@ type Pipeline struct {
 	// when the attribute is omitted, which is what happens when this field is
 	// empty). Set to "high" together with Loading: "eager" on the page's LCP
 	// image to signal to the browser that this fetch should start immediately
-	// and with elevated priority (issue #2840).
+	// and with elevated priority.
 	//
 	// Example: FetchPriority: "high"  // LCP image
 	FetchPriority string
@@ -276,7 +276,7 @@ type Pipeline struct {
 // source modtime. Custom loaders do not expose a stat-like API, so their
 // entries carry an expiry instead (customKeyTTL): within the TTL the
 // memoised key is reused without re-reading and re-hashing the source
-// (issue #5432); after it the source is re-read and the key recomputed.
+// after it the source is re-read and the key recomputed.
 type keyMemo struct {
 	modtime string    // formatted as time.Time.String() for map-key stability; default loader only
 	key     string    //
@@ -301,21 +301,21 @@ const customKeyTTL = 30 * time.Second
 //     memo. Custom loaders memoise the key for a short TTL (30 s) instead
 //     of a modtime check, so a warm hit does not re-fetch and re-hash the
 //     source on every request; an in-place source edit is picked up once
-//     the TTL lapses (issue #5432).
+//     the TTL lapses.
 //  3. On cache hit, serves the cached bytes with the right MIME, a
 //     strong ETag over those bytes and `Cache-Control: public, max-age=0,
-//     must-revalidate`; a request whose If-None-Match names that ETag gets
-//     304 (issue #5920). A miss is served with the same headers.
+//     must-revalidate`; a request whose If-None-Match names that
+//     ETag gets 304. A miss is served with the same headers.
 //  4. On cache miss, decodes the source, resizes to width preserving
 //     aspect ratio (height computed from source aspect), encodes via
 //     the requested Format, writes both to the cache and the response.
 //     The cache write is atomic (temp file + rename in CacheDir) and an
 //     empty cache file counts as a miss, so a full disk or a killed process
-//     cannot leave a truncated variant served as a hit (issue #5434).
+//     cannot leave a truncated variant served as a hit.
 //
 // Concurrent cache-miss stampede: multiple concurrent uncached requests
 // for the same (source, width, format) will each run transform() in
-// parallel. This is a deliberate tradeoff — the #2012 redesign moved
+// parallel. This is a deliberate tradeoff — the redesign moved
 // transform outside the lock to prevent slow or large-source transforms
 // from serializing unrelated requests. A singleflight-style per-key
 // dedup would eliminate the redundant work, but would reintroduce
@@ -327,7 +327,7 @@ const customKeyTTL = 30 * time.Second
 // the existing write-lock. No new go.mod dependency is required.
 //
 // Returns 404 for unknown widths or formats and for a source that does not
-// exist (an error satisfying errors.Is(err, fs.ErrNotExist), issue #5433).
+// exist (an error satisfying errors.Is(err, fs.ErrNotExist)).
 // Returns 415 when the source image format is not registered (see
 // package-level doc for supported formats). Returns 500 for other source
 // or cache I/O errors.
@@ -341,7 +341,7 @@ func newHandler(p Pipeline, now func() time.Time) http.Handler {
 	// mu protects the on-disk cache path: concurrent reads acquire RLock
 	// so cache-hit requests do not serialize on disk I/O; only writes
 	// (MkdirAll + WriteFile) take the exclusive write lock. This resolves
-	// the issue #2590 hot-path serialization where a global Mutex was held
+	// the hot-path serialization where a global Mutex was held
 	// across os.ReadFile, causing all image requests to serialize on disk
 	// I/O even on cache hits.
 	mu := &sync.RWMutex{}
@@ -382,7 +382,7 @@ func newHandler(p Pipeline, now func() time.Time) http.Handler {
 
 		// Fast path for the default filesystem loader: if the in-process key
 		// memo has an entry, attempt the on-disk cache immediately. A modtime
-		// check guards against in-place source edits (#2229): when the source
+		// check guards against in-place source edits: when the source
 		// file exists and its modtime differs from the memo, the memo is stale
 		// and we must not serve the old cached bytes. When the stat fails
 		// (source removed or renamed after the initial request), we still serve
@@ -398,7 +398,7 @@ func newHandler(p Pipeline, now func() time.Time) http.Handler {
 		// p.Source — set below when an in-place source edit is detected via
 		// a modtime mismatch against the in-process memo. It is used after
 		// the new key is resolved to evict staleKey's now-orphaned cache
-		// files (issue #4389).
+		// files.
 		var staleKey string
 		if isDefaultLoader && p.CacheDir != "" {
 			if v, ok := keyCache.Load(p.Source); ok {
@@ -513,7 +513,7 @@ func loaderCacheKey(source string, loader func(string) (io.ReadCloser, error), k
 // writeFileAtomic writes data to path via a temp file in the same directory
 // followed by a rename, so a concurrent or later reader sees either no file
 // or the complete file, never a truncated one. The temp file is removed on
-// any failure (issue #5434).
+// any failure.
 func writeFileAtomic(path string, data []byte) error {
 	f, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
 	if err != nil {
@@ -576,7 +576,7 @@ func cachedCacheKey(source string, loader func(string) (io.ReadCloser, error), k
 // widths × formats is the complete set of variants this Pipeline can write
 // for a given key, so removing that full cross product for oldKey reclaims
 // them regardless of which specific width/format combinations were actually
-// requested before the edit (issue #4389). Files written under other
+// requested before the edit. Files written under other
 // encoder settings (an earlier quality) are not addressed and stay on disk.
 //
 // Removal errors (already absent, permission issue, etc.) are logged and
@@ -605,7 +605,7 @@ func evictStaleVariants(cacheDir, oldKey string, widths []int, formats []Format,
 // "(max-width: 600px) 100vw, 50vw" or similar; consult MDN's
 // responsive-images guide. When Sizes is empty the attribute is
 // omitted (the browser default of 100vw applies), which avoids emitting
-// a spurious sizes="" attribute that could mislead some tools (issue #2700).
+// a spurious sizes="" attribute that could mislead some tools.
 //
 // Format ordering matters: the browser picks the first <source> it
 // can decode. Put modern formats first (AVIF, WebP, JPEG) so capable
@@ -620,14 +620,14 @@ func evictStaleVariants(cacheDir, oldKey string, widths []int, formats []Format,
 // fully preventing Cumulative Layout Shift (CLS). Without height=, width=
 // alone is insufficient: the browser cannot compute the aspect ratio, so
 // vertical space is not reserved and layout still shifts on image load
-// (issue #2706). Set both Pipeline.SourceWidth and Pipeline.SourceHeight to
+// Set both Pipeline.SourceWidth and Pipeline.SourceHeight to
 // enable complete CLS prevention.
 //
 // Loading controls the loading= attribute. The default (empty string) emits
 // loading="lazy". Set Pipeline.Loading to "eager" for above-the-fold LCP
 // images — lazy-loading the LCP image defers its fetch until after layout and
 // inflates Largest Contentful Paint. Pair with Pipeline.FetchPriority: "high"
-// for the best possible LCP score (issue #2840).
+// for the best possible LCP score.
 //
 // alt is required for accessibility. Empty alt is allowed only for
 // purely decorative images (alt="" tells screen readers to skip).
@@ -672,7 +672,7 @@ func Picture(p Pipeline, alt, sizes string) view.Node {
 		b.WriteString(`"`)
 		// Emit sizes= only when the caller provided a non-empty value.
 		// An empty sizes= attribute defaults to 100vw unconditionally — always
-		// loading the largest srcset variant on narrow viewports (issue #2700).
+		// loading the largest srcset variant on narrow viewports.
 		// Omitting sizes= achieves the same 100vw default without the spurious
 		// empty attribute.
 		if sizes != "" {
@@ -690,7 +690,7 @@ func Picture(p Pipeline, alt, sizes string) view.Node {
 	// When Pipeline.SourceWidth and Pipeline.SourceHeight are both set,
 	// height= is also emitted so the browser can derive the intrinsic aspect
 	// ratio and reserve the correct vertical space before the image loads,
-	// fully preventing Cumulative Layout Shift (CLS) (issues #2250, #2706).
+	// fully preventing Cumulative Layout Shift (CLS).
 	// With width= alone and no height=, the browser cannot compute the aspect
 	// ratio — vertical space is not reserved and layout still shifts on load.
 	fallback := p.Formats[len(p.Formats)-1]
@@ -710,7 +710,7 @@ func Picture(p Pipeline, alt, sizes string) view.Node {
 	// Emit height= when the caller supplied source dimensions. The height
 	// for the largest (fallback) width is computed using ceiling division —
 	// the same formula transform() uses — to prevent degenerate zero-height
-	// values for extreme aspect ratios (issue #2706).
+	// values for extreme aspect ratios.
 	if p.SourceWidth > 0 && p.SourceHeight > 0 {
 		fallbackHeight := max((largest*p.SourceHeight+p.SourceWidth-1)/p.SourceWidth, 1)
 		b.WriteString(` height="`)
@@ -719,7 +719,7 @@ func Picture(p Pipeline, alt, sizes string) view.Node {
 	}
 	// Emit loading= attribute. Default is "lazy" (below-the-fold images).
 	// Callers with above-the-fold LCP images must set Pipeline.Loading to
-	// "eager" to avoid deferring the critical fetch (issue #2840).
+	// "eager" to avoid deferring the critical fetch.
 	loadingVal := p.Loading
 	if loadingVal == "" {
 		loadingVal = "lazy"
@@ -763,7 +763,7 @@ func sanitizeFormatName(name string) string {
 // variantFile is the cache file name of one variant:
 // "<key>-<width>.<format>", or "<key>-<tag>-<width>.<format>" for a Format
 // with a non-empty [CacheKeyer.CacheKey]. The tag is a hex hash prefix of
-// that string, so it is always safe in a file name (issue #5921).
+// that string, so it is always safe in a file name.
 func variantFile(key string, width int, f Format) string {
 	if k, ok := f.(CacheKeyer); ok {
 		if settings := k.CacheKey(); settings != "" {
@@ -791,7 +791,7 @@ const (
 	// a second time against width*height of the resized OUTPUT, caps the
 	// resize-time allocation too — a source can pass the decode-time check
 	// (e.g. a 1×20000 extreme-aspect-ratio banner) yet still expand past this
-	// bound once scaled to a normal target width (issue #4203).
+	// bound once scaled to a normal target width.
 	maxImagePixels = 50 * 1000 * 1000
 )
 
@@ -835,7 +835,7 @@ func transform(source string, loader func(string) (io.ReadCloser, error), width 
 	// Reorient sensor-order pixels to natural display order using the JPEG
 	// EXIF orientation tag, which image/jpeg does not apply itself. A
 	// portrait phone photo stored as landscape+orientation=6 would otherwise
-	// be resized and cached sideways (issue #3327). Non-JPEG sources, sources
+	// be resized and cached sideways. Non-JPEG sources, sources
 	// with no EXIF block, and the identity orientation leave src untouched.
 	// This runs after the decompression-bomb guard above: reorientation only
 	// permutes pixels, so it cannot increase the pixel count or max dimension.
@@ -857,7 +857,7 @@ func transform(source string, loader func(string) (io.ReadCloser, error), width 
 	// the source's aspect ratio and is not covered by that check: an
 	// extreme-aspect-ratio source (e.g. 1×20000, comfortably under every
 	// source-side cap) can still force an arbitrarily large image.NewRGBA
-	// allocation once scaled to an ordinary target width (issue #4203).
+	// allocation once scaled to an ordinary target width.
 	// Bound the OUTPUT pixel count the same way the source is bounded,
 	// using int64 to avoid overflowing int before the comparison.
 	if int64(width)*int64(height) > maxImagePixels {
@@ -866,7 +866,7 @@ func transform(source string, loader func(string) (io.ReadCloser, error), width 
 	dst := image.NewRGBA(image.Rect(0, 0, width, height))
 	// JPEG has no alpha channel: jpeg.Encode drops it, which would turn the
 	// transparent pixels of a PNG/GIF source (a logo, a cut-out) black. Flatten
-	// onto an opaque white background first (issue #5435). Other Formats keep
+	// onto an opaque white background first. Other Formats keep
 	// the zero-initialised transparent canvas so an alpha-capable encoder
 	// (WebP, AVIF) preserves transparency; a custom alpha-less Format should
 	// flatten in its own Encode.
@@ -943,7 +943,7 @@ func applyOrientation(src image.Image, orientation int) image.Image {
 // a raw image.DecodeConfig result straight into SourceWidth/SourceHeight
 // disagrees with the served aspect ratio for those orientations and
 // reintroduces the Cumulative Layout Shift (CLS) defect those fields
-// exist to prevent (issue #3926) — SourceDimensions applies the identical
+// exist to prevent — SourceDimensions applies the identical
 // swap so the two agree.
 //
 // raw must be the same source bytes transform will decode (or at least a
@@ -1095,7 +1095,7 @@ func pickFormat(name string, formats []Format) (Format, bool) {
 // writeImage serves one variant. The URL does not change with the bytes, so
 // the response must be revalidated before reuse; the ETag is a hash of the
 // bytes served, and http.ServeContent answers a matching If-None-Match with
-// 304 and sets Content-Length (issue #5920).
+// 304 and sets Content-Length.
 func writeImage(w http.ResponseWriter, r *http.Request, mime string, data []byte) {
 	sum := sha256.Sum256(data)
 	w.Header().Set("Content-Type", mime)

@@ -3,8 +3,6 @@ package eventbus
 import (
 	"context"
 	"errors"
-	"io"
-	"log/slog"
 	"sync"
 	"testing"
 	"time"
@@ -30,7 +28,7 @@ func withInMemoryTracing(t *testing.T) *tracetest.SpanRecorder {
 	t.Helper()
 	recorder := tracetest.NewSpanRecorder()
 	// AlwaysSample overrides OTEL_TRACES_SAMPLER, which the SDK would
-	// otherwise apply: these tests need recording spans (#5925).
+	// otherwise apply: these tests need recording spans.
 	tp := sdktrace.NewTracerProvider(
 		sdktrace.WithSpanProcessor(recorder),
 		sdktrace.WithSampler(sdktrace.AlwaysSample()),
@@ -51,12 +49,6 @@ func withInMemoryTracing(t *testing.T) *tracetest.SpanRecorder {
 	return recorder
 }
 
-// newSilentBus builds a LocalBus with a discard logger — tests only
-// care about tracing behavior, not log output.
-func newSilentBus() *LocalBus {
-	return New(slog.New(slog.NewTextHandler(io.Discard, nil)))
-}
-
 // localTracingEvent is a minimal DomainEvent for localbus tracing tests.
 type localTracingEvent struct{ name string }
 
@@ -64,7 +56,7 @@ func (e localTracingEvent) EventName() string     { return e.name }
 func (e localTracingEvent) OccurredAt() time.Time { return time.Now() }
 
 // TestLocalBus_Publish_ProducerSpanIsChildOfCallerSpan is the regression
-// backstop for issue #982. It asserts:
+// backstop for the producer-span gap. It asserts:
 //
 //  1. LocalBus.Publish starts a producer span ("eventbus.publish <event>")
 //     that is a child of any span already in the caller's context.
@@ -76,7 +68,7 @@ func (e localTracingEvent) OccurredAt() time.Time { return time.Now() }
 // with no span, so the trace had a gap between command→event→handler.
 func TestLocalBus_Publish_ProducerSpanIsChildOfCallerSpan(t *testing.T) {
 	recorder := withInMemoryTracing(t)
-	b := newSilentBus()
+	b := newTestBus()
 
 	// Start a root "caller" span — this is the command handler / service
 	// layer that calls Publish.
@@ -175,7 +167,7 @@ func TestLocalBus_Publish_NoopWhenNoTracer(t *testing.T) {
 	otel.SetTracerProvider(noop.NewTracerProvider())
 	t.Cleanup(func() { otel.SetTracerProvider(prevTP) })
 
-	b := newSilentBus()
+	b := newTestBus()
 	ran := false
 	b.Subscribe("x", func(_ context.Context, _ DomainEvent) error {
 		ran = true
@@ -196,7 +188,7 @@ func TestLocalBus_Publish_NoopWhenNoTracer(t *testing.T) {
 // context whose TraceID matches the caller's TraceID.
 func TestLocalBus_Publish_TraceIDPropagatedToHandler(t *testing.T) {
 	withInMemoryTracing(t)
-	b := newSilentBus()
+	b := newTestBus()
 
 	rootCtx, rootSpan := otel.Tracer("test").Start(context.Background(), "caller")
 	wantTraceID := rootSpan.SpanContext().TraceID()
@@ -233,10 +225,10 @@ func TestLocalBus_Publish_TraceIDPropagatedToHandler(t *testing.T) {
 // handler returns an error, both the consumer and producer spans are marked
 // with status=Error in the trace backend. Before the fix, failed dispatches
 // produced GREEN spans — trace UIs showed no anomaly even when every handler
-// rejected the event (#1682).
+// rejected the event.
 func TestLocalBus_Publish_SpanStatusErrorOnHandlerFailure(t *testing.T) {
 	recorder := withInMemoryTracing(t)
-	b := newSilentBus()
+	b := newTestBus()
 
 	b.Subscribe("broken.event", func(ctx context.Context, _ DomainEvent) error {
 		return errors.New("handler rejected event")
@@ -278,7 +270,7 @@ func TestLocalBus_Publish_SpanStatusErrorOnHandlerFailure(t *testing.T) {
 // in trace UIs.
 func TestLocalBus_Publish_SpanStatusOKOnSuccess(t *testing.T) {
 	recorder := withInMemoryTracing(t)
-	b := newSilentBus()
+	b := newTestBus()
 
 	b.Subscribe("good.event", func(ctx context.Context, _ DomainEvent) error {
 		return nil

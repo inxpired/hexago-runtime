@@ -196,7 +196,7 @@ func TestVerify_TolerateClockSkew(t *testing.T) {
 	}
 }
 
-// ── nbf / iat temporal-claim validation (issue #3309) ─────────────────────────
+// ── nbf / iat temporal-claim validation ─────────────────────────
 //
 // JWTSigner.mint() never emits `nbf` and always sets `iat = now()`, so these
 // gates only bite validly-signed tokens crafted by EXTERNAL issuers. The design
@@ -365,7 +365,7 @@ func TestVerifyFull_NonNumericIat(t *testing.T) {
 // TestVerify_RejectsTamperedSignature is the integrity guarantee.
 // We replace the entire signature segment with a freshly-generated
 // random base64url blob — guaranteed to mismatch the HMAC. This
-// avoids the issue #342 trap (last-char-flip in unpadded base64url
+// avoids the known trap (last-char-flip in unpadded base64url
 // can be a no-op when the flipped char and its replacement decode to
 // the same byte after the final padding bits).
 func TestVerify_RejectsTamperedSignature(t *testing.T) {
@@ -399,7 +399,7 @@ func TestVerify_RejectsTamperedSignature(t *testing.T) {
 // TestVerify_RejectsTamperedPayload uses middle-byte flip on the
 // PAYLOAD segment (the part the HMAC covers along with the header).
 // Any byte change there invalidates the signature deterministically.
-// This is the issue-#342-safe alternative — middle-byte flips on
+// This is the safe alternative — middle-byte flips on
 // JSON content always change the underlying byte, unlike unpadded
 // base64url last-char flips.
 func TestVerify_RejectsTamperedPayload(t *testing.T) {
@@ -558,7 +558,7 @@ func TestVerify_DifferentKeysRejected(t *testing.T) {
 // it represents server-side misconfig, not a client-auth failure.
 //
 // Supersedes the previously incorrect TestSentinels_AreBadRequestCategorized
-// which wrongly asserted errcat.BadRequest for all five (issues #2016, #2019).
+// which wrongly asserted errcat.BadRequest for all five.
 func TestSentinels_CategoryMapping(t *testing.T) {
 	type wantCase struct {
 		name string
@@ -634,7 +634,7 @@ func TestSign_IssuesUniqueJTIs(t *testing.T) {
 	}
 }
 
-// ── Key-rotation tests (issue #578) ─────────────────────────────
+// ── Key-rotation tests ─────────────────────────────
 
 // oldKey and newKey are two distinct 32-byte HMAC keys used to exercise
 // the zero-downtime key rotation path. They MUST differ to ensure we're
@@ -805,7 +805,7 @@ func TestB17_WithVerifierFallbackKeys_IgnoresShortKeys(t *testing.T) {
 	}
 }
 
-// ── Tenant ID propagation tests (issue #588) ─────────────────────────────────
+// ── Tenant ID propagation tests ─────────────────────────────────
 
 // TestSigner_WithTenantID_EmitsClaim verifies that a token minted
 // with [WithTenantID] carries the `tenant_id` claim. We decode the
@@ -1056,7 +1056,7 @@ func TestSign_UnchangedWhenNoSignWithTenantID(t *testing.T) {
 	}
 }
 
-// ── TenantFromContextOK tests (issue #656) ───────────────────────────────────
+// ── TenantFromContextOK tests ───────────────────────────────────
 
 // TestTenantFromContextOK_AbsentReturnsFalse asserts that when no
 // tenant claim has been stamped into the context (middleware didn't
@@ -1106,7 +1106,7 @@ func TestTenantFromContextOK_NonEmptyClaimReturnsTrueValue(t *testing.T) {
 
 // TestTenantFromContext_BackwardCompatWithOK verifies that the existing
 // TenantFromContext wrapper still returns the correct value through the
-// new TenantFromContextOK implementation. Regression pin for #656.
+// new TenantFromContextOK implementation. Regression pin.
 func TestTenantFromContext_BackwardCompatWithOK(t *testing.T) {
 	t.Run("absent", func(t *testing.T) {
 		if got := TenantFromContext(context.Background()); got != "" {
@@ -1142,9 +1142,9 @@ func TestSignWithTenantID_RejectsEmptyCallerOrCallee(t *testing.T) {
 	}
 }
 
-// ── Algorithm-pinning tests (issue #2449) ────────────────────────────────────
+// ── Algorithm-pinning tests ────────────────────────────────────
 
-// TestVerify_RejectsHS384Token_2449 is the regression test for issue #2449.
+// TestVerify_RejectsHS384Token is the regression test for the HS256-only check.
 // The verifier must accept ONLY HS256 tokens. A token crafted with HS384
 // (another HMAC variant sharing the same *jwt.SigningMethodHMAC concrete type)
 // MUST be rejected even when signed with the correct key.
@@ -1155,7 +1155,7 @@ func TestSignWithTenantID_RejectsEmptyCallerOrCallee(t *testing.T) {
 //
 // After the fix: the keyfunc checks t.Method == jwt.SigningMethodHS256, so only
 // genuine HS256 tokens pass signature validation.
-func TestVerify_RejectsHS384Token_2449(t *testing.T) {
+func TestVerify_RejectsHS384Token(t *testing.T) {
 	now := time.Now()
 	claims := jwt.MapClaims{
 		"iss": "caller-svc",
@@ -1183,9 +1183,9 @@ func TestVerify_RejectsHS384Token_2449(t *testing.T) {
 	}
 }
 
-// TestVerify_RejectsHS512Token_2449 mirrors TestVerify_RejectsHS384Token_2449
+// TestVerify_RejectsHS512Token mirrors TestVerify_RejectsHS384Token
 // for HS512. All non-HS256 HMAC variants must be rejected.
-func TestVerify_RejectsHS512Token_2449(t *testing.T) {
+func TestVerify_RejectsHS512Token(t *testing.T) {
 	now := time.Now()
 	claims := jwt.MapClaims{
 		"iss": "caller-svc",
@@ -1211,9 +1211,9 @@ func TestVerify_RejectsHS512Token_2449(t *testing.T) {
 	}
 }
 
-// TestVerify_AcceptsHS256Token_2449 is the positive counterpart: HS256 tokens
+// TestVerify_AcceptsHS256Token is the positive counterpart: HS256 tokens
 // must continue to be accepted after the algorithm-pinning fix.
-func TestVerify_AcceptsHS256Token_2449(t *testing.T) {
+func TestVerify_AcceptsHS256Token(t *testing.T) {
 	signer, err := NewJWTSigner(validKey)
 	if err != nil {
 		t.Fatalf("NewJWTSigner: %v", err)

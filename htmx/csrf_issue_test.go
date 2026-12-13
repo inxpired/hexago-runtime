@@ -76,7 +76,7 @@ func TestCSRFIssueMiddleware_IssuesOnSafeMethods(t *testing.T) {
 }
 
 // TestCSRFIssueMiddleware_SecureAttribute verifies that the Secure flag on
-// the issued CSRF cookie tracks the transport, not a hardcoded true (#1332):
+// the issued CSRF cookie tracks the transport, not a hardcoded true:
 //   - plain HTTP (r.TLS == nil, no X-Forwarded-Proto) → Secure=false
 //   - TLS connection (r.TLS != nil) → Secure=true
 //   - Reverse-proxy HTTPS (X-Forwarded-Proto: https) → Secure=true
@@ -133,7 +133,7 @@ func TestCSRFIssueMiddleware_SecureAttribute(t *testing.T) {
 }
 
 // TestCSRFIssueMiddleware_CacheControl verifies Cache-Control hardening on the
-// fresh-cookie branch (#1671 P1): a response that sets a freshly-minted token
+// fresh-cookie branch: a response that sets a freshly-minted token
 // must carry "Cache-Control: private, no-store" so intermediaries cannot cache
 // and replay it to a different client. Branches that do NOT issue a fresh cookie
 // (cookie-already-present, unsafe method) must NOT add the header.
@@ -179,7 +179,7 @@ func TestCSRFIssueMiddleware_CacheControl(t *testing.T) {
 // flag on the issued CSRF cookie is set correctly when a reverse proxy sends
 // the X-Forwarded-Proto value in uppercase (e.g. "HTTPS" as emitted by some
 // AWS ALB and Apache configurations). This is a sibling of the lowercase test
-// in TestCSRFIssueMiddleware_SecureAttribute (#1671 P2).
+// in TestCSRFIssueMiddleware_SecureAttribute.
 func TestCSRFIssueMiddleware_SecureAttributeUppercase(t *testing.T) {
 	h := htmx.CSRFIssueMiddleware("htmx-csrf")(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
 
@@ -215,7 +215,7 @@ func TestCSRFIssueMiddleware_SecureAttributeUppercase(t *testing.T) {
 }
 
 // =============================================================================
-// #2456: CSRFIssueMiddlewareWithOpts — trusted-proxy CIDR allowlist.
+// CSRFIssueMiddlewareWithOpts — trusted-proxy CIDR allowlist.
 // isSecureRequest() trusts X-Forwarded-Proto unconditionally; with a
 // TrustedProxyCIDRs list the middleware only honours the header from known
 // proxy IPs, preventing a privileged MitM from downgrading the Secure flag.
@@ -223,7 +223,7 @@ func TestCSRFIssueMiddleware_SecureAttributeUppercase(t *testing.T) {
 
 // TestCSRFIssueMiddlewareWithOpts_TrustedCIDR asserts that when
 // TrustedProxyCIDRs is configured, X-Forwarded-Proto: https produces
-// Secure=true ONLY when the request comes from a trusted proxy IP (#2456).
+// Secure=true ONLY when the request comes from a trusted proxy IP.
 func TestCSRFIssueMiddlewareWithOpts_TrustedCIDR(t *testing.T) {
 	opts := htmx.CSRFIssueOpts{
 		TrustedProxyCIDRs: []string{"127.0.0.1/32", "10.0.0.0/8"},

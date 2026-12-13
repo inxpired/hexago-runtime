@@ -25,7 +25,7 @@ import (
 // This resolves the pre-fix tension: status.Error has no Unwrap, so
 // wrapping ErrBreakerOpen in it severed the errors.Is chain, causing
 // [GRPCRetryable] to see only codes.Unavailable → retryable=true →
-// the retry loop slept N times against an Open breaker (issue #1986).
+// the retry loop slept N times against an Open breaker.
 type breakerOpenStatusErr struct {
 	s *status.Status
 }
@@ -68,8 +68,8 @@ const grpcIdempotencyMetadataKey = "idempotency-key"
 // [UnaryClientInterceptor]'s attempt closure (callOnce) when attempt
 // >= 2 would replay a unary RPC without a caller-supplied
 // idempotency-key opt-in (see [grpcSafeToRetry]). This is the gRPC
-// analogue of http.go's errMethodNotRetryable (issue #4002) for issue
-// #4204: unlike HTTP verbs, a gRPC method name (e.g. "/pkg.Svc/Charge")
+// analogue of http.go's errMethodNotRetryable for issue
+// unlike HTTP verbs, a gRPC method name (e.g. "/pkg.Svc/Charge")
 // carries no inherent idempotency signal the resilience layer can
 // infer, so the ONLY safe default is an explicit metadata opt-in.
 // [GRPCRetryable] classifies this sentinel as non-retryable so the
@@ -79,7 +79,7 @@ var errGRPCMethodNotRetryable = errors.New("resilience: grpc method not retryabl
 
 // grpcSafeToRetry reports whether ctx's outgoing metadata carries a
 // non-empty [grpcIdempotencyMetadataKey] value — [UnaryClientInterceptor]'s
-// gate for attempt >= 2 (issue #4204). Absent that opt-in, a retry
+// gate for attempt >= 2. Absent that opt-in, a retry
 // after a lost response risks double-executing the RPC's mutation at
 // the peer (the server may have already committed before the response
 // was lost to the transport blip that triggered the retry).
@@ -102,7 +102,7 @@ func grpcSafeToRetry(ctx context.Context) bool {
 //
 //  0. ctx pre-check — if ctx is already cancelled / past its deadline,
 //     return ctx.Err() WITHOUT touching the breaker. Mirrors
-//     [HTTPTransport]'s RoundTrip pre-check (issue #4205): without
+//     [HTTPTransport]'s RoundTrip pre-check: without
 //     this, a dead-ctx call makes retry.Do return ctx.Err() on its
 //     first iteration with ZERO wire I/O, and a verdict recorded for that
 //     raw context error would wipe Closed-state failure history or close
@@ -115,18 +115,18 @@ func grpcSafeToRetry(ctx context.Context) bool {
 //     upstream suppression detect the open state). This is the
 //     per-outer-RPC fail-fast check; it is NOT repeated inside the
 //     retry loop. The returned [Token] ties step 3's outcome to this
-//     admission (#5446).
+//     admission.
 //  2. retry.Do(...) — up to [Retry.maxAttempts] of invoker(...), with
 //     exponential backoff between attempts. The retryable-error
 //     classifier is `defaultGRPCRetryable` unless the [Retry] was
 //     constructed with a custom [RetryConfig.Retryable] (which
 //     overrides). Default retries on [codes.Unavailable] +
 //     [codes.DeadlineExceeded]-NOT-from-caller-ctx. Attempt >= 2 is
-//     additionally gated on [grpcSafeToRetry] (issue #4204): unlike
+//     additionally gated on [grpcSafeToRetry]: unlike
 //     HTTP verbs, a gRPC unary method name carries no inherent
 //     idempotency signal, so a retry beyond attempt 1 only fires when
 //     the outgoing metadata carries a non-empty idempotency-key value
-//     (mirrors http.go's [methodSafeToRetry] gate from issue #4002).
+//     (mirrors http.go's [methodSafeToRetry] gate).
 //     Without this, a mutating RPC (e.g. ChargeCard) whose response
 //     was lost to a transport blip after the server already committed
 //     would be blindly replayed, risking double-execution at the peer.
@@ -150,11 +150,11 @@ func grpcSafeToRetry(ctx context.Context) bool {
 //     Attempt >= 2 never starts once the caller's budget is spent; the
 //     caller then sees the last real attempt's error. A slow RPC admitted
 //     before the breaker changed state is ignored rather than closing a
-//     later HalfOpen breaker ahead of its probe (#5446).
+//     later HalfOpen breaker ahead of its probe.
 //
 // The once-per-outer-RPC breaker accounting means N retries of a
 // persistently-sick peer count as exactly ONE failure — matching the
-// HTTP transport's contract (issue #1985). Before this was fixed,
+// HTTP transport's contract. Before this was fixed,
 // breaker.Allow+Record ran inside callOnce, so MaxAttempts retries
 // recorded MaxAttempts failures: N× faster tripping than HTTP.
 //
@@ -191,7 +191,7 @@ func UnaryClientInterceptor(breaker *Breaker, retry *Retry) grpc.UnaryClientInte
 			return status.Error(codes.FailedPrecondition, "resilience.UnaryClientInterceptor: nil breaker")
 		}
 
-		// (0) ctx pre-check (issue #4205). A cancelled/expired call
+		// (0) ctx pre-check. A cancelled/expired call
 		// must NOT burn breaker state — surface ctx.Err() before
 		// touching the FSM, mirroring HTTPTransport.RoundTrip.
 		// A deadline that has passed but whose ctx timer has not fired yet
@@ -205,13 +205,13 @@ func UnaryClientInterceptor(breaker *Breaker, retry *Retry) grpc.UnaryClientInte
 		// codes.Unavailable status (so call sites see the right gRPC
 		// code) AND unwraps to ErrBreakerOpen (so GRPCRetryable and
 		// upstream suppression can detect the open state without
-		// severing the errors.Is chain — issue #1986).
+		// severing the errors.Is chain).
 		tok, err := breaker.AllowToken()
 		if err != nil {
 			return newBreakerOpenErr()
 		}
 
-		// Probe-slot panic guard (issue #2591, mirrors HTTPTransport).
+		// Probe-slot panic guard (mirrors HTTPTransport).
 		// After AllowToken admits, the breaker may have granted a
 		// HalfOpen probe slot (probeInFlight=true). The ONLY prompt way
 		// to clear that slot is to settle it once through settle()
@@ -220,8 +220,7 @@ func UnaryClientInterceptor(breaker *Breaker, retry *Retry) grpc.UnaryClientInte
 		// closure panics and is caught by an outer recovery interceptor
 		// (e.g. grpc_recovery), settle() is never reached and every
 		// admission returns ErrBreakerOpen until the slot is treated as
-		// abandoned after a full Cooldown plus one attempt budget (#5445,
-		// #5634).
+		// abandoned after a full Cooldown plus one attempt budget.
 		//
 		// probeRecorded is set to true immediately before the normal
 		// settle() call below. The defer fires on the panic path
@@ -240,10 +239,10 @@ func UnaryClientInterceptor(breaker *Breaker, retry *Retry) grpc.UnaryClientInte
 		// (2) Attempt-fn: run the invoker only. Breaker accounting
 		// (Allow + Record) is now outside this closure so the retry
 		// loop does NOT re-Allow or re-Record on each attempt — the
-		// breaker sees exactly one outcome per outer RPC (issue #1985).
+		// breaker sees exactly one outcome per outer RPC.
 		//
-		// attempts + lastRealErr implement the method-safety gate for
-		// issue #4204, mirroring http.go's doAttempt: attempt >= 2 is
+		// attempts + lastRealErr implement the method-safety gate,
+		// mirroring http.go's doAttempt: attempt >= 2 is
 		// only fired for wire I/O when grpcSafeToRetry(ctx) reports an
 		// idempotency-key opt-in; otherwise callOnce short-circuits
 		// with errGRPCMethodNotRetryable WITHOUT invoking the peer.
@@ -278,7 +277,7 @@ func UnaryClientInterceptor(breaker *Breaker, retry *Retry) grpc.UnaryClientInte
 			// A fresh slice per attempt, never the caller's opts appended
 			// in place: grpc.Peer is filled only once a transport stream
 			// exists, which tells a peer answer from a client-side
-			// refusal (#5635).
+			// refusal.
 			var p peer.Peer
 			callOpts := append(append([]grpc.CallOption(nil), opts...), grpc.Peer(&p))
 			err := invoker(ctx, method, req, reply, cc, callOpts...)
@@ -322,7 +321,7 @@ func UnaryClientInterceptor(breaker *Breaker, retry *Retry) grpc.UnaryClientInte
 // reset cleanly):
 //
 //  0. ctx pre-check — if ctx is already cancelled / past its deadline,
-//     return ctx.Err() WITHOUT touching the breaker (issue #4205),
+//     return ctx.Err() WITHOUT touching the breaker,
 //     mirroring [UnaryClientInterceptor]'s (0) step and
 //     [HTTPTransport]'s RoundTrip pre-check.
 //  1. breaker.AllowToken() — fail-fast on Open, returning
@@ -338,7 +337,7 @@ func UnaryClientInterceptor(breaker *Breaker, retry *Retry) grpc.UnaryClientInte
 //     "record breaker outcome on stream creation" contract in
 //     practice, the returned stream is wrapped to call
 //     settle exactly once, with the stream's admission
-//     [Token] (#5446), on whichever of RecvMsg / SendMsg / Header
+//     [Token], on whichever of RecvMsg / SendMsg / Header
 //     surfaces the first non-EOF error (or io.EOF on Recv, which means
 //     the server cleanly closed → success). The breaker does NOT
 //     continue tracking per-message errors after that first signal.
@@ -356,7 +355,7 @@ func StreamClientInterceptor(breaker *Breaker, _ *Retry) grpc.StreamClientInterc
 		if breaker == nil {
 			return nil, status.Error(codes.FailedPrecondition, "resilience.StreamClientInterceptor: nil breaker")
 		}
-		// ctx pre-check (issue #4205). A cancelled/expired call must
+		// ctx pre-check. A cancelled/expired call must
 		// NOT burn breaker state — surface ctx.Err() before touching
 		// the FSM, mirroring HTTPTransport.RoundTrip and the unary
 		// interceptor's (0) step above.
@@ -367,13 +366,13 @@ func StreamClientInterceptor(breaker *Breaker, _ *Retry) grpc.StreamClientInterc
 		if err != nil {
 			// Use the composite breaker-open error so callers that do
 			// errors.Is(err, ErrBreakerOpen) on a stream-creation failure
-			// get the same detection the unary path provides (#1986); it
+			// get the same detection the unary path provides; it
 			// still reports codes.Unavailable via GRPCStatus().
 			return nil, newBreakerOpenErr()
 		}
 		// A panic in streamer (or an inner stream interceptor) would leak the
 		// token, and in HalfOpen the probe slot with it, for a full Cooldown
-		// plus one attempt budget (#5445, #5634). Settle it as a failure on
+		// plus one attempt budget. Settle it as a failure on
 		// the panic path, as the unary path does; streamSettled is set once
 		// streamer returns.
 		streamSettled := false
@@ -395,7 +394,7 @@ func StreamClientInterceptor(breaker *Breaker, _ *Retry) grpc.StreamClientInterc
 		// surfaced server-side error (or success once the stream
 		// completes cleanly). The context watcher goroutine releases
 		// the probe slot if the stream is abandoned before any message
-		// operation (fix for issue #2868).
+		// operation.
 		ocs := &observedClientStream{
 			ClientStream: stream,
 			breaker:      breaker,
@@ -415,9 +414,8 @@ func StreamClientInterceptor(breaker *Breaker, _ *Retry) grpc.StreamClientInterc
 // per-message errors are passed through unchanged. The outcome is
 // recorded with the stream's admission token, so a stream opened before
 // the breaker changed state cannot close a later HalfOpen breaker
-// (#5446).
 //
-// # HalfOpen probe-slot leak on stream abandon (#2868)
+// # HalfOpen probe-slot leak on stream abandon
 //
 // When the breaker is in StateHalfOpen, AllowToken sets
 // probeInFlight=true. The probe slot must be settled once through settle()
@@ -425,7 +423,7 @@ func StreamClientInterceptor(breaker *Breaker, _ *Retry) grpc.StreamClientInterc
 // call) on ALL termination paths — including context cancellation / deadline
 // exceeded BEFORE any Send/Recv/Header call. Without this, a caller that
 // acquires the stream and then cancels its context leaves
-// probeInFlight=true until the slot is treated as abandoned (#5445),
+// probeInFlight=true until the slot is treated as abandoned,
 // making every admission in between return ErrBreakerOpen.
 //
 // The fix: a background goroutine ([spawnContextWatcher]) watches
@@ -438,7 +436,7 @@ type observedClientStream struct {
 	grpc.ClientStream
 	breaker *Breaker
 	// tok is the stream's admission token from StreamClientInterceptor's
-	// AllowToken; recordOnce reports against it (#5446).
+	// AllowToken; recordOnce reports against it.
 	tok      Token
 	ctx      context.Context
 	recorded atomic.Bool
@@ -453,7 +451,7 @@ type observedClientStream struct {
 	// first) so a stream that completes normally does not leave a
 	// dangling registration on ctx's cancellation machinery.
 	//
-	// Held in an atomic.Pointer (issue #5447): on an already-cancelled
+	// Held in an atomic.Pointer: on an already-cancelled
 	// ctx the AfterFunc callback runs in its own goroutine and can reach
 	// recordOnce BEFORE spawnContextWatcher has stored the stop func, so
 	// a plain field write/read would be a data race.
@@ -486,12 +484,12 @@ func (s *observedClientStream) recordOnce(err error) {
 // recordOnce deregisters the callback (via stopWatch) on whichever
 // path records first.
 //
-// This is the fix for issue #2868: a stream acquired under a HalfOpen
+// This is the fix for the abandoned-stream case: a stream acquired under a HalfOpen
 // probe slot that is abandoned without any message operation would
 // permanently leave probeInFlight=true, wedging the breaker in HalfOpen
 // and causing a permanent outbound DoS to that peer.
 //
-// # No unbounded goroutine (issue #4005)
+// # No unbounded goroutine
 //
 // A prior implementation spawned a dedicated goroutine per stream
 // that blocked forever on `select { case <-s.done: ; case
@@ -530,7 +528,7 @@ func (s *observedClientStream) spawnContextWatcher() {
 // a caller that stops after io.EOF without calling RecvMsg holds a HalfOpen
 // probe slot until the stale-probe re-grant, one Cooldown later. That caller
 // breaks grpc-go's ClientStream contract (receive, cancel the ctx or close
-// the connection); the same class as the never-used stream of #4005.
+// the connection); the same class as the never-used stream.
 func (s *observedClientStream) SendMsg(m any) error {
 	err := s.ClientStream.SendMsg(m)
 	if err != nil && !errors.Is(err, io.EOF) {
@@ -594,7 +592,7 @@ func (s *observedClientStream) Header() (metadata.MD, error) {
 //     miscount can only push the breaker toward Open.
 //     A DIAL-level credential that fails with a non-status error while the
 //     caller's budget is unspent is also turned by grpc-go into
-//     Unauthenticated with no peer I/O (#5635). This function cannot see
+//     Unauthenticated with no peer I/O. This function cannot see
 //     that, so it counts it as a success; the unary interceptor judges each
 //     attempt with [classifyGRPCAttempt] instead, which reads whether a
 //     transport stream reached a peer. The stream interceptor still uses
@@ -610,7 +608,7 @@ func (s *observedClientStream) Header() (metadata.MD, error) {
 //   - the code is [codes.DeadlineExceeded], or err wraps
 //     [context.DeadlineExceeded]: neutral when the CALLER's deadline expired
 //     (its ctx timer fired, or its deadline is not after time.Now() even if
-//     the timer has not, #5616); failure otherwise, i.e. a peer-returned
+//     the timer has not); failure otherwise, i.e. a peer-returned
 //     DeadlineExceeded or the expiry of the per-attempt budget of
 //     [UnaryClientDeadlineInterceptor], whose child ctx leaves the caller's
 //     ctx alive.
@@ -649,7 +647,7 @@ func classifyGRPC(ctx context.Context, err error) outcome {
 // an attempt that had one. An Unauthenticated attempt that never reached a
 // peer was refused client-side, by per-RPC credentials failing in NewStream
 // (hexago's signer included), so the peer gave no verdict: neutral, whatever
-// the ctx state and whatever the error text (#5635). Everything else is
+// the ctx state and whatever the error text. Everything else is
 // [classifyGRPC]. Only Unauthenticated is judged this way: a call-level
 // credential's Internal stays a failure.
 func classifyGRPCAttempt(ctx context.Context, err error, peerReached bool) outcome {
@@ -748,8 +746,8 @@ func isCallerError(code codes.Code) bool {
 //     productive and risks duplicating partial work; operators who
 //     want broader retry can override [RetryConfig.Retryable].
 //   - The internal errGRPCMethodNotRetryable sentinel [UnaryClientInterceptor]
-//     returns when attempt >= 2 lacks an idempotency-key opt-in (issue
-//     #4204) — stops the retry loop from spinning to MaxAttempts
+//     returns when attempt >= 2 lacks an idempotency-key opt-in
+//     stops the retry loop from spinning to MaxAttempts
 //     without ever touching the wire again.
 //   - The internal errCallerBudgetSpent sentinel [UnaryClientInterceptor]
 //     returns for attempt >= 2 once the caller's budget is spent. It wraps
@@ -777,12 +775,12 @@ func GRPCRetryable(err error) bool {
 		// errGRPCMethodNotRetryable is returned by
 		// UnaryClientInterceptor's attempt closure when attempt >= 2
 		// would replay a unary RPC without an idempotency-key opt-in
-		// (issue #4204). Explicit check (redundant with the default
+		// Explicit check (redundant with the default
 		// codes.Unknown fallthrough below, since this is a plain
 		// errors.New, not a status error) so the "stop retrying on
 		// this sentinel" contract is documented rather than incidental
 		// — mirrors DefaultRetryable's explicit errMethodNotRetryable
-		// check (issue #4002).
+		// check.
 		return false
 	}
 	switch status.Code(err) {

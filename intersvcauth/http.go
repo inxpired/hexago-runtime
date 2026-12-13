@@ -32,7 +32,7 @@ const authHeader = "Authorization"
 //     unconfigured verifier is rejected rather than crashing the handler goroutine
 //     (a panic is a DoS vector). Requests with no Authorization header are also
 //     rejected with 401 + `{"error":"missing authorization header"}` so the
-//     nil-verifier path never passes through to the inner handler. Closes #1457.
+//     nil-verifier path never passes through to the inner handler.
 //   - No `Authorization` header → 401 + `{"error":"missing
 //     authorization header"}`
 //   - Wrong scheme (e.g. `Basic`, raw token, missing space) → 401 +
@@ -61,7 +61,7 @@ func HTTPMiddleware(verifier Verifier, expectedCallee string) func(http.Handler)
 			// reject rather than panic (nil-deref on verifier.Verify is a DoS
 			// vector — any client sending a Bearer header would crash the handler
 			// goroutine). Return 401 so the caller knows the endpoint enforces
-			// auth even when the key hasn't been configured yet. Closes #1457.
+			// auth even when the key hasn't been configured yet.
 			if verifier == nil {
 				writeJSONError(w, http.StatusUnauthorized, "intersvcauth not configured")
 				return
@@ -189,7 +189,7 @@ func (t *signingTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 	}
 	if err != nil {
 		// base is never reached, so the RoundTripper contract (close the
-		// request body, errors included) falls on this transport (#5935).
+		// request body, errors included) falls on this transport.
 		if req.Body != nil {
 			_ = req.Body.Close()
 		}
@@ -270,7 +270,7 @@ func RequireTenant(next http.Handler) http.Handler {
 //     header value differs, the request is rejected with 403
 //     `{"error":"tenant header does not match authenticated tenant"}`
 //     and the inner handler is NOT called: the header can never
-//     override a verified tenant (issue #5436). A matching header is a
+//     override a verified tenant. A matching header is a
 //     no-op.
 //   - The header name is canonical-form matched by net/http (case-
 //     insensitive lookup), so `x-tenant-id` and `X-Tenant-ID` are
@@ -306,7 +306,7 @@ func TenantFromHTTPHeader(headerName string) func(http.Handler) http.Handler {
 			if tenantID := r.Header.Get(headerName); tenantID != "" {
 				// A tenant already in ctx came from a verified source
 				// (the JWT claim stamped by HTTPMiddleware). The header is
-				// caller-controlled, so it must never override it (#5436).
+				// caller-controlled, so it must never override it.
 				if verified := TenantFromContext(r.Context()); verified != "" && verified != tenantID {
 					writeJSONError(w, http.StatusForbidden, "tenant header does not match authenticated tenant")
 					return
@@ -324,7 +324,7 @@ func TenantFromHTTPHeader(headerName string) func(http.Handler) http.Handler {
 // debugging detail to remote callers.
 //
 // ErrNotYetValid (a future-`nbf` token) is included alongside the other
-// token-validation sentinels (#3867): all five carry errcat.Unauthorized,
+// token-validation sentinels: all five carry errcat.Unauthorized,
 // and omitting one here previously fell through to the 503/Unavailable
 // branch below — misreporting a deterministically-denied client-auth
 // condition as a transient outage, which invites callers with
@@ -345,7 +345,7 @@ func isAuthSentinel(err error) bool {
 //
 // msg is JSON-encoded via json.Marshal so that a future caller passing
 // a message with quotes or backslashes cannot produce malformed or
-// injectable JSON (fixes #2216 — the previous raw-concat approach was
+// injectable JSON (the previous raw-concat approach was
 // latent; all current callers pass compile-time literals, but the
 // function signature provided no enforcement).
 func writeJSONError(w http.ResponseWriter, status int, msg string) {

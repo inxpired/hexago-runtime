@@ -13,7 +13,7 @@ import (
 // guard, RenderBoolYesNoCtx called bare i18n.TC, and the default
 // identity translator echoed the KEY — an unwired project rendered
 // the literal strings "common.yes" / "common.no" on screen instead of
-// "Yes" / "No" (#2695 raw-key regression class; fixed in the
+// "Yes" / "No" (raw-key regression class; fixed in the
 // bilingual-toggle PR-1).
 func TestRenderBoolYesNoCtx_UnwiredRendersYesNoNotRawKey(t *testing.T) {
 	i18n.SetTranslator(nil) // the default identity translator — an unwired project

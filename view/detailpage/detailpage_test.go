@@ -232,7 +232,7 @@ func TestPage_NilBodyOmitted(t *testing.T) {
 
 // TestHero_Title verifies that the page title appears as the hero
 // heading inside the hero text column, and that its level follows the
-// composition-safe TitleAs contract (issue #1110): the zero value
+// composition-safe TitleAs contract: the zero value
 // defaults to h2 (safe to embed under a page-shell <h1>), TitleAs: 1
 // opts into a standalone-page h1, and out-of-range values fall back
 // to h2.
@@ -556,7 +556,7 @@ func TestEngagement_HeadingRendered(t *testing.T) {
 // TestEngagement_SectionHasAccessibleName verifies that the
 // self-emitted <section class="detail-engagement"> carries an
 // aria-label set to the heading text so it is exposed as a named
-// region landmark (WCAG 1.3.1, issue #1111). It also verifies the
+// region landmark (WCAG 1.3.1). It also verifies the
 // label is omitted when the heading is empty (an unnamed region beats
 // a blank-named one).
 func TestEngagement_SectionHasAccessibleName(t *testing.T) {
@@ -765,7 +765,7 @@ func TestEngagement_IsSection(t *testing.T) {
 	}
 }
 
-// --- Meta / ExtractPageMeta (#929) ---
+// --- Meta / ExtractPageMeta ---
 
 // TestExtractPageMeta_ZeroValueReturnsNil verifies that ExtractPageMeta
 // returns nil when the Meta field is the zero value (all empty/false).
@@ -781,7 +781,7 @@ func TestExtractPageMeta_ZeroValueReturnsNil(t *testing.T) {
 // TestExtractPageMeta_NonZeroReturnsPointer verifies that ExtractPageMeta
 // returns a non-nil *view.PageMeta when at least one Meta field is set,
 // and that the returned value carries the fields from opts.Meta.
-// This is the regression test for #929: setting opts.Meta previously had
+// This is the regression test: setting opts.Meta previously had
 // no effect because Page() never read it; ExtractPageMeta is the fix.
 func TestExtractPageMeta_NonZeroReturnsPointer(t *testing.T) {
 	opts := fullOpts() // fullOpts sets Description + OGImage on Meta
@@ -801,7 +801,7 @@ func TestExtractPageMeta_NonZeroReturnsPointer(t *testing.T) {
 // TestExtractPageMeta_WiresIntoPage verifies the end-to-end contract:
 // a view.Page built with Meta = ExtractPageMeta(opts) carries the correct
 // PageMeta pointer, so the renderer will emit the OG/viewport head block.
-// Before #929 fix, this wiring was never described in the API and callers
+// Before the fix, this wiring was never described in the API and callers
 // setting opts.Meta got a silent no-op because Page() discarded it.
 func TestExtractPageMeta_WiresIntoPage(t *testing.T) {
 	opts := fullOpts()
@@ -847,7 +847,7 @@ func TestHero_IsHeader(t *testing.T) {
 
 // TestExtractPageMeta_NoFollowOnly verifies that a PageMeta whose ONLY
 // set field is NoFollow: true is treated as non-zero and returns a
-// non-nil pointer. This is the regression test for issue #2860 where
+// non-nil pointer. This is the regression test for the case where
 // the zero-check in ExtractPageMeta omitted the NoFollow field, causing
 // a NoFollow-only PageMeta to be silently dropped (the robots nofollow
 // directive was never emitted).
@@ -866,7 +866,7 @@ func TestExtractPageMeta_NoFollowOnly(t *testing.T) {
 
 // TestHero_ImageAltOverride verifies that when HeroImageAlt is set on
 // DetailPageOpts the hero image uses that alt text rather than the page
-// title. This is the regression test for issue #2862, where the alt
+// title. This is the regression test, where the alt
 // was hardcoded to opts.Title with no override path — a decorative
 // masked-fade hero photo produced redundant alt that duplicated the
 // page heading, violating WCAG 1.1.1.

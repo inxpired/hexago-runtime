@@ -245,7 +245,7 @@ func TestLocalRegistry_Decode_PointerFactoryBadJSON(t *testing.T) {
 }
 
 // TestLocalRegistry_Decode_AddedFieldDriftIsLenient pins the documented
-// (issue #4261) lenient-drift contract in doc.go's Encoding section: an
+// lenient-drift contract in doc.go's Encoding section: an
 // unknown JSON key from a publisher that has added a field the
 // subscriber's registered struct doesn't know about yet is silently
 // dropped — Decode returns (ev, nil), not an error. This is what makes
@@ -272,7 +272,7 @@ func TestLocalRegistry_Decode_AddedFieldDriftIsLenient(t *testing.T) {
 }
 
 // TestLocalRegistry_Decode_RenamedFieldDriftIsLenient pins the same
-// #4261 contract for the rename case: a publisher that renamed
+// contract for the rename case: a publisher that renamed
 // "email" to "email_address" produces wire JSON with no key the
 // subscriber's struct recognizes for that value. Decode still succeeds
 // (no error) but the corresponding struct field is left at its zero
@@ -299,7 +299,7 @@ func TestLocalRegistry_Decode_RenamedFieldDriftIsLenient(t *testing.T) {
 	}
 }
 
-// TestLocalRegistry_Decode_RemovedFieldDriftIsLenient pins the #4261
+// TestLocalRegistry_Decode_RemovedFieldDriftIsLenient pins the
 // contract for the remove case: a publisher that stopped sending
 // "email" (field removed) yields a payload missing that key entirely.
 // Decode still succeeds; the struct field is simply left at its zero

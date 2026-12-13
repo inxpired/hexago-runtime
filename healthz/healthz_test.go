@@ -12,10 +12,85 @@ import (
 	"time"
 )
 
+// Regression tests: probeOne called Probe inline, so a Probe
+// that ignored ctx hung /readyz forever and the failing check was never named.
+
+func TestReadyz_CtxIgnoringProbeAnswersAtDeadline(t *testing.T) {
+	release := make(chan struct{})
+	defer close(release)
+
+	r := NewRegistry(WithProbeTimeout(50 * time.Millisecond))
+	r.Register(CheckFunc("stuck", func(context.Context) error {
+		<-release // ignores ctx entirely
+		return nil
+	}))
+	r.Register(CheckFunc("fine", func(context.Context) error { return nil }))
+
+	done := make(chan *httptest.ResponseRecorder, 1)
+	go func() { done <- serve(t, r) }()
+
+	select {
+	case rr := <-done:
+		if rr.Code != http.StatusServiceUnavailable {
+			t.Fatalf("status = %d, want 503", rr.Code)
+		}
+		body := rr.Body.String()
+		if !strings.Contains(body, `"name":"stuck"`) {
+			t.Errorf("failing check name missing from body: %s", body)
+		}
+		if strings.Contains(body, `"name":"fine"`) {
+			t.Errorf("healthy check listed as failed: %s", body)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("/readyz hung on a ctx-ignoring Probe; handler must answer at the probe deadline")
+	}
+}
+
+func TestProbeOne_DeadlineReturnsContextError(t *testing.T) {
+	release := make(chan struct{})
+	defer close(release)
+	c := CheckFunc("stuck", func(context.Context) error { <-release; return nil })
+	err := probeOne(context.Background(), c, 20*time.Millisecond)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("err = %v, want context.DeadlineExceeded", err)
+	}
+}
+
+func TestProbeOne_ParentCancelReturnsCanceled(t *testing.T) {
+	release := make(chan struct{})
+	defer close(release)
+	ctx, cancel := context.WithCancel(context.Background())
+	c := CheckFunc("stuck", func(context.Context) error { <-release; return nil })
+	go func() { time.Sleep(10 * time.Millisecond); cancel() }()
+	if err := probeOne(ctx, c, time.Minute); !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled", err)
+	}
+}
+
+func TestProbeOne_PassesThroughProbeResult(t *testing.T) {
+	want := errors.New("db down")
+	if err := probeOne(context.Background(), CheckFunc("x", func(context.Context) error { return want }), time.Second); !errors.Is(err, want) {
+		t.Fatalf("err = %v, want %v", err, want)
+	}
+	if err := probeOne(context.Background(), CheckFunc("x", func(context.Context) error { return nil }), time.Second); err != nil {
+		t.Fatalf("err = %v, want nil", err)
+	}
+}
+
+func TestProbeOne_PanicIsReraisedInCaller(t *testing.T) {
+	defer func() {
+		if got := recover(); got != "boom" {
+			t.Fatalf("recovered %v, want \"boom\" re-raised in the caller goroutine", got)
+		}
+	}()
+	_ = probeOne(context.Background(), CheckFunc("p", func(context.Context) error { panic("boom") }), time.Second)
+	t.Fatal("probeOne returned instead of panicking")
+}
+
 // TestRegistry_ZeroChecksReady_200 pins the backwards-compat trivial-pass
 // behavior: a Registry with no Checks returns 200 OK + the canonical
 // `{"status":"ready"}` body. Operators who haven't wired any deps still
-// get the pre-#364 "process is up" semantics.
+// get the old "process is up" semantics.
 func TestRegistry_ZeroChecksReady_200(t *testing.T) {
 	r := NewRegistry()
 	rr := serve(t, r)
@@ -52,7 +127,7 @@ func TestRegistry_OnePassingCheck_200(t *testing.T) {
 
 // TestRegistry_OneFailingCheck_503 asserts the failed-Check shape: 503,
 // body lists the offending Check by name. Per the redact-by-default
-// security contract (issue #3343) the raw probe error is NOT in the
+// security contract the raw probe error is NOT in the
 // public body — the `error` field renders the redacted placeholder. The
 // full-error opt-in is covered by
 // TestRegistry_WithProbeErrorDetail_ExposesFullError.
@@ -87,7 +162,7 @@ func TestRegistry_OneFailingCheck_503(t *testing.T) {
 }
 
 // TestRegistry_RedactsDriverErrorByDefault is the security regression for
-// issue #3343: the /readyz endpoint is deliberately auth-exempt, so raw
+// the /readyz endpoint is deliberately auth-exempt, so raw
 // driver errors embedding DSN components (host, user, database, IP, port)
 // must NOT reach unauthenticated callers. The DESIGN property pinned here:
 // by default the public 503 body carries the failing Check's NAME but
@@ -126,7 +201,7 @@ func TestRegistry_RedactsDriverErrorByDefault(t *testing.T) {
 }
 
 // TestRegistry_WithProbeErrorDetail_ExposesFullError pins the opt-in half
-// of the #3343 contract: when the operator constructs the Registry with
+// of the redaction contract: when the operator constructs the Registry with
 // WithProbeErrorDetail (readyz served on a trusted-only surface), the full
 // probe error string IS included in the 503 body.
 func TestRegistry_WithProbeErrorDetail_ExposesFullError(t *testing.T) {
@@ -211,7 +286,7 @@ func TestRegistry_MultipleFailingChecks_AllListed(t *testing.T) {
 // handler returns within ~timeout (not "forever").
 func TestRegistry_PerCheckTimeout(t *testing.T) {
 	// WithProbeErrorDetail so the deadline-exceeded error text is observable
-	// — the redact-by-default path (issue #3343) would otherwise replace it
+	// — the redact-by-default path would otherwise replace it
 	// with the placeholder. This test's property is that the timeout PRODUCES
 	// a deadline error, which requires exposing the error to assert.
 	r := NewRegistry(WithProbeTimeout(50*time.Millisecond), WithProbeErrorDetail())
@@ -360,8 +435,8 @@ func TestRegistry_JSONShapePinned_Healthy(t *testing.T) {
 }
 
 // TestRegistry_JSONShapePinned_Unhealthy asserts the byte-stable JSON
-// shape on the unhealthy path. Per the redact-by-default contract (issue
-// #3343) the `error` field renders the fixed placeholder, NOT the raw
+// shape on the unhealthy path. Per the redact-by-default contract
+// the `error` field renders the fixed placeholder, NOT the raw
 // probe error — this is the shape unauthenticated /readyz callers see.
 func TestRegistry_JSONShapePinned_Unhealthy(t *testing.T) {
 	r := NewRegistry()
@@ -391,7 +466,7 @@ func TestRegistry_JSONShapePinned_Unhealthy_WithDetail(t *testing.T) {
 }
 
 // TestProbeOne_CancelCalledOnPanic asserts that the per-probe context cancel
-// is called even when a Probe panics (regression for issue #2755: cancel()
+// is called even when a Probe panics (regression: cancel()
 // was not deferred, leaking the context timer goroutine on a panicking Probe).
 // The test captures the context inside the Probe, lets the panic propagate and
 // recover, then verifies the context is Done immediately after — confirming
@@ -427,7 +502,7 @@ func TestProbeOne_CancelCalledOnPanic(t *testing.T) {
 }
 
 // TestRegistry_SnapshotSafetyIsLengthBoundary is a documentation-level
-// regression for issue #2863: the snapshot-safety invariant is the
+// regression: the snapshot-safety invariant is the
 // length boundary (reader iterates [0:L), appends land at >=L) — NOT
 // "backing array never mutated in-place". This test asserts that
 // registrations made AFTER a handler snapshot is taken are never visible

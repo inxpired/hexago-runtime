@@ -38,7 +38,7 @@ var shutdownTimeout time.Duration
 // transports remain distinguishable in mixed REST+gRPC deployments.
 //
 // A forced stop returns an error wrapping context.DeadlineExceeded, like
-// server.RunHTTP (#5932). Run closes every connection it accepted, including
+// server.RunHTTP. Run closes every connection it accepted, including
 // one still in its handshake, and calls Stop, which cancels the context of
 // every RPC still running; Run waits up to 2 s more for those handlers to
 // return. It cannot interrupt a handler that ignores its context: Run then returns
@@ -68,7 +68,7 @@ var shutdownTimeout time.Duration
 // as one. The goroutine always sends exactly one value to errCh (the
 // error, or nil on normal stop) and the ctx-cancel arm receives it to
 // join the goroutine and retrieve the error, mirroring
-// server.runHTTPOnListener (#2034, #2144). After a forced stop that
+// server.runHTTPOnListener. After a forced stop that
 // receive shares the 2 s bound.
 func Run(ctx context.Context, srv *grpc.Server, addr string, logger *slog.Logger, label string) error {
 	return RunBarrier(ctx, srv, addr, logger, label, nil)
@@ -85,7 +85,7 @@ func Run(ctx context.Context, srv *grpc.Server, addr string, logger *slog.Logger
 // across all transports so the shared /readyz gate is not flipped to ready
 // until every transport's net.Listen has completed — closing the race where
 // a fast-failing bind lets /readyz advertise 200 on a surviving sibling
-// transport during a partial-bind failure (#3991).
+// transport during a partial-bind failure.
 func RunBarrier(ctx context.Context, srv *grpc.Server, addr string, logger *slog.Logger, label string, onBind func(error)) error {
 	lis, err := net.Listen("tcp", addr)
 	if err != nil {
@@ -104,7 +104,7 @@ func RunBarrier(ctx context.Context, srv *grpc.Server, addr string, logger *slog
 	// normal GracefulStop/Stop path. Sending unconditionally (rather than
 	// only on a real error) lets the ctx-cancel path below do a BLOCKING
 	// receive to deterministically JOIN the goroutine, instead of racing it
-	// with a non-blocking select. (#2144: GracefulStop only waits for Serve
+	// with a non-blocking select. (GracefulStop only waits for Serve
 	// to RETURN, not for the goroutine to run its post-Serve statement, so a
 	// non-blocking drain could miss a genuine Serve error under load.)
 	errCh := make(chan error, 1)
@@ -123,7 +123,7 @@ func RunBarrier(ctx context.Context, srv *grpc.Server, addr string, logger *slog
 		// defer close(done) guarantees the channel is always closed even if
 		// GracefulStop panics internally (e.g. nil-deref on the forced-stop
 		// path when Stop() races with GracefulStop() in older gRPC builds),
-		// preventing <-done from deadlocking. (#2277)
+		// preventing <-done from deadlocking.
 		defer close(done)
 		srv.GracefulStop()
 	}()
@@ -145,7 +145,7 @@ func RunBarrier(ctx context.Context, srv *grpc.Server, addr string, logger *slog
 	// Blocking join: the goroutine sends exactly once after Serve returns
 	// (GracefulStop has completed, so Serve returns), so this never hangs and
 	// never races. A genuine Serve error racing with shutdown takes
-	// precedence over nil so a real failure is never dropped (#2144).
+	// precedence over nil so a real failure is never dropped.
 	return serveFailure(<-errCh)
 }
 
@@ -166,11 +166,11 @@ func serveFailure(err error) error {
 // forceStop closes the accepted connections (closeConns), calls Stop and waits,
 // for hardStopGrace at most, until Stop, the
 // GracefulStop goroutine (done) and Serve (errCh) have all returned, so
-// handlers that honour their cancelled context are joined (#2001). Stop runs in
+// handlers that honour their cancelled context are joined. Stop runs in
 // its own goroutine and none of the three is waited for without the bound: a
 // stalled handler holds GracefulStop, and with grpc.WaitForHandlers it holds
-// Stop and Serve as well (#5932). A genuine Serve error takes precedence
-// (#2144); otherwise the result wraps context.DeadlineExceeded.
+// Stop and Serve as well. A genuine Serve error takes precedence
+// otherwise the result wraps context.DeadlineExceeded.
 func forceStop(srv *grpc.Server, closeConns func(), done <-chan struct{}, errCh <-chan error, logger *slog.Logger, label string, grace time.Duration) error {
 	logger.Warn("graceful shutdown timed out, forcing stop", "transport", label)
 	// A connection still in its handshake would hold Stop before it cancels

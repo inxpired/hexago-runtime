@@ -25,7 +25,7 @@ func TestRenderText(t *testing.T) {
 	// Pointer-numeric vars for the *int64 / *float / *uint cases below.
 	// Nullable spec fields (e.g. `target_price_idr` typed `*int64`) reach
 	// RenderText as a pointer; a non-nil pointer must render the pointed-to
-	// value, not the pointer address or EmptyDisplay (#1837).
+	// value, not the pointer address or EmptyDisplay.
 	pi := 42
 	pi8 := int8(12)
 	pi16 := int16(300)
@@ -50,7 +50,7 @@ func TestRenderText(t *testing.T) {
 		{"empty string", "", "—"},
 		{"non-empty string", "hello", "hello"},
 		{"unicode string", "héllo 世界", "héllo 世界"},
-		// #3711: a non-pointer number is PRESENT — its zero renders "0", not
+		// a non-pointer number is PRESENT — its zero renders "0", not
 		// the "—" that means "unset" (a genuine 0-bps rate / 0 amount).
 		{"int zero", 0, "0"},
 		{"int positive", 42, "42"},
@@ -69,7 +69,7 @@ func TestRenderText(t *testing.T) {
 		{"*string non-nil", &s, "world"},
 		{"*time.Time nil", (*time.Time)(nil), "—"},
 		{"time.Time zero", time.Time{}, "—"},
-		// Pointer-numeric fields (nullable spec fields) — #1837 / #3711. A
+		// Pointer-numeric fields (nullable spec fields). A
 		// NIL pointer is "unset" → "—"; a non-nil pointer renders the
 		// pointed-to value INCLUDING zero → "0". This is the *T-vs-T
 		// nullability distinction: only nil collapses, &0 is present.
@@ -287,7 +287,7 @@ func TestRenderBadge(t *testing.T) {
 		{"acronym-like — auto title-case only", "bpjs", "Bpjs"},
 		// Unicode input: space is not a split character; passes through.
 		{"unicode no underscore", "Aktif 世界", "Aktif 世界"},
-		// #4246: a segment whose leading rune is multi-byte UTF-8 must be
+		// a segment whose leading rune is multi-byte UTF-8 must be
 		// upper-cased by RUNE, not by raw byte slice — a byte-slice split
 		// (p[:1]) would cut the leading rune's first byte and corrupt the
 		// encoding. Report/aggregate "badge" columns render free-text,
@@ -380,7 +380,7 @@ func TestRenderMask(t *testing.T) {
 	}
 }
 
-// TestRenderInt64 — regression for #1923.
+// TestRenderInt64 — regression test.
 // Zero is a meaningful value for money/count fields; RenderInt64 must
 // render 0 as "0", NOT collapse it to EmptyDisplay like RenderText does.
 func TestRenderInt64(t *testing.T) {
@@ -406,7 +406,7 @@ func TestRenderInt64(t *testing.T) {
 	}
 }
 
-// TestRenderText_StringSlice_* — regression tests for #1872.
+// TestRenderText_StringSlice_* — regression tests.
 // Before the fix, all []string inputs fell through to EmptyDisplay.
 
 func TestRenderText_StringSlice_NonEmpty(t *testing.T) {
@@ -434,7 +434,7 @@ func TestRenderText_StringSlice_Nil(t *testing.T) {
 }
 
 // TestRenderText_NamedStringSlice_ConvertedToPlainSlice_Renders pins the
-// #3014 fix contract: the generator now emits a string-cast loop that
+// fix contract: the generator now emits a string-cast loop that
 // converts []EnumType → []string before calling RenderText, so the plain
 // []string path handles multi-value enum/tag fields correctly. This test
 // verifies that the converted []string fed to RenderText produces the
@@ -466,7 +466,7 @@ func TestRenderText_NamedStringSlice_ConvertedToPlainSlice_Renders(t *testing.T)
 // — the type switch has only case []string, so []domain.Tag falls through to
 // the Stringer fallback which returns EmptyDisplay (type Tag string has no
 // String() method). This test documents the KNOWN GAP that the generator fix
-// (#3014) works around by emitting the string-cast loop before calling
+// works around by emitting the string-cast loop before calling
 // RenderText.
 func TestRenderText_NamedStringSlice_RawFallsThrough(t *testing.T) {
 	type Tag string
@@ -481,7 +481,7 @@ func TestRenderText_NamedStringSlice_RawFallsThrough(t *testing.T) {
 	}
 }
 
-// TestRenderBoolYesNoCtx_* — originally regression tests for #1865,
+// TestRenderBoolYesNoCtx_* — originally regression tests,
 // updated by the bilingual-toggle PR-1: the old contract (identity
 // translator ⇒ the raw KEY "common.yes" renders) WAS the latent
 // raw-key bug. RenderBoolYesNoCtx now routes through the i18n.TCF
@@ -514,7 +514,7 @@ func TestRenderBoolYesNoCtx_NilCtx(t *testing.T) {
 	viewrender.RenderBoolYesNoCtx(nil, false) //nolint:staticcheck // SA1012: testing nil-ctx defensive path
 }
 
-// TestRenderDateShortCtx — locale-aware short date (#10). The Indonesian
+// TestRenderDateShortCtx — locale-aware short date. The Indonesian
 // locale renders dd/mm/yyyy; en / the default locale keep the ISO YYYY-MM-DD
 // form RenderDateShort produces, so existing apps are byte-stable.
 //
@@ -552,7 +552,7 @@ func TestRenderDateShortCtx(t *testing.T) {
 	}
 }
 
-// TestRenderDateLongCtx — locale-aware long date (#10). Indonesian renders
+// TestRenderDateLongCtx — locale-aware long date. Indonesian renders
 // the numeric dd/mm/yyyy form; en / the default keep the US long form
 // ("January 2, 2006") RenderDateLong produces.
 //
@@ -587,7 +587,7 @@ func TestRenderDateLongCtx(t *testing.T) {
 	}
 }
 
-// TestRenderDateTimeCtx — locale-aware timestamp (#10). Indonesian renders
+// TestRenderDateTimeCtx — locale-aware timestamp. Indonesian renders
 // dd/mm/yyyy HH:MM; en / the default keep the ISO "2006-01-02 15:04" form
 // RenderDateTime produces.
 //
@@ -622,7 +622,7 @@ func TestRenderDateTimeCtx(t *testing.T) {
 	}
 }
 
-// TestRenderDateCtx_EnglishMultiLocale is the #4173 regression: an English
+// TestRenderDateCtx_EnglishMultiLocale is a regression: an English
 // list/detail date previously rendered raw ISO ("2026-01-15") even in a
 // genuinely bilingual (id/en) deployment, while the SAME field rendered a
 // deliberately-formatted dd/mm/yyyy for Indonesian — reading as an
@@ -665,7 +665,7 @@ func TestRenderDateCtx_EnglishMultiLocale(t *testing.T) {
 		}
 	})
 	// Guard: Indonesian in a genuinely bilingual context is UNCHANGED —
-	// #4173 only widens the gated English table, never touches the
+	// The change only widens the gated English table, never touches the
 	// unconditional Indonesian one.
 	t.Run("id in multi-locale context unchanged", func(t *testing.T) {
 		ctx := i18n.WithLocale(context.Background(), "id")
@@ -693,7 +693,7 @@ func TestRenderShortID(t *testing.T) {
 		{"hex_uuid_nodash", "21f80c0cc8937fbffaae3045dac2991d", "21f80c0c…"},
 		{"uuid_dashed", "550e8400-e29b-41d4-a716-446655440000", "550e8400…"},
 		{"ulid", "01ARZ3NDEKTSV4RRFFQ69G5FAV", "01ARZ3ND…"},
-		// #5468: all-digit natural keys are never truncated.
+		// all-digit natural keys are never truncated.
 		{"nik_16_digits", "3174012345678901", "3174012345678901"},
 		{"snowflake_19_digits", "1234567890123456789", "1234567890123456789"},
 		{"digits_26_not_ulid", "31740123456789013174012345", "31740123456789013174012345"},

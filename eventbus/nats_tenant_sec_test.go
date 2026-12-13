@@ -161,8 +161,8 @@ func TestNATSBus_TenantVerified_ForgedPlaintextIgnored(t *testing.T) {
 	}
 }
 
-// TestNATSBus_TenantVerified_MissingSignedHeaderWarnsOnce guards #3898 /
-// #4000: when IntersvcVerifier is configured but a delivered message
+// TestNATSBus_TenantVerified_MissingSignedHeaderWarnsOnce guards the case
+// when IntersvcVerifier is configured but a delivered message
 // carries no TenantAuthHeader at all — the realistic mixed-rollout
 // misconfiguration where the publisher's IntersvcSigner isn't
 // configured while it still writes the real tenant into the plaintext
@@ -249,7 +249,7 @@ func TestNATSBus_TenantVerified_MissingSignedHeaderWarnsOnce(t *testing.T) {
 
 // TestNATSBus_TenantVerified_TamperedTokenRejected asserts that a tampered
 // JWT (wrong signature) in TenantAuthHeader rejects the delivery: no
-// handler runs. Before #5113 the claim was dropped with a Warn and the
+// handler runs. Before that change the claim was dropped with a Warn and the
 // handler ran WITHOUT a tenant (and JetStream acked the message), which
 // is exactly how tenant-scoped writes landed tenantless.
 func TestNATSBus_TenantVerified_TamperedTokenRejected(t *testing.T) {

@@ -33,7 +33,7 @@
 //     programmatic opt-out without JavaScript — matching bentogrid's contract).
 //   - A mobile-collapse @media (max-width: [view.MobileCollapseMaxWidth]) rule
 //     that sets flex-direction: column on .balancedcardgrid-row, collapsing the
-//     multi-column desktop layout to a single-column stack (closes #1147).
+//     multi-column desktop layout to a single-column stack.
 //
 // Consumer CSS must still supply the layout rules (display, gap, etc.):
 //
@@ -45,7 +45,7 @@
 //
 // Below [view.MobileCollapseMaxWidth] the row structure collapses to a
 // single-column stack. This is self-emitted by the package — consumers do not
-// need to add the rule manually (closes #1147). The breakpoint is sourced from
+// need to add the rule manually. The breakpoint is sourced from
 // [view.MobileCollapseMaxWidth] so a future breakpoint change propagates from
 // a single edit (TestNoHandTyped767_98InEmissionCode gate).
 //
@@ -62,7 +62,7 @@
 //
 // WCAG 2.1 SC 1.3.1 requires heading levels to not skip. A grid embedded
 // under an h2 that supplies h4 card headings produces an h2→h4 skip,
-// which is a structural accessibility violation (issue #1038).
+// which is a structural accessibility violation.
 //
 // # Usage
 //
@@ -295,7 +295,7 @@ func buildRows(cards []CardOpts, assignments []int) []struct {
 // (set via BalancedCardGridOpts.Class: "no-anim"). The block also contains a
 // @media (max-width: view.MobileCollapseMaxWidth) rule that sets
 // flex-direction: column on .balancedcardgrid-row, collapsing the multi-column
-// desktop layout to a single-column stack on mobile (closes #1147).
+// desktop layout to a single-column stack on mobile.
 //
 // An empty Cards slice returns an outer container with only the <style> child.
 func Grid(opts BalancedCardGridOpts) view.Node {
@@ -348,7 +348,7 @@ func Grid(opts BalancedCardGridOpts) view.Node {
 //     "no-anim" class — no JavaScript required (mirrors bentogrid's contract)
 //   - @media (max-width: view.MobileCollapseMaxWidth): sets flex-direction:column
 //     on .balancedcardgrid-row, collapsing the multi-column desktop layout to a
-//     single-column stack on mobile (closes #1147; breakpoint from canonical
+//     single-column stack on mobile (breakpoint from canonical
 //     view.MobileCollapseMaxWidth — TestNoHandTyped767_98InEmissionCode gate).
 func scopedCSS() string {
 	return "<style>\n" +

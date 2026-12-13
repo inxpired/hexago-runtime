@@ -1,6 +1,6 @@
 package eventbus
 
-// jetstream_tenant_horizon_test.go — #5113 follow-up (B14a second security
+// jetstream_tenant_horizon_test.go — follow-up (B14a second security
 // review, F1). The JetStream store time the bus judges a signed tenant
 // token at is parsed from the delivered message's reply subject
 // (`$JS.ACK.<stream>.<consumer>.<n>.<sseq>.<cseq>.<ts>.<pending>`). The
@@ -201,7 +201,7 @@ func TestJetStreamHandler_FutureStoreTimeStillRejectsAnExpiredToken(t *testing.T
 }
 
 // TestJetStreamHandler_LateRedeliveryWithinHorizonKeepsItsTenant: the
-// #5113 behaviour the horizon must keep. The token was minted 10 minutes
+// behaviour the horizon must keep. The token was minted 10 minutes
 // ago and expired 5 minutes ago; the broker stored the message 9 minutes
 // ago, while it was valid. That store time is well inside the horizon, so
 // the token is judged there and the handler runs with its tenant.

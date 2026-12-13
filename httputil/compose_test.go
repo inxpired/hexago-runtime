@@ -391,7 +391,7 @@ func TestComposeQuery_EmptyBaseHref(t *testing.T) {
 }
 
 // TestComposeQuery_BaseHrefWithExistingQueryOrFragment is the regression
-// test for issue #2007: when baseHref already contains a "?" query string
+// test: when baseHref already contains a "?" query string
 // the naive "baseHref + ?" produces a double-? URL; when it contains a "#"
 // fragment the appended query lands inside the fragment and is silently
 // dropped. Both are fixed by url.Parse-based composition matching
@@ -438,15 +438,15 @@ func TestComposeQuery_BaseHrefWithExistingQueryOrFragment(t *testing.T) {
 	}
 }
 
-// TestComposeQueryOrdered_DuplicateKeys_2292 is the failing-first regression test
-// for issue #2292. When baseHref already contains a key and kvs also provides
+// TestComposeQueryOrdered_DuplicateKeys is the failing-first regression test
+// for duplicate keys. When baseHref already contains a key and kvs also provides
 // a new value for that same key, ComposeQueryOrdered must emit only the kvs value
 // (last-writer wins), not both values — duplicate keys in a query string produce
 // undefined behavior in many consumers and break filter-state management.
 //
 // Design property: keys supplied in kvs override any same-named keys already
 // present in baseHref's query string.
-func TestComposeQueryOrdered_DuplicateKeys_2292(t *testing.T) {
+func TestComposeQueryOrdered_DuplicateKeys(t *testing.T) {
 	cases := []struct {
 		name string
 		base string
@@ -490,7 +490,7 @@ func TestComposeQueryOrdered_DuplicateKeys_2292(t *testing.T) {
 }
 
 // TestComposeQueryOrdered_BaseHrefWithExistingQueryOrFragment is the
-// regression test for issue #2007 on the Ordered variant.
+// regression test for the Ordered variant.
 func TestComposeQueryOrdered_BaseHrefWithExistingQueryOrFragment(t *testing.T) {
 	cases := []struct {
 		name string

@@ -423,7 +423,7 @@ func TestHTTPTransport_CtxCancelMidRetry(t *testing.T) {
 }
 
 // TestHTTPTransport_BodyGetBodyRoundTrip asserts a PUT (idempotent
-// method — see #4002) with a bytes.Reader body (which http.NewRequest
+// method — see the method gate) with a bytes.Reader body (which http.NewRequest
 // auto-sets GetBody for) is replayed faithfully on retry — attempt 2
 // sees the same bytes.
 func TestHTTPTransport_BodyGetBodyRoundTrip(t *testing.T) {
@@ -475,7 +475,7 @@ func TestHTTPTransport_BodyGetBodyRoundTrip(t *testing.T) {
 }
 
 // TestHTTPTransport_POST_NotRetriedOn5xxWithoutOptIn is the
-// regression test for issue #4002: a POST with a perfectly replayable
+// regression test: a POST with a perfectly replayable
 // body (GetBody set) that hits a 5xx must NOT be retried by default —
 // retrying a non-idempotent method risks double-executing the
 // mutation at the peer if attempt 1 actually landed and only the
@@ -517,7 +517,7 @@ func TestHTTPTransport_POST_NotRetriedOn5xxWithoutOptIn(t *testing.T) {
 }
 
 // TestHTTPTransport_POST_NotRetriedOnNetworkErrorWithoutOptIn covers
-// the mechanism issue #4002 actually describes: attempt 1's network
+// the mechanism that the method gate exists for: attempt 1's network
 // error could mean the peer durably committed the mutation and only
 // the RESPONSE was lost. A POST without an idempotency opt-in must
 // surface that network error rather than blindly replay the body.
@@ -552,7 +552,7 @@ func TestHTTPTransport_POST_NotRetriedOnNetworkErrorWithoutOptIn(t *testing.T) {
 }
 
 // TestHTTPTransport_POST_RetriedWithIdempotencyKeyOptIn asserts the
-// opt-in escape hatch (#4002): a POST that carries a non-empty
+// opt-in escape hatch: a POST that carries a non-empty
 // Idempotency-Key header IS retried and its body replayed — the
 // caller has established peer-side dedup by that key, so a blind
 // replay is safe.
@@ -621,7 +621,7 @@ func TestHTTPTransport_BodyWithoutGetBody(t *testing.T) {
 
 	// io.Pipe → ReadCloser. http.NewRequest does NOT set GetBody for
 	// arbitrary readers — so this is the non-replayable shape. Uses
-	// PUT (idempotent — see #4002) so the method gate does NOT
+	// PUT (idempotent — see the method gate) so the method gate does NOT
 	// preempt this test's target mechanism (body-replayability).
 	pr, pw := io.Pipe()
 	go func() {
@@ -655,8 +655,8 @@ func TestHTTPTransport_BodyWithoutGetBody(t *testing.T) {
 	}
 }
 
-// TestHTTPTransport_BodyWithoutGetBody_NoWastedBackoffSleep_2168 is
-// the regression test for issue #2168. It asserts that a PUT with a
+// TestHTTPTransport_BodyWithoutGetBody_NoWastedBackoffSleep is
+// the regression test for a wasted backoff sleep. It asserts that a PUT with a
 // non-replayable body that hits a 5xx does NOT incur an extra backoff
 // sleep between "attempt 1 returns errBodyNotRetryable" and the retry
 // loop terminating.
@@ -669,7 +669,7 @@ func TestHTTPTransport_BodyWithoutGetBody(t *testing.T) {
 //
 // This test injects a sleep-counting stub so that the extra sleep IS
 // observable — if the fix regresses, sleepCount > 1.
-func TestHTTPTransport_BodyWithoutGetBody_NoWastedBackoffSleep_2168(t *testing.T) {
+func TestHTTPTransport_BodyWithoutGetBody_NoWastedBackoffSleep(t *testing.T) {
 	base := roundTripperFunc(func(r *http.Request) (*http.Response, error) {
 		if r.Body != nil {
 			_, _ = io.Copy(io.Discard, r.Body)
@@ -699,7 +699,7 @@ func TestHTTPTransport_BodyWithoutGetBody_NoWastedBackoffSleep_2168(t *testing.T
 
 	rt := HTTPTransport(b, r, base)
 
-	// PUT (idempotent — see #4002) so the method gate does not
+	// PUT (idempotent — see the method gate) so the method gate does not
 	// preempt the GetBody-nil mechanism under test.
 	pr, pw := io.Pipe()
 	go func() {
@@ -726,9 +726,9 @@ func TestHTTPTransport_BodyWithoutGetBody_NoWastedBackoffSleep_2168(t *testing.T
 	}
 
 	// The retry loop must have slept exactly once: the legitimate sleep
-	// after the first 5xx attempt.  A second sleep (between the
+	// after the first 5xx attempt. A second sleep (between the
 	// errBodyNotRetryable return and the loop terminating) is the
-	// wasted backoff that #2168 fixes.  Any value > 1 here indicates
+	// wasted backoff that the fix removes. Any value > 1 here indicates
 	// the fix has regressed.
 	if sleepCount != 1 {
 		t.Errorf("sleep calls = %d, want 1 (one legitimate sleep after first 5xx, zero wasted sleep after errBodyNotRetryable)", sleepCount)
@@ -805,7 +805,7 @@ func TestHTTPTransport_NilBase_FallsBackToDefault(t *testing.T) {
 	}
 }
 
-// TestHTTPTransport_CallerTimeoutDoesNotIncrementBreakerFailure_1987
+// TestHTTPTransport_CallerTimeoutDoesNotIncrementBreakerFailure
 // asserts that a context.DeadlineExceeded caused by the CALLER's own
 // timeout (e.g. http.Client.Timeout) does NOT count as a peer failure
 // for the circuit breaker.
@@ -816,7 +816,7 @@ func TestHTTPTransport_NilBase_FallsBackToDefault(t *testing.T) {
 // poison the breaker. Since H6 such a call is NEUTRAL (the token is
 // released, neither success nor failure); the HalfOpen twin is
 // TestH6_HTTP_CallerDeadlineOfProbeIsNeutral.
-func TestHTTPTransport_CallerTimeoutDoesNotIncrementBreakerFailure_1987(t *testing.T) {
+func TestHTTPTransport_CallerTimeoutDoesNotIncrementBreakerFailure(t *testing.T) {
 	// Base transport blocks until it receives a signal — simulates a
 	// slow-but-healthy peer. The signal lets the test tear down cleanly.
 	unblock := make(chan struct{})
@@ -991,15 +991,15 @@ func TestErrStatus5xx_Error_DescribesStatus(t *testing.T) {
 // must not affect the "inventory" transport's Breaker state or its
 // ability to serve requests.
 
-// TestHTTPTransport_GetBodyFailOnRetry_ClosesLastResp_2218 is the
-// regression test for issue #2218. When GetBody() returns an error on
+// TestHTTPTransport_GetBodyFailOnRetry_ClosesLastResp is the
+// regression test for a leaked 5xx body. When GetBody() returns an error on
 // attempt >= 2, doAttempt must close any prior 5xx response body
 // before returning so the TCP connection is not leaked.
 //
 // Before the fix, the early return at "return err" (line 224) exited
 // without calling closeLast(), leaking lastResp (a prior 5xx body)
 // across all remaining MaxAttempts retries.
-func TestHTTPTransport_GetBodyFailOnRetry_ClosesLastResp_2218(t *testing.T) {
+func TestHTTPTransport_GetBodyFailOnRetry_ClosesLastResp(t *testing.T) {
 	var (
 		baseCall atomic.Int32
 		closes   atomic.Int32
@@ -1031,7 +1031,7 @@ func TestHTTPTransport_GetBodyFailOnRetry_ClosesLastResp_2218(t *testing.T) {
 	rt := HTTPTransport(b, r, base)
 
 	// Build a request that has Body AND GetBody, but GetBody errors.
-	// PUT (idempotent — see #4002) so the method gate does not
+	// PUT (idempotent — see the method gate) so the method gate does not
 	// preempt the GetBody-failure mechanism under test.
 	pr, pw := io.Pipe()
 	go func() {
@@ -1063,8 +1063,8 @@ func TestHTTPTransport_GetBodyFailOnRetry_ClosesLastResp_2218(t *testing.T) {
 	}
 }
 
-// TestHTTPTransport_PanicInBase_ReleasesProbeSlot_2453 is the regression test
-// for issue #2453. If base.RoundTrip (or a composed transport inside it)
+// TestHTTPTransport_PanicInBase_ReleasesProbeSlot is the regression test
+// for this case. If base.RoundTrip (or a composed transport inside it)
 // panics after the breaker granted a HalfOpen probe slot, Record must still be
 // called so the probe slot is released. Without the fix, probeInFlight stays
 // true and the breaker can never escape HalfOpen — a permanent outbound DoS.
@@ -1075,7 +1075,7 @@ func TestHTTPTransport_GetBodyFailOnRetry_ClosesLastResp_2218(t *testing.T) {
 //
 // After the fix: a deferred Record(false) clears the probe slot before the
 // panic propagates, so the breaker re-opens for the next cooldown window.
-func TestHTTPTransport_PanicInBase_ReleasesProbeSlot_2453(t *testing.T) {
+func TestHTTPTransport_PanicInBase_ReleasesProbeSlot(t *testing.T) {
 	const (
 		failThreshold = 3
 		cooldown      = 500 * time.Millisecond
@@ -1220,8 +1220,8 @@ func TestHTTPTransport_TwoPeerIsolation_AOpenDoesNotAffectB(t *testing.T) {
 	}
 }
 
-// TestHTTPTransport_Stashed5xxBodyClosedOnPanicPath_2961 is the
-// regression test for issue #2961. When a 5xx response is stashed in
+// TestHTTPTransport_Stashed5xxBodyClosedOnPanicPath is the
+// regression test for this. When a 5xx response is stashed in
 // lastResp and the NEXT attempt's GetBody panics before closeLast()
 // runs at the top of that attempt, the stashed body must still be
 // closed — otherwise the underlying TCP connection leaks.
@@ -1233,7 +1233,7 @@ func TestHTTPTransport_TwoPeerIsolation_AOpenDoesNotAffectB(t *testing.T) {
 //     doAttempt.
 //   - The panic propagates (the caller recovers it, process survives).
 //   - The stashed 503 body MUST have been closed via the deferred
-//     closeLast() (panic-path guard added in #2961).
+//     closeLast() (panic-path guard).
 //
 // Before the fix: the only defer in RoundTrip was the breaker-probe
 // guard (Record(false)); closeLast was never deferred, so the stashed
@@ -1241,7 +1241,7 @@ func TestHTTPTransport_TwoPeerIsolation_AOpenDoesNotAffectB(t *testing.T) {
 // closeLast closure is defined, covering both the panic path and the
 // normal return paths (normal paths nil out lastResp before returning so
 // the defer is a no-op for caller-owned responses).
-func TestHTTPTransport_Stashed5xxBodyClosedOnPanicPath_2961(t *testing.T) {
+func TestHTTPTransport_Stashed5xxBodyClosedOnPanicPath(t *testing.T) {
 	var (
 		baseCall atomic.Int32
 		closes   atomic.Int32
@@ -1272,7 +1272,7 @@ func TestHTTPTransport_Stashed5xxBodyClosedOnPanicPath_2961(t *testing.T) {
 	rt := HTTPTransport(b, r, base)
 
 	// Build a request with Body + GetBody that panics on replay.
-	// PUT (idempotent — see #4002) so the method gate does not
+	// PUT (idempotent — see the method gate) so the method gate does not
 	// preempt the GetBody-panic mechanism under test.
 	pr, pw := io.Pipe()
 	go func() {
@@ -1292,7 +1292,7 @@ func TestHTTPTransport_Stashed5xxBodyClosedOnPanicPath_2961(t *testing.T) {
 	// Call RoundTrip and recover the panic — mimics the behavior of the
 	// gRPC RecoveryInterceptor or an http.Server handler recover above
 	// the transport call. The process survives; the stashed 5xx body
-	// MUST have been closed by the deferred closeLast() (#2961).
+	// MUST have been closed by the deferred closeLast().
 	func() {
 		defer func() {
 			if rec := recover(); rec == nil {

@@ -13,7 +13,7 @@ import (
 )
 
 // TestNATSBus_DeadlinePropagation_RoundTrip is the main contract test
-// for deadline propagation (#344). A publisher that calls Publish
+// for deadline propagation. A publisher that calls Publish
 // from a context with a 200ms deadline should produce a consumer-side
 // handler context whose Deadline() matches (within a small skew) the
 // publisher's deadline. Without this, the consumer handler runs
@@ -83,7 +83,7 @@ func TestNATSBus_DeadlinePropagation_RoundTrip(t *testing.T) {
 // TestNATSBus_DeadlinePropagation_NoDeadline asserts the no-deadline
 // path is byte-clean: a publish from a context with no deadline does
 // not emit the DeadlineHeader, so no publisher deadline is propagated.
-// Since #5420 the consumer still bounds the dispatch with its own
+// Since the handler-timeout change the consumer still bounds the dispatch with its own
 // NATSConfig.HandlerTimeout (DefaultHandlerTimeout here) — the only
 // deadline the handler ctx carries.
 func TestNATSBus_DeadlinePropagation_NoDeadline(t *testing.T) {
@@ -161,17 +161,17 @@ func (h *chanLogHandler) Handle(_ context.Context, r slog.Record) error {
 }
 
 // TestNATSBus_DeadlinePropagation_ExpiredOnArrival asserts the fail-
-// fast guard (Issue #1615): a published message whose deadline is
+// fast guard: a published message whose deadline is
 // ALREADY expired is silently dropped by the consumer before
 // dispatching to any registered handler. The handler must NOT be
 // invoked. The guard logs a Warn at the eventbus level so operators
 // can detect backlog depth issues.
 //
-// #4258 note: NATSBus.Publish now fail-fasts on an already-Done ctx
-// (mirroring LocalBus's #3889 guard), so a ctx that is already expired
+// Note: NATSBus.Publish now fail-fasts on an already-Done ctx
+// (mirroring LocalBus's guard), so a ctx that is already expired
 // at Publish-call time is rejected at the PUBLISHER before it ever
 // reaches the wire — that is a distinct guard from the one this test
-// pins. This test targets #1615's consumer-side guard specifically:
+// pins. This test targets the consumer-side guard specifically:
 // a deadline that was still live when Publish was called but expired
 // in transit (e.g. queued behind a slow consumer) before makeMsgHandler
 // processed it. To exercise that scenario deterministically without
@@ -220,7 +220,7 @@ func TestNATSBus_DeadlinePropagation_ExpiredOnArrival(t *testing.T) {
 	}
 
 	// Build the wire message directly (see doc comment above for why:
-	// #4258's publisher-side ctx.Err() guard would otherwise reject an
+	// the publisher-side ctx.Err() guard would otherwise reject an
 	// already-expired ctx before Publish ever serializes it).
 	data, err := json.Marshal(natsRoundTripEvent{UserID: "u1", Email: "e@x"})
 	if err != nil {
@@ -358,4 +358,83 @@ func abs(d time.Duration) time.Duration {
 		return -d
 	}
 	return d
+}
+
+// TestExtractDeadline_FarFutureClamped asserts the upper bound:
+// a DeadlineHeader with a far-future timestamp (beyond maxDeadlineRelative)
+// is clamped to now + maxDeadlineRelative rather than accepted verbatim.
+//
+// Design property: a hostile publisher cannot pin a consumer goroutine
+// effectively forever by injecting a timestamp centuries in the future.
+func TestExtractDeadline_FarFutureClamped(t *testing.T) {
+	// Craft a deadline 48 hours from now — beyond the 24h cap.
+	farFuture := time.Now().Add(48 * time.Hour)
+	headers := nats.Header{}
+	headers.Set(DeadlineHeader, strconv.FormatInt(farFuture.UnixNano(), 10))
+
+	var logBuf bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&logBuf, nil))
+
+	ctx, cancel := extractDeadline(context.Background(), headers, logger)
+	defer cancel()
+
+	dl, ok := ctx.Deadline()
+	if !ok {
+		t.Fatal("expected ctx to have a deadline after far-future clamping")
+	}
+
+	maxAllowed := time.Now().Add(maxDeadlineRelative)
+	// The clamped deadline must not exceed maxDeadlineRelative from now
+	// (allow a small tolerance for test execution time).
+	if dl.After(maxAllowed.Add(5 * time.Second)) {
+		t.Errorf("clamped deadline = %s exceeds max allowed %s (not clamped)", dl, maxAllowed)
+	}
+	// The clamped deadline must be close to now + maxDeadlineRelative,
+	// not far before it (clamping should not lose significant budget).
+	if dl.Before(maxAllowed.Add(-10 * time.Second)) {
+		t.Errorf("clamped deadline = %s is too far before max allowed %s", dl, maxAllowed)
+	}
+
+	// Logger should have emitted a warning about clamping.
+	if !bytes.Contains(logBuf.Bytes(), []byte("clamping")) {
+		t.Errorf("expected clamp warning log; got: %s", logBuf.String())
+	}
+}
+
+// TestExtractDeadline_NearFutureNotClamped asserts that a deadline within
+// maxDeadlineRelative is NOT clamped — only far-future values are affected.
+func TestExtractDeadline_NearFutureNotClamped(t *testing.T) {
+	want := time.Now().Add(1 * time.Hour) // well within the 24h cap
+	headers := nats.Header{}
+	headers.Set(DeadlineHeader, strconv.FormatInt(want.UnixNano(), 10))
+
+	ctx, cancel := extractDeadline(context.Background(), headers, nil)
+	defer cancel()
+
+	got, ok := ctx.Deadline()
+	if !ok {
+		t.Fatal("expected ctx to have a deadline")
+	}
+	if abs(got.Sub(want)) > 1*time.Millisecond {
+		t.Errorf("near-future deadline = %s, want %s (should not be clamped)", got, want)
+	}
+}
+
+// TestExtractDeadline_ExactlyAtCapNotClamped asserts that a deadline equal to
+// now + maxDeadlineRelative is not clamped (boundary: ≤ is not clamped, > is).
+func TestExtractDeadline_ExactlyAtCapNotClamped(t *testing.T) {
+	atCap := time.Now().Add(maxDeadlineRelative - time.Second) // just under the cap
+	headers := nats.Header{}
+	headers.Set(DeadlineHeader, strconv.FormatInt(atCap.UnixNano(), 10))
+
+	ctx, cancel := extractDeadline(context.Background(), headers, nil)
+	defer cancel()
+
+	got, ok := ctx.Deadline()
+	if !ok {
+		t.Fatal("expected ctx to have a deadline at cap")
+	}
+	if abs(got.Sub(atCap)) > 1*time.Millisecond {
+		t.Errorf("deadline at cap = %s, want %s (should not be clamped)", got, atCap)
+	}
 }

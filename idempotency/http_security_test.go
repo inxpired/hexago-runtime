@@ -38,7 +38,7 @@ func TestWriteJSONError_SetsNosniffHeader(t *testing.T) {
 // X-Content-Type-Options: nosniff header is present on the 409
 // conflict response emitted by the middleware for a duplicate key — here
 // the key reused for a different request by the same authenticated user
-// (#5430: a same-request retry of a completed, principal-bound key is
+// (a same-request retry of a completed, principal-bound key is
 // replayed rather than answered with 409).
 func TestHTTPMiddleware_ConflictResponseHasNosniff(t *testing.T) {
 	store := NewMemoryStore()
@@ -110,8 +110,8 @@ type storeFailError struct{}
 
 func (e *storeFailError) Error() string { return "store always fails" }
 
-// TestWriteJSONError_SafeEncoding is the RED-before-GREEN test for issue
-// #2441 (idem-http-02). Before the fix, writeJSONError built the JSON body via
+// TestWriteJSONError_SafeEncoding is the RED-before-GREEN test
+// (idem-http-02). Before the fix, writeJSONError built the JSON body via
 // raw string concatenation: `{"error":"` + msg + `"}`. A message containing a
 // double-quote or backslash would produce syntactically invalid (or injected)
 // JSON — for example, msg=`the "real" error` produces:

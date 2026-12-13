@@ -45,5 +45,5 @@ var ErrInvalidKey = errors.New("storage: invalid key")
 // a URL holder can still PUT any MIME (html / js / svg-with-script). Do
 // NOT rely on this guard alone to prevent a content-type-confusion /
 // stored-XSS upload — enforce the served Content-Type at read time
-// (nosniff / CSP / a separate upload origin). See issue #3320.
+// (nosniff / CSP / a separate upload origin).
 var ErrMissingContentType = errors.New("storage: content type is required for a signed upload URL")

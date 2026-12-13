@@ -9,7 +9,7 @@ import (
 	"github.com/inxpired/hexago-runtime/seo"
 )
 
-// ─────────────────────── #2030: CriticalCSS style-breakout guard ───────────────────────
+// ─────────────────────── CriticalCSS style-breakout guard ───────────────────────
 
 // TestCriticalCSS_StyleBreakoutWithWhitespace asserts that extra CSS containing
 // a </style> close tag with optional whitespace before ">" (e.g. "</style >")
@@ -107,7 +107,7 @@ func TestCriticalCSS_StyleBreakoutWithWhitespace(t *testing.T) {
 	}
 }
 
-// ─────────────────────── #2031: Absolutize protocol-relative URLs ───────────────────────
+// ─────────────────────── Absolutize protocol-relative URLs ───────────────────────
 
 // TestAbsolutize_ProtocolRelativeURL asserts that protocol-relative URLs
 // (starting with "//") are passed through unchanged. Without the fix,
@@ -178,7 +178,7 @@ func TestAbsolutize_ProtocolRelativeURL(t *testing.T) {
 	}
 }
 
-// ─────────────────────── #2032: jsEscapeString newlines ───────────────────────
+// ─────────────────────── jsEscapeString newlines ───────────────────────
 
 // TestFontReadyScript_NewlineInFamilyIsEscaped asserts that a font family name
 // containing newline or carriage-return characters produces a JS output where
@@ -382,13 +382,13 @@ func TestRobotsHandler_SafeInputPassesThrough(t *testing.T) {
 	}
 }
 
-// ─────────────────────── #2747: CanonicalLink scheme sanitization ───────────────────────
+// ─────────────────────── CanonicalLink scheme sanitization ───────────────────────
 
 // TestCanonicalLink_BlocksJavascriptScheme asserts the security property that
 // CanonicalLink suppresses the entire tag when the URL carries a dangerous
 // scheme (javascript:, data:, vbscript:). HTML attribute-escaping alone does
 // not prevent a browser from following a javascript: scheme embedded in a link
-// href — scheme-blocking is the defense-in-depth fix (issue #2747).
+// href — scheme-blocking is the defense-in-depth fix.
 //
 // RED before fix: CanonicalLink("javascript:alert(1)") emits
 // <link rel="canonical" href="javascript:alert(1)">.
@@ -459,7 +459,7 @@ func TestCanonicalLink_SafeURLsPassThrough(t *testing.T) {
 // TestOGMeta_BlocksJavascriptSchemeInImage asserts the security property that
 // OGMeta replaces a dangerous image URL scheme with the safe placeholder "#".
 // og:image and twitter:image content values with javascript:/data:/vbscript:
-// schemes could be followed by some crawlers or browser extensions (issue #2747).
+// schemes could be followed by some crawlers or browser extensions.
 //
 // RED before fix: OGMeta("t","","javascript:xss","") emits
 // <meta property="og:image" content="javascript:xss">.
@@ -505,13 +505,13 @@ func TestOGMeta_SafeImageURLsPassThrough(t *testing.T) {
 	}
 }
 
-// ─────────────────────── #2877: sitemapRequestBase X-Forwarded-Proto sanitization ───────────────────────
+// ─────────────────────── sitemapRequestBase X-Forwarded-Proto sanitization ───────────────────────
 
 // TestSitemapHandler_XForwardedProtoSanitized asserts the security property
 // that SitemapHandler ignores non-http/https values in the X-Forwarded-Proto
 // header. Without sanitization, a spoofed header like "X-Forwarded-Proto:
 // javascript" would produce sitemap <loc> URLs with the "javascript://"
-// scheme, advertising attacker-controlled absolute URLs to crawlers (issue #2877).
+// scheme, advertising attacker-controlled absolute URLs to crawlers.
 //
 // RED before fix: a request with X-Forwarded-Proto: javascript produces
 // <loc>javascript://example.com/page</loc>.

@@ -1,7 +1,7 @@
 package idempotency
 
-// replay_budget_option_test.go — #5590: WithReplayBudget(total,
-// perPrincipal) tunes the replay budget (#5430 follow-up) for the
+// replay_budget_option_test.go — WithReplayBudget(total,
+// perPrincipal) tunes the replay budget (follow-up) for the
 // middleware or interceptor it is passed to. Without it the transports
 // keep drawing on the process-wide default (64 MiB, 4 MiB per principal).
 // One option value is one budget: passing the same value to several
@@ -32,12 +32,12 @@ func kibBodyHandler(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write([]byte(uid + ":" + strings.Repeat("x", 1023-len(uid))))
 }
 
-// TestHTTPMiddleware_WithReplayBudgetBoundsItsRecords_5590: a tuned
+// TestHTTPMiddleware_WithReplayBudgetBoundsItsRecords: a tuned
 // budget replaces the default for that middleware. Room for one 1 KiB
 // record per principal: alice's first response replays, her second is
 // completed without its record (409 on retry, never a re-run), bob still
 // has his own share, and the process-wide default is not drawn on.
-func TestHTTPMiddleware_WithReplayBudgetBoundsItsRecords_5590(t *testing.T) {
+func TestHTTPMiddleware_WithReplayBudgetBoundsItsRecords(t *testing.T) {
 	def := frozenReplayBudget(t)
 	h := HTTPMiddleware(NewMemoryStore(), time.Hour, WithReplayBudget(64<<10, 2<<10))(http.HandlerFunc(kibBodyHandler))
 	for _, k := range []string{"a-1", "a-2"} {
@@ -63,10 +63,10 @@ func TestHTTPMiddleware_WithReplayBudgetBoundsItsRecords_5590(t *testing.T) {
 	}
 }
 
-// TestHTTPMiddleware_WithReplayBudgetCanRaiseTheShare_5590: a share above
+// TestHTTPMiddleware_WithReplayBudgetCanRaiseTheShare: a share above
 // the 4 MiB default lets one principal keep more than four maximum-size
 // records replayable.
-func TestHTTPMiddleware_WithReplayBudgetCanRaiseTheShare_5590(t *testing.T) {
+func TestHTTPMiddleware_WithReplayBudgetCanRaiseTheShare(t *testing.T) {
 	frozenReplayBudget(t)
 	body := bytes.Repeat([]byte("x"), MaxReplayBodyBytes)
 	h := HTTPMiddleware(NewMemoryStore(), time.Hour, WithReplayBudget(64<<20, 16<<20))(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -84,10 +84,10 @@ func TestHTTPMiddleware_WithReplayBudgetCanRaiseTheShare_5590(t *testing.T) {
 	}
 }
 
-// TestUnaryServerInterceptor_WithReplayBudgetBoundsItsRecords_5590 is the
+// TestUnaryServerInterceptor_WithReplayBudgetBoundsItsRecords is the
 // gRPC mirror: one record fits the calling service's tuned share, the next
 // is completed without its record (AlreadyExists, not a re-run).
-func TestUnaryServerInterceptor_WithReplayBudgetBoundsItsRecords_5590(t *testing.T) {
+func TestUnaryServerInterceptor_WithReplayBudgetBoundsItsRecords(t *testing.T) {
 	def := frozenReplayBudget(t)
 	server := UnaryServerInterceptor(NewMemoryStore(), time.Hour, WithReplayBudget(64<<10, 2<<10))
 	reply := wrapperspb.Bytes(make([]byte, 1024))
@@ -116,11 +116,11 @@ func TestUnaryServerInterceptor_WithReplayBudgetBoundsItsRecords_5590(t *testing
 	}
 }
 
-// TestWithReplayBudget_OneOptionValueIsOneBudget_5590: passing the same
+// TestWithReplayBudget_OneOptionValueIsOneBudget: passing the same
 // option value to an HTTP middleware and a gRPC interceptor shares one
 // budget (a total sized for one record: the second transport's record
 // does not fit); two WithReplayBudget calls are two budgets.
-func TestWithReplayBudget_OneOptionValueIsOneBudget_5590(t *testing.T) {
+func TestWithReplayBudget_OneOptionValueIsOneBudget(t *testing.T) {
 	frozenReplayBudget(t)
 	run := func(httpOpt, grpcOpt ServerOption) (grpcReplayed bool) {
 		h := HTTPMiddleware(NewMemoryStore(), time.Hour, httpOpt)(http.HandlerFunc(kibBodyHandler))
@@ -147,10 +147,10 @@ func TestWithReplayBudget_OneOptionValueIsOneBudget_5590(t *testing.T) {
 	}
 }
 
-// TestWithReplayBudget_InvalidValuesPanic_5590: a budget that could never
+// TestWithReplayBudget_InvalidValuesPanic: a budget that could never
 // hold a record, or a share above the total, is a wiring bug reported when
 // the option is built.
-func TestWithReplayBudget_InvalidValuesPanic_5590(t *testing.T) {
+func TestWithReplayBudget_InvalidValuesPanic(t *testing.T) {
 	for _, tc := range []struct{ total, per int64 }{{0, 1}, {1, 0}, {-1, 1}, {1, -1}, {1 << 20, 2 << 20}} {
 		t.Run(fmt.Sprintf("%d/%d", tc.total, tc.per), func(t *testing.T) {
 			defer func() {

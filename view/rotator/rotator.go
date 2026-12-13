@@ -36,11 +36,11 @@
 // @media (prefers-reduced-motion: reduce) and .no-anim CSS selectors
 // actually match slide elements — these selectors target .rotator-slide,
 // not [data-rotator-slide]. The data-* attribute is retained for JS
-// querySelectorAll compatibility (closes #1165).
+// querySelectorAll compatibility.
 //
 // # Accessibility
 //
-// The dot group carries role="group" (NOT role="tablist") per the #690
+// The dot group carries role="group" (NOT role="tablist") per the dot-group
 // convention: slides are not tab panels; they are decorative presentation
 // items. Each dot button carries aria-current="true" on the active slide and
 // is keyboard-navigable (Enter / Space activates). The slide container
@@ -72,7 +72,7 @@
 // ring fill (no setTimeout drift), respects prefers-reduced-motion (disables
 // auto-advance and ring animation), and pauses on PauseSelector element hover.
 //
-// See: issue #686, #815.
+// See also the package docs.
 package rotator
 
 import (
@@ -148,9 +148,9 @@ const rotatorScopedCSS = `<style>
 //   - A @media (prefers-reduced-motion: reduce) rule that zeroes both
 //     animation and transition on .rotator-slide and .rotator-ring-fill,
 //     and forces opacity:1 !important on .rotator-slide so all slides are
-//     visible as a static stacked list under reduced-motion (WCAG 2.3.3 /
-//     issue #948). The JS layer mirrors this by calling showAll() on init
-//     and on an mql 'change' event (issue #954).
+//     visible as a static stacked list under reduced-motion (WCAG 2.3.3).
+//     The JS layer mirrors this by calling showAll() on init
+//     and on an mql 'change' event.
 //   - A .no-anim rule that mirrors the media-query suppression
 //     programmatically, enabling headless / SSR / opt-out UI toggles.
 //     Also forces opacity:1 !important on .rotator-slide.
@@ -270,7 +270,7 @@ func ringCircumference(r float64) float64 {
 // When Orientation is empty it defaults to OrientationHorizontal.
 // When Slides has exactly one entry the dot-pagination group is suppressed —
 // a single dot's goTo(0) is a no-op and the role="group" container would be
-// a pointless control for screen-reader users (issue #952).
+// a pointless control for screen-reader users.
 func Rotator(opts RotatorOpts) view.Node {
 	if len(opts.Slides) == 0 {
 		return view.RawHTML{}
@@ -331,7 +331,7 @@ func Rotator(opts RotatorOpts) view.Node {
 	}
 
 	// Slide stack container. aria-live="polite" notifies screen readers when
-	// auto-advance fires (WCAG 4.1.3 / issue #1883). aria-atomic="false" lets the
+	// auto-advance fires (WCAG 4.1.3). aria-atomic="false" lets the
 	// AT announce only the newly-visible slide rather than the entire container.
 	// Under reduced-motion the JS layer sets aria-live="off" on this element so
 	// all slides are not announced at once when showAll() makes them all visible.
@@ -350,7 +350,7 @@ func Rotator(opts RotatorOpts) view.Node {
 		// positional context ("Slide N of M") so screen readers get both the caller's
 		// semantic name and the carousel position. When AriaLabel is empty, the
 		// positional string alone is emitted. Either way there is exactly one
-		// aria-label attribute on the slide element (closes #2639).
+		// aria-label attribute on the slide element.
 		positional := fmt.Sprintf("Slide %d of %d", i+1, len(opts.Slides))
 		slideLabel := positional
 		if s.AriaLabel != "" {
@@ -371,8 +371,7 @@ func Rotator(opts RotatorOpts) view.Node {
 
 	// Dot pagination group — only emitted when there are 2+ slides. A single-
 	// slide rotator has no meaningful navigation target: the only dot's goTo(0)
-	// is a no-op and its role="group" container is pointless for screen readers
-	// (issue #952).
+	// is a no-op and its role="group" container is pointless for screen readers.
 	if len(opts.Slides) > 1 {
 		sb.WriteString(`<div role="group" aria-label="Slide controls" class="rotator-dots">`)
 		const ringR = 10.0
@@ -410,7 +409,7 @@ func Rotator(opts RotatorOpts) view.Node {
 			sb.WriteString(`</button>`)
 		}
 		// Pause/play button — WCAG 2.2.2 requires a keyboard-operable mechanism
-		// to pause auto-advancing content (issue #1884). Emitted as the last child
+		// to pause auto-advancing content. Emitted as the last child
 		// of the dot group so it is tab-reachable and grouped with slide controls.
 		sb.WriteString(`<button type="button" class="rotator-pause" aria-label="Pause automatic slide advance" aria-pressed="false" data-rotator-pause>` + "⏸" + `</button>`)
 		sb.WriteString(`</div>`) // .rotator-dots
@@ -437,7 +436,7 @@ func RotatorScript() view.Node {
 // allowedRotatorSectionTag reports whether tag is in the closed vocabulary
 // of section tags the rotator renderer accepts — identical to the whitelist
 // in the main htmltmpl renderer (allowedSectionTag in renderer.go) so the
-// two renderers agree on the section-tag contract (issue #2918).
+// two renderers agree on the section-tag contract.
 func allowedRotatorSectionTag(t view.SectionTag) bool {
 	switch t {
 	case view.SectionDiv, view.SectionSection, view.SectionArticle,
@@ -478,7 +477,7 @@ func renderNode(n view.Node) string {
 		// A zero-value Heading (Level==0, the Go zero value) would otherwise emit
 		// the non-existent <h0> element, which browsers parse as an unknown inline
 		// element with no heading role, no document-outline entry, and no AT
-		// announcement. Clamp to the safe range (closes #2661).
+		// announcement. Clamp to the safe range.
 		if v.Level < 1 || v.Level > 6 {
 			return ""
 		}
@@ -521,7 +520,7 @@ func renderNode(n view.Node) string {
 		// Guard Tag against the same closed vocabulary as the main htmltmpl
 		// renderer's allowedSectionTag — an out-of-vocabulary tag (e.g.
 		// SectionTag("iframe")) must be rejected, not emitted verbatim
-		// (issue #2918). An empty Tag is the zero value; treat it as the
+		// An empty Tag is the zero value; treat it as the
 		// default div (same as before).
 		if v.Tag == "" {
 			v.Tag = view.SectionDiv
@@ -555,14 +554,14 @@ func renderNode(n view.Node) string {
 			val := v.Attrs[k]
 			lower := strings.ToLower(k)
 			if lower == "srcset" {
-				// #3243: a srcset value is a comma-separated list of image
+				// a srcset value is a comma-separated list of image
 				// candidate descriptors ("<url> <descriptor>, ..."), NOT a
 				// single URL. Route each candidate's URL through the shared
 				// scheme-block so a javascript:/data: candidate is neutralised
 				// — mirrors htmltmpl.writeExtraAttrs's srcset special case.
 				val = urlsafe.SanitizeSrcset(val)
 			} else if isURLBearingAttrName(k) {
-				// #3241 / #2836 / #3095 / #3298: URL-bearing attribute names
+				// URL-bearing attribute names
 				// (href/src/action/hx-get/hx-post/…/hx-push-url/hx-replace-url)
 				// must have their values routed through safeURL to block
 				// javascript:/data:/vbscript: schemes, consistent with the
@@ -570,18 +569,18 @@ func renderNode(n view.Node) string {
 				// htmltmpl.writeExtraAttrs's isURLBearingAttrName branch.
 				val = safeURL(val)
 			} else if isHTMXJSValSinkAttrName(k) {
-				// #3221: hx-vals / hx-headers with a "js:" prefix are evaluated
+				// hx-vals / hx-headers with a "js:" prefix are evaluated
 				// as JavaScript by htmx — neutralise to a safe empty object.
 				val = sanitiseHTMXJSValSinkValue(val)
 			} else if isHTMXRequestAttrName(k) {
-				// #3226: hx-request with a "js:" prefix is evaluated as
+				// hx-request with a "js:" prefix is evaluated as
 				// JavaScript (request-config object). Same "js:" convention as
 				// hx-vals; a plain JSON config value passes through unchanged.
 				// hx-vars needs no branch here — it has no safe value and is
-				// dropped by safeAttrName (#3226).
+				// dropped by safeAttrName.
 				val = sanitiseHTMXJSValSinkValue(val)
 			} else if isHTMXTriggerAttrName(k) {
-				// #3221: hx-trigger "[jsFilter]" expressions are evaluated as
+				// hx-trigger "[jsFilter]" expressions are evaluated as
 				// JavaScript by htmx — strip the bracketed filter.
 				val = sanitiseHTMXTriggerValue(val)
 			}
@@ -603,7 +602,7 @@ func renderNode(n view.Node) string {
 		var s strings.Builder
 		s.WriteString(`<img src="`)
 		// safeURL blocks javascript:/data:/vbscript: schemes (mirrors
-		// htmltmpl's safeHref chokepoint for Image.Src, issue #940).
+		// htmltmpl's safeHref chokepoint for Image.Src).
 		s.WriteString(attrEscape(safeURL(v.Src)))
 		s.WriteString(`" alt="`)
 		s.WriteString(attrEscape(v.Alt))
@@ -622,11 +621,11 @@ func renderNode(n view.Node) string {
 		return s.String()
 	case view.Link:
 		// Link renders as a plain <a> hyperlink. Href is routed through the
-		// same protocol allow-list as the main htmltmpl renderer (issue #824)
+		// same protocol allow-list as the main htmltmpl renderer
 		// to block javascript:/data:/vbscript: schemes. Behavior (HTMX) and
 		// extra Attrs are NOT emitted — the rotator is a structural renderer,
 		// not a full HTMX-aware renderer; callers needing HTMX wiring should
-		// pre-render as RawHTML (issue #2882).
+		// pre-render as RawHTML.
 		var s strings.Builder
 		s.WriteString("<a")
 		if v.Href != "" {
@@ -658,7 +657,7 @@ func renderNode(n view.Node) string {
 		// Button renders a <button> element. Kind maps to the HTML type
 		// attribute; an unknown Kind is treated as "button" (safe default).
 		// Behavior (HTMX) and extra Attrs are NOT emitted — callers needing
-		// them should pre-render as RawHTML (issue #2882).
+		// them should pre-render as RawHTML.
 		btype := "button"
 		if v.Kind == view.ButtonSubmit {
 			btype = "submit"
@@ -692,7 +691,7 @@ func renderNode(n view.Node) string {
 		// Alert renders as a plain <div role="alert"> without the full
 		// Tier-2 Tailwind class decoration the main renderer adds — the
 		// rotator emits structural HTML only; consumer CSS handles styling.
-		// An unknown alert level produces an empty string (issue #2882).
+		// An unknown alert level produces an empty string.
 		switch v.Level {
 		case view.AlertInfo, view.AlertSuccess, view.AlertWarn, view.AlertError:
 		default:
@@ -707,8 +706,7 @@ func renderNode(n view.Node) string {
 		return s.String()
 	case view.List:
 		// List renders as <ul> or <ol> with <li> wrappers for each item.
-		// Items are rendered recursively so nested nodes are handled
-		// (issue #2882).
+		// Items are rendered recursively so nested nodes are handled.
 		tag := "ul"
 		if v.Ordered {
 			tag = "ol"
@@ -738,7 +736,7 @@ func renderNode(n view.Node) string {
 
 // safeURL returns url unchanged when its scheme is safe or unknown, and
 // returns "#" when the scheme is known-dangerous (or when the input contains
-// an ASCII control character — issue #1793 hardening).
+// an ASCII control character).
 // Delegates to [urlsafe.SanitizeURL] — the single hardened sanitiser for
 // all view builder packages.
 func safeURL(url string) string {
@@ -770,7 +768,7 @@ func attrEscape(s string) string {
 
 // safeAttrName reports whether name is safe to emit verbatim into an HTML
 // attribute-name position. Mirrors the same helper in view/htmltmpl
-// and view/filterbar (issue #1082): a hostile Attrs map key like
+// and view/filterbar: a hostile Attrs map key like
 // `onclick="alert(1)" data-x` would break out of name-position into a live
 // event handler. Any name that is empty or contains ASCII whitespace, quotes,
 // `>`, `/`, `=`, `<`, or `&` — bytes that can break out of name-position per
@@ -778,40 +776,40 @@ func attrEscape(s string) string {
 //
 // Additionally, attribute names matching the HTML intrinsic event-handler
 // pattern (on[a-zA-Z]+, e.g. onclick, onerror, onload) are rejected
-// (issue #2971). See isEventHandlerAttrName.
+// See isEventHandlerAttrName.
 //
 // The following attribute names are outright-blocked regardless of value
-// (issue #3242, mirroring htmltmpl.safeAttrName): formaction (per-button form
+// (mirroring htmltmpl.safeAttrName): formaction (per-button form
 // action override that bypasses the Form.Action safeURL guard with a
 // javascript:/vbscript: URL) and srcdoc (raw-HTML injection into an <iframe>).
 // See isDangerousAttrName.
 //
 // The hx-on family (hx-on:*, hx-on::*, hx-on-*, and their data- prefixed
-// variants data-hx-on:*, data-hx-on-*) is also blocked (issue #3197).
+// variants data-hx-on:*, data-hx-on-*) is also blocked.
 // htmx evaluates hx-on attribute values as JavaScript — they are an XSS
 // sink in caller-controlled Attrs. See isHTMXOnAttrName.
 //
-// hx-vars / data-hx-vars is likewise blocked (issue #3226): htmx evaluates its
+// hx-vars / data-hx-vars is likewise blocked: htmx evaluates its
 // entire value as a JavaScript expression with no "js:" gate, so no caller
 // value is safe. See isHTMXVarsAttrName.
 func safeAttrName(name string) bool {
 	if name == "" {
 		return false
 	}
-	// #2971: block intrinsic event-handler attribute names (on[a-zA-Z]+).
+	// block intrinsic event-handler attribute names (on[a-zA-Z]+).
 	if isEventHandlerAttrName(name) {
 		return false
 	}
-	// #3242: block attribute names that are dangerous regardless of value
+	// block attribute names that are dangerous regardless of value
 	// (formaction, srcdoc) — mirrors htmltmpl.safeAttrName.
 	if isDangerousAttrName(name) {
 		return false
 	}
-	// #3197: block the hx-on family — htmx evaluates these values as JS.
+	// block the hx-on family — htmx evaluates these values as JS.
 	if isHTMXOnAttrName(name) {
 		return false
 	}
-	// #3226: block hx-vars / data-hx-vars — htmx evaluates its ENTIRE value
+	// block hx-vars / data-hx-vars — htmx evaluates its ENTIRE value
 	// as a JavaScript expression with no "js:" gate, so no caller value is safe.
 	if isHTMXVarsAttrName(name) {
 		return false
@@ -833,7 +831,7 @@ func safeAttrName(name string) bool {
 // isEventHandlerAttrName reports whether name matches the HTML intrinsic
 // event-handler attribute pattern: the two-byte ASCII prefix "on" (case-
 // insensitive) followed by at least one ASCII letter. Examples: onclick,
-// onerror, ONCLICK, OnLoad (issue #2971).
+// onerror, ONCLICK, OnLoad.
 func isEventHandlerAttrName(name string) bool {
 	if len(name) < 3 {
 		return false
@@ -847,7 +845,7 @@ func isEventHandlerAttrName(name string) bool {
 }
 
 // isDangerousAttrName reports whether name is an attribute that must be blocked
-// in the Section.Attrs escape hatch regardless of its value (issue #3242).
+// in the Section.Attrs escape hatch regardless of its value.
 // Mirrors isDangerousAttrName in view/htmltmpl/href_safety.go. The
 // check is case-insensitive because HTML attribute names are case-insensitive.
 //
@@ -866,7 +864,7 @@ func isDangerousAttrName(name string) bool {
 }
 
 // isHTMXOnAttrName reports whether name belongs to the hx-on family of
-// event-handler attributes that htmx evaluates as JavaScript (issue #3197).
+// event-handler attributes that htmx evaluates as JavaScript.
 // Mirrors isHTMXOnAttrName in view/htmltmpl/href_safety.go.
 //
 // Blocked forms (case-insensitive, with or without a leading "data-" prefix):
@@ -898,11 +896,11 @@ func isHTMXOnAttrName(name string) bool {
 
 // isURLBearingAttrName reports whether name is an attribute whose value carries
 // a URL and must therefore be routed through [safeURL] when it appears in a
-// caller-supplied Section.Attrs map (issues #2836 / #3095 / #3102 / #3298). The
+// caller-supplied Section.Attrs map. The
 // check is case-insensitive (HTML attribute names are case-insensitive).
 // Mirrors isURLBearingAttrName in view/htmltmpl/href_safety.go.
 //
-// hx-replace-url (issue #3298) is the history.replaceState sibling of
+// hx-replace-url is the history.replaceState sibling of
 // hx-push-url; htmx sets the browser URL to the value after a swap, so a
 // caller-supplied "javascript:..." value is a URL-injection sink symmetric to
 // hx-push-url.
@@ -927,7 +925,7 @@ func isURLBearingAttrName(name string) bool {
 
 // isHTMXJSValSinkAttrName reports whether name is hx-vals or hx-headers
 // (case-insensitive, with or without a leading "data-" prefix). These
-// attributes evaluate a "js:"-prefixed value as JavaScript (issue #3221).
+// attributes evaluate a "js:"-prefixed value as JavaScript.
 // Mirrors isHTMXJSValSinkAttrName in view/htmltmpl/href_safety.go.
 func isHTMXJSValSinkAttrName(name string) bool {
 	lower := strings.ToLower(name)
@@ -937,7 +935,7 @@ func isHTMXJSValSinkAttrName(name string) bool {
 
 // isHTMXTriggerAttrName reports whether name is hx-trigger (case-insensitive,
 // with or without a leading "data-" prefix). hx-trigger values can contain
-// bracketed JS filter expressions (issue #3221).
+// bracketed JS filter expressions.
 // Mirrors isHTMXTriggerAttrName in view/htmltmpl/href_safety.go.
 func isHTMXTriggerAttrName(name string) bool {
 	lower := strings.ToLower(name)
@@ -947,7 +945,7 @@ func isHTMXTriggerAttrName(name string) bool {
 
 // isHTMXVarsAttrName reports whether name is hx-vars / data-hx-vars — htmx's
 // deprecated predecessor to hx-vals, which evaluates its ENTIRE value as a
-// JavaScript expression with no "js:" gate (issue #3226). No caller value is
+// JavaScript expression with no "js:" gate. No caller value is
 // safe, so safeAttrName drops it. Mirrors isHTMXVarsAttrName in
 // view/htmltmpl/href_safety.go.
 func isHTMXVarsAttrName(name string) bool {
@@ -961,7 +959,7 @@ func isHTMXVarsAttrName(name string) bool {
 // JavaScript (the request-config object) — the same convention as hx-vals, so
 // it is value-sanitised through sanitiseHTMXJSValSinkValue rather than blocked
 // by name (a non-"js:" JSON config value is safe). Mirrors
-// isHTMXRequestAttrName in view/htmltmpl/href_safety.go (issue #3226).
+// isHTMXRequestAttrName in view/htmltmpl/href_safety.go.
 func isHTMXRequestAttrName(name string) bool {
 	lower := strings.ToLower(name)
 	s := strings.TrimPrefix(lower, "data-")
@@ -970,11 +968,11 @@ func isHTMXRequestAttrName(name string) bool {
 
 // sanitiseHTMXJSValSinkValue neutralises a JS-prefixed value in hx-vals or
 // hx-headers. htmx evaluates values beginning with "js:" OR "javascript:" as
-// JavaScript (issue #3221). The leading edge is trimmed of Unicode whitespace
+// JavaScript. The leading edge is trimmed of Unicode whitespace
 // AND Cf-category format/zero-width runes (U+FEFF BOM, U+200B ZWSP, …) via
 // [urlsafe.StripSchemeBypassPrefix] before the prefix check — an ASCII-only
 // strings.TrimLeft left a BOM-prefixed "js:…" intact and let it survive into
-// the DOM, where htmx's value.trim() strips the BOM and evaluates it (#3295).
+// the DOM, where htmx's value.trim() strips the BOM and evaluates it.
 // Either prefix → replaced with "{}" (safe empty object); other values pass
 // through unchanged.
 // Mirrors sanitiseHTMXJSValSinkValue in view/htmltmpl/href_safety.go.
@@ -991,10 +989,10 @@ func sanitiseHTMXJSValSinkValue(val string) string {
 
 // sanitiseHTMXTriggerValue strips bracketed JS-filter expressions from an
 // hx-trigger value. htmx evaluates "eventName[jsExpr]" filter expressions as
-// JavaScript (issue #3221). This removes "[...]" from each comma-separated
+// JavaScript. This removes "[...]" from each comma-separated
 // event spec while preserving the event name and modifier keywords.
 // The split is bracket-aware: commas inside "[...]" are not treated as event
-// separators (issue #3221 gap, adversarial verify 2026-06-25).
+// separators (adversarial verify 2026-06-25).
 // Mirrors sanitiseHTMXTriggerValue in view/htmltmpl/href_safety.go.
 func sanitiseHTMXTriggerValue(val string) string {
 	if !strings.ContainsRune(val, '[') {

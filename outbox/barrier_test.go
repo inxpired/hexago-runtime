@@ -49,7 +49,7 @@ func TestBarrier_ResolveAfterWaitDelivers(t *testing.T) {
 	<-started
 	// Wait for the registration itself. The buffered channel makes delivery
 	// safe once a waiter EXISTS, but a Resolve that arrives before
-	// registration is dropped outright, not buffered (#4808).
+	// registration is dropped outright, not buffered.
 	waitForWaitersOnKey(t, b, "rec-2", 1)
 	b.Resolve("rec-2", Outcome{Settled: true, Reason: ""})
 
@@ -273,7 +273,7 @@ func TestBarrier_MultipleWaitersSameKeyBothDelivered(t *testing.T) {
 		<-started
 	}
 	// `started` fires BEFORE Wait registers, so it is not sufficient on its
-	// own — wait for the registrations themselves (#4808).
+	// own — wait for the registrations themselves.
 	waitForWaitersOnKey(t, b, "fan-out-key", waiters)
 	b.Resolve("fan-out-key", Outcome{Settled: true, Reason: ""})
 	wg.Wait()
@@ -335,7 +335,7 @@ func TestBarrier_RaceHammer(t *testing.T) {
 // waiter blocks until its context deadline. 10 ms was enough for 32 goroutines
 // to register on an idle machine and not enough on a loaded CI host: main went
 // red on exactly that, reporting `key 12: Wait error = context deadline
-// exceeded` (#4808). Waiting for the CONDITION rather than for a duration makes
+// exceeded`. Waiting for the CONDITION rather than for a duration makes
 // the test independent of how busy the scheduler is.
 func waitForDistinctKeys(t *testing.T, b *Barrier, n int) {
 	t.Helper()

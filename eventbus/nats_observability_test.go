@@ -24,7 +24,7 @@ func withNATSInMemoryTracing(t *testing.T) *tracetest.SpanRecorder {
 	t.Helper()
 	recorder := tracetest.NewSpanRecorder()
 	// AlwaysSample overrides OTEL_TRACES_SAMPLER, which the SDK would
-	// otherwise apply: these tests need recording spans (#5925).
+	// otherwise apply: these tests need recording spans.
 	tp := sdktrace.NewTracerProvider(
 		sdktrace.WithSpanProcessor(recorder),
 		sdktrace.WithSampler(sdktrace.AlwaysSample()),
@@ -40,7 +40,7 @@ func withNATSInMemoryTracing(t *testing.T) *tracetest.SpanRecorder {
 
 // waitForEndedSpan polls until recorder holds an ended span called name. A
 // consume span ends after its dispatch has logged the outcome, so both the
-// span status and that log line are final once the span is there (#5925).
+// span status and that log line are final once the span is there.
 func waitForEndedSpan(t *testing.T, recorder *tracetest.SpanRecorder, name string) {
 	t.Helper()
 	waitForHits(t, 5*time.Second, "span "+name+" never ended", func() bool {
@@ -56,7 +56,7 @@ func waitForEndedSpan(t *testing.T, recorder *tracetest.SpanRecorder, name strin
 // TestCallNATSHandler_ErrorContextPreservesTraceID asserts that when a NATS
 // handler returns an error, callNATSHandler logs the failure. Design intent:
 // it logs through slog.ErrorContext so that a ctx-aware log handler can
-// correlate the line with the trace that triggered the dispatch (#1682).
+// correlate the line with the trace that triggered the dispatch.
 func TestCallNATSHandler_ErrorContextPreservesTraceID(t *testing.T) {
 	withNATSInMemoryTracing(t)
 
@@ -93,7 +93,7 @@ func TestCallNATSHandler_ErrorContextPreservesTraceID(t *testing.T) {
 }
 
 // TestNATSBus_Publish_SpanStatusErrorOnMarshalFailure is a regression test for
-// issue #2789: NATSBus.Publish must mark the producer span Error when json.Marshal
+// NATSBus.Publish must mark the producer span Error when json.Marshal
 // fails, matching LocalBus.Publish's span-status discipline.
 //
 // Design property: any error returned by Publish must be visible as a red span
@@ -141,7 +141,7 @@ func TestNATSBus_Publish_SpanStatusErrorOnMarshalFailure(t *testing.T) {
 }
 
 // TestNATSBus_Publish_SpanStatusErrorOnPublishMsgFailure is a regression test for
-// issue #2789: NATSBus.Publish must mark the producer span Error when nc.PublishMsg
+// NATSBus.Publish must mark the producer span Error when nc.PublishMsg
 // fails (closed connection), matching LocalBus.Publish's span-status discipline.
 func TestNATSBus_Publish_SpanStatusErrorOnPublishMsgFailure(t *testing.T) {
 	recorder := withNATSInMemoryTracing(t)
@@ -183,7 +183,7 @@ func TestNATSBus_Publish_SpanStatusErrorOnPublishMsgFailure(t *testing.T) {
 }
 
 // TestMakeMsgHandler_SpanStatusErrorOnExpiredDeadline is a regression test for
-// issue #2790: the NATS consumer span must be marked Error when a message is
+// the NATS consumer span must be marked Error when a message is
 // skipped due to an already-expired propagated deadline, not left Unset/green.
 //
 // Design property: a skipped message is an observable failure — it must be
@@ -277,7 +277,7 @@ func TestMakeMsgHandler_SpanStatusErrorOnExpiredDeadline(t *testing.T) {
 }
 
 // TestMakeMsgHandler_SpanStatusErrorOnDecodeFailure is a regression test for
-// issue #2790: the NATS consumer span must be marked Error when the registry
+// the NATS consumer span must be marked Error when the registry
 // fails to decode the message payload.
 //
 // Design property: a message that cannot be decoded is a failure — its span

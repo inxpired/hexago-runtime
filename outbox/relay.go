@@ -19,7 +19,7 @@ import (
 // message ids within its duplicate window and stores a re-publish of the
 // same id exactly once, so a relay that crashed between publish and
 // MarkDelivered re-publishes without creating a second stored message —
-// a broker-side dedup layer above consumer idempotency (#4562).
+// a broker-side dedup layer above consumer idempotency.
 // On transports without JetStream (core NATS, the LocalBus
 // decode path) the header is inert and delivery stays at-least-once
 // with consumer idempotency as the only dedup layer.
@@ -36,7 +36,7 @@ const (
 	// this on the poll path; Kick collapses it for the low-latency path.
 	DefaultPollInterval = time.Second
 	// DefaultRequeueBackoff is how long a record whose publish failed is
-	// hidden from Claim after its first failure (#5440). Each further
+	// hidden from Claim after its first failure. Each further
 	// failure doubles it, up to [DefaultRequeueBackoffCap], so a record
 	// that can never be published ("poison") is retried ever more rarely
 	// instead of being re-claimed first on every drain ahead of newer
@@ -47,7 +47,7 @@ const (
 	// often — parking stays opt-in, see [WithStoreParkAfter]).
 	DefaultRequeueBackoffCap = time.Minute
 	// DefaultOrderingHold is how many failed drains a record gets before
-	// the relay stops holding later records back for it (#5442; see
+	// the relay stops holding later records back for it (see
 	// [WithOrderingHold]). With the default backoff the hold lasts about
 	// 1s+2s+4s = 7s past the in-pass retries: a transient failure shorter
 	// than that keeps enqueue order, and a record that cannot be
@@ -56,7 +56,7 @@ const (
 )
 
 // bookkeepingTimeout bounds each MarkDelivered / Requeue / Release round
-// trip. They run detached from the relay's context (#5441), so a shutdown
+// trip. They run detached from the relay's context, so a shutdown
 // that cancels it mid-batch still records the batch's outcome; the bound
 // keeps a wedged store from blocking that shutdown indefinitely.
 const bookkeepingTimeout = 5 * time.Second
@@ -72,7 +72,7 @@ const bookkeepingTimeout = 5 * time.Second
 // collapses). It never drops a record on transport failure — the record
 // stays durable and is retried.
 //
-// Ordering (#5442). Claim serves records in ID (enqueue) order and the
+// Ordering. Claim serves records in ID (enqueue) order and the
 // relay publishes them in that order. When a record's publish fails
 // (after its in-pass retries), the relay does not publish anything past
 // it in that batch: the failed record is requeued with its backoff, the
@@ -89,7 +89,7 @@ const bookkeepingTimeout = 5 * time.Second
 // claim and publish disjoint batches concurrently, so a project that
 // runs several relays over one table gets no cross-relay order.
 //
-// Deferral (#5587). A publish that reports [eventbus.ErrRetryLater] — the
+// Deferral. A publish that reports [eventbus.ErrRetryLater] — the
 // in-process [eventbus.LocalRawBus] does when a subscriber deferred the
 // event, e.g. idempotency.ConsumerWrap meeting another holder's in-flight
 // lease — was NOT processed: the record is requeued until the hinted time
@@ -103,12 +103,12 @@ type Relay struct {
 	batch  int
 	poll   time.Duration
 	logger *slog.Logger
-	// backoffBase / backoffCap are the requeue backoff (#5440): the
+	// backoffBase / backoffCap are the requeue backoff: the
 	// delay before a failed record is offered to Claim again. A zero
 	// base disables it (immediate re-claim).
 	backoffBase time.Duration
 	backoffCap  time.Duration
-	// holdAttempts is the ordering hold (#5442): a failed record whose
+	// holdAttempts is the ordering hold: a failed record whose
 	// attempt count is within it stops the batch and holds later records
 	// back until it is retried. 0 never holds.
 	holdAttempts int
@@ -119,12 +119,12 @@ type Relay struct {
 	// now is the relay's clock for the hold, overridable in tests.
 	now func() time.Time
 	// bookkeeping bounds each detached MarkDelivered / Requeue / Release
-	// call (#5441); bookkeepingTimeout unless a test shortens it.
+	// call; bookkeepingTimeout unless a test shortens it.
 	bookkeeping time.Duration
 	// warnAfter is the attempt count at which a failing record logs one
-	// warning (#5593); 0 disables it.
+	// warning; 0 disables it.
 	warnAfter int
-	// parked* back the parked-row gauge (#5593): the observer, the
+	// parked* back the parked-row gauge: the observer, the
 	// re-count interval, the last count's time (touched only by the Run
 	// goroutine) and the opt-in readiness threshold.
 	parkedObserver  func(parked int)
@@ -177,11 +177,11 @@ func WithRetry(retry *resilience.Retry) Option {
 	}
 }
 
-// WithRequeueBackoff sets the requeue backoff (#5440): after a record's
+// WithRequeueBackoff sets the requeue backoff: after a record's
 // k-th failed publish it is hidden from Claim for base·2^(k-1), capped at
 // ceiling (defaults [DefaultRequeueBackoff] and [DefaultRequeueBackoffCap]).
 // base <= 0 disables the backoff — a failed record is claimable again at
-// once, the pre-#5440 behaviour, which lets a record that can never be
+// once, the old behaviour, which lets a record that can never be
 // published be re-served ahead of newer records on every drain. A ceiling
 // below base is raised to base.
 func WithRequeueBackoff(base, ceiling time.Duration) Option {
@@ -196,12 +196,12 @@ func WithRequeueBackoff(base, ceiling time.Duration) Option {
 }
 
 // WithOrderingHold sets how many failed drains a record gets before the
-// relay stops holding later records back for it (#5442; default
+// relay stops holding later records back for it (default
 // [DefaultOrderingHold]). While a failed record's attempt count is at
 // most n, the relay publishes nothing after it until it is retried, which
 // keeps enqueue order across a transient failure; past n it is treated
 // as poison and later records are delivered past it. n <= 0 never holds:
-// every failure is skipped past at once (the pre-#5442 order, without
+// every failure is skipped past at once (the old order, without
 // the hot loop). A record that already carries more than n attempts
 // (persisted before an upgrade, say) is skipped past on its first
 // failure.
@@ -257,7 +257,7 @@ func NewRelay(store Store, pub RawPublisher, opts ...Option) *Relay {
 // for the next poll tick — the low-latency path a service calls right
 // after an Enqueue commits. It never blocks: if a wake is already
 // pending, the kick is coalesced into it. During an ordering hold
-// (#5442) a kick drains nothing: the records it announces wait, in
+// a kick drains nothing: the records it announces wait, in
 // order, behind the failed record, and the first poll tick after the
 // hold ends drains them.
 func (r *Relay) Kick() {
@@ -291,7 +291,7 @@ func (r *Relay) Run(ctx context.Context) error {
 
 // drainAll claims and delivers repeatedly until the store reports nothing
 // more pending this cycle (a short claim), a round delivers nothing, an
-// error, or ctx cancellation. The no-progress stop (#5440) keeps a full
+// error, or ctx cancellation. The no-progress stop keeps a full
 // batch of failing records from being re-claimed in a hot loop when the
 // requeue backoff is disabled; the next poll tick resumes the drain.
 func (r *Relay) drainAll(ctx context.Context) {
@@ -303,7 +303,7 @@ func (r *Relay) drainAll(ctx context.Context) {
 		if err != nil {
 			r.logger.ErrorContext(ctx, "outbox relay: claim failed", "err", err, "leased", len(recs))
 			// A claim that failed part-way still hands back the records it
-			// leased (#5443): deliver them now rather than leave them
+			// leased: deliver them now rather than leave them
 			// hidden for the lease TTL, then wait for the next tick.
 			if len(recs) > 0 {
 				r.deliverBatch(ctx, recs)
@@ -322,7 +322,7 @@ func (r *Relay) drainAll(ctx context.Context) {
 	}
 }
 
-// holding reports whether an ordering hold (#5442) is in force.
+// holding reports whether an ordering hold is in force.
 func (r *Relay) holding() bool {
 	return r.now().Before(r.holdUntil)
 }
@@ -358,8 +358,8 @@ func retryLaterHint(err error) time.Duration {
 // must stay exactly what was captured at enqueue, and a publisher must
 // not observe (or cause) aliasing with it.
 //
-// A stored [eventbus.DeadlineHeader] is dropped (#5117): records enqueued
-// before #5117 persisted the producing request's absolute deadline, and a
+// A stored [eventbus.DeadlineHeader] is dropped: records enqueued
+// earlier persisted the producing request's absolute deadline, and a
 // consumer receiving it after it passed treats the delivery as permanently
 // failed (JetStream Terms it), losing the event. [EnqueueBus] no longer
 // captures it; this strips it from rows written before that.
@@ -373,16 +373,16 @@ func publishHeaders(rec Record) map[string]string {
 
 // deliverBatch publishes the records in order with retry, then marks the
 // delivered ones, requeues the failed ones and releases the ones it did
-// not try, each under the lease token its claim stamped (#5439) — so a
+// not try, each under the lease token its claim stamped — so a
 // batch that outlived its lease cannot delete, requeue or release rows
 // another replica has since re-claimed. A publish that exhausts its retry
-// budget requeues the record with the requeue backoff (#5440: durable,
+// budget requeues the record with the requeue backoff (durable,
 // hidden from Claim until it is due) — never marks it delivered — and,
 // while the record is within the ordering hold, stops the batch and holds
-// the relay until it is due (#5442; see [Relay]). It returns how many
+// the relay until it is due (see [Relay]). It returns how many
 // records were delivered.
 //
-// Shutdown (#5441): the bookkeeping runs detached from ctx (bounded by
+// Shutdown: the bookkeeping runs detached from ctx (bounded by
 // bookkeepingTimeout), so a relay cancelled mid-batch still marks what it
 // published — before, the cancelled MarkDelivered failed and every
 // rolling deploy re-published up to a batch of events, a duplicate core
@@ -416,7 +416,7 @@ func (r *Relay) deliverBatch(ctx context.Context, recs []Record) int {
 			return perr
 		})
 		if err == nil && deferred != nil {
-			// #5587: a subscriber deferred the event (the in-process
+			// a subscriber deferred the event (the in-process
 			// LocalRawBus reports idempotency.ConsumerWrap's in-flight
 			// duplicate this way) — it has NOT been processed. Requeue it
 			// until the hinted time, like a JetStream nak, instead of

@@ -10,30 +10,30 @@ package htmltmpl
 //
 // Issues covered:
 //
-//   - #2949: safeSrcset fast-path bypass via control-char-obfuscated schemes
+//   - safeSrcset fast-path bypass via control-char-obfuscated schemes
 //     (e.g. "java\tscript:"). The old fast path used strings.Contains on the
 //     literal scheme string and missed candidates with ASCII control characters
 //     embedded in the scheme name. Fix: always tokenise every candidate.
 //
-//   - #3102: isURLBearingAttrName completeness gap. The original set covered
+//   - isURLBearingAttrName completeness gap. The original set covered
 //     only {href, src, action}. Other URL-bearing attribute names
 //     (xlink:href, ping, poster, cite, longdesc, background, data, codebase)
 //     were missing, allowing a javascript:/data:/vbscript: value in those
 //     attribute names to reach the browser verbatim from the dynamic Attrs
 //     map. Fix: extend the recogniser to cover the full set.
 //
-//   - #3221: hx-vals / hx-headers "js:" prefix and hx-trigger "[jsFilter]"
+//   - hx-vals / hx-headers "js:" prefix and hx-trigger "[jsFilter]"
 //     expression are value-side JS sinks. sanitiseHTMXJSValSinkValue and
 //     sanitiseHTMXTriggerValue are the unit under test here.
 
 import "testing"
 
 // =============================================================================
-// #2949: safeSrcset control-char bypass regression guard
+// safeSrcset control-char bypass regression guard
 // =============================================================================
 
 // TestSafeSrcsetControlCharBypass is the unit-level regression guard for the
-// fast-path bypass described in issue #2949.
+// fast-path bypass described below.
 //
 // Security property: safeSrcset must block every control-char-obfuscated URL
 // candidate (e.g. "java\tscript:") just as safeHref does, because browsers
@@ -168,7 +168,7 @@ func TestSafeSrcsetEmptyReturnedUnchanged(t *testing.T) {
 }
 
 // =============================================================================
-// #3102: isURLBearingAttrName completeness regression guard
+// isURLBearingAttrName completeness regression guard
 // =============================================================================
 
 // TestIsURLBearingAttrNameCoversAll asserts that every URL-bearing attribute
@@ -181,11 +181,11 @@ func TestSafeSrcsetEmptyReturnedUnchanged(t *testing.T) {
 // writeExtraAttrs gates on isURLBearingAttrName; this test ensures the gate
 // covers the full set, not just the original {href, src, action} trio.
 func TestIsURLBearingAttrNameCoversAll(t *testing.T) {
-	// Primary set (existed before #3102):
+	// Primary set (the original names):
 	primarySet := []string{
 		"href", "src", "action",
 	}
-	// Broadened set (added by #3102 for defence-in-depth):
+	// Broadened set (added for defence-in-depth):
 	broadenedSet := []string{
 		"xlink:href",
 		"ping",
@@ -196,7 +196,7 @@ func TestIsURLBearingAttrNameCoversAll(t *testing.T) {
 		"data",
 		"codebase",
 	}
-	// htmx URL-bearing attributes (added by #2836 Attrs bypass fix; #3298
+	// htmx URL-bearing attributes (added by the Attrs bypass fix, which later
 	// added hx-replace-url, the history.replaceState sibling of hx-push-url):
 	htmxSet := []string{
 		"hx-get", "hx-post", "hx-put", "hx-delete", "hx-patch",
@@ -245,9 +245,9 @@ func TestIsURLBearingAttrNameCaseInsensitive(t *testing.T) {
 // safeHref to corrupt legitimate attribute values like class, id, or aria-*).
 //
 // Note: hx-get / hx-post / hx-put / hx-delete / hx-patch / hx-push-url are
-// intentionally NOT listed here — they ARE URL-bearing (issue #2836 fix) and
+// intentionally NOT listed here — they ARE URL-bearing (the Attrs bypass fix) and
 // are covered by TestIsURLBearingAttrNameCoversAll and the
-// TestHTMXURLAttrs* regression tests in renderer_htmx_attrs_bypass_2836_test.go.
+// TestHTMXURLAttrs* regression tests in renderer_htmx_attrs_bypass_test.go.
 // Non-URL htmx attributes (hx-target, hx-swap, hx-trigger) remain non-URL.
 func TestIsURLBearingAttrNameDoesNotBlockNonURL(t *testing.T) {
 	nonURLNames := []string{
@@ -307,7 +307,7 @@ func containsSubstr(s, sub string) bool {
 }
 
 // =============================================================================
-// #3221: sanitiseHTMXJSValSinkValue unit tests
+// sanitiseHTMXJSValSinkValue unit tests
 // =============================================================================
 
 // TestSanitiseHTMXJSValSinkValueNeutralisesJSPrefix verifies that
@@ -340,7 +340,7 @@ func TestSanitiseHTMXJSValSinkValueNeutralisesJSPrefix(t *testing.T) {
 }
 
 // =============================================================================
-// #3221: sanitiseHTMXTriggerValue + stripTriggerFilterBrackets unit tests
+// sanitiseHTMXTriggerValue + stripTriggerFilterBrackets unit tests
 // =============================================================================
 
 // TestSanitiseHTMXTriggerValueStripsFilters verifies that bracketed JS filter
@@ -435,7 +435,7 @@ func TestStripTriggerFilterBracketsUnit(t *testing.T) {
 }
 
 // =============================================================================
-// #3221: isHTMXJSValSinkAttrName + isHTMXTriggerAttrName unit tests
+// isHTMXJSValSinkAttrName + isHTMXTriggerAttrName unit tests
 // =============================================================================
 
 // TestIsHTMXJSValSinkAttrName verifies the recogniser for hx-vals and
@@ -495,12 +495,12 @@ func TestIsHTMXTriggerAttrName(t *testing.T) {
 }
 
 // =============================================================================
-// #3221 gap (adversarial verify 2026-06-25): javascript: bypass +
+// gap (adversarial verify 2026-06-25): javascript: bypass +
 // comma-in-filter mangle
 // =============================================================================
 
 // TestSanitiseHTMXJSValSinkValueNeutralisesJavascriptPrefix is the NEGATIVE-
-// CONTROL regression test for the "javascript:" bypass (issue #3221 gap).
+// CONTROL regression test for the "javascript:" bypass (the reported gap).
 //
 // htmx's maybeEval has TWO separate evaluation branches: one for "js:" and one
 // for "javascript:". The prior sanitiseHTMXJSValSinkValue only checked the
@@ -541,7 +541,7 @@ func TestSanitiseHTMXJSValSinkValueNeutralisesJavascriptPrefix(t *testing.T) {
 }
 
 // TestSanitiseHTMXTriggerValueBracketAwareCommaplit is the NEGATIVE-CONTROL
-// regression test for the comma-inside-filter mangle (issue #3221 gap).
+// regression test for the comma-inside-filter mangle (the reported gap).
 //
 // The prior sanitiseHTMXTriggerValue split on "," BEFORE stripping brackets,
 // so a comma inside a filter expression (e.g. click[fn('a,b')]) was split

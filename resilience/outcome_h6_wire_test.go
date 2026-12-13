@@ -4,7 +4,7 @@ package resilience
 // the wire. A timer or short deadline armed before the call can fire first on a
 // loaded host: the ctx pre-check then returns without admitting the call, so a
 // probe test reads state=open and a Closed-history test passes without testing
-// anything (#5832, #5820). These helpers end the context from the far side of
+// anything. These helpers end the context from the far side of
 // the breaker instead, and record that the call got there.
 
 import (
@@ -123,10 +123,10 @@ func h6NewExpiring(t *testing.T, cause error) (context.Context, func()) {
 	return c, expire
 }
 
-// TestH6ExpiringContext_5832 pins the fake against the real thing: before
+// TestH6ExpiringContext pins the fake against the real thing: before
 // expiry it is live, after it Err, Cause and a derived context read as an
 // expired context.WithTimeoutCause does.
-func TestH6ExpiringContext_5832(t *testing.T) {
+func TestH6ExpiringContext(t *testing.T) {
 	for _, cause := range []error{nil, context.Canceled} {
 		real, stop := context.WithTimeoutCause(context.Background(), 0, cause)
 		defer stop()

@@ -166,7 +166,7 @@ func maskStyle(side Side, stopAt string) string {
 
 // imgTag returns the HTML for the <img> element (without a <picture>
 // wrapper). src is filtered through safeURL to block javascript:/data:/
-// vbscript: schemes (mirrors htmltmpl's safeHref, issues #824/#940), then
+// vbscript: schemes (mirrors htmltmpl's safeHref), then
 // HTML-attribute-escaped by htmlAttrEscape.
 func imgTag(src, alt string) string {
 	return fmt.Sprintf(
@@ -365,7 +365,7 @@ func widthStyleBlock(className, width string) string {
 // CSS class (imagefade-w-<sanitized>) + an inline <style> block that
 // includes a ≤767.98px reset to 100%. This avoids the inline-style
 // specificity trap where a raw style="width:NN%" beats @media rules and
-// pins the element width on mobile (see package documentation and #836).
+// pins the element width on mobile (see package documentation).
 //
 // The returned node is a view.RawHTML — it is safe to embed in any
 // Section.Children or Fragment.Children slice.
@@ -430,7 +430,7 @@ func ImageFade(src, alt string, opts ImageFadeOpts) view.Node {
 
 // safeURL returns url unchanged when its scheme is safe or unknown, and
 // returns "#" when the scheme is known-dangerous (or when the input contains
-// an ASCII control character — issue #1793 hardening).
+// an ASCII control character).
 // Delegates to [urlsafe.SanitizeURL] — the single hardened sanitiser for
 // all view builder packages.
 func safeURL(url string) string {

@@ -4,20 +4,222 @@ import (
 	"context"
 	"errors"
 	"net"
+	"net/http"
 	"testing"
 	"time"
 
+	"github.com/inxpired/hexago-runtime/authn"
+	"github.com/inxpired/hexago-runtime/intersvcauth"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/encoding"
-	_ "google.golang.org/grpc/encoding/proto" // register default proto codec
+	// register default proto codec
+	_ "google.golang.org/grpc/encoding/proto"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
-
-	"github.com/inxpired/hexago-runtime/intersvcauth"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/wrapperspb"
 )
+
+// grpc_test.go — the server-user binding is
+// OPT-IN (WithGRPCUserReplayBinding). A hand-wired gRPC server may stamp
+// a coarse identity through authn.WithUserID (a gateway's service
+// account), and a binding to that value would replay one end user's reply
+// to another. Without the option the binding is main's: (calling service,
+// scope token), and a call with neither is unbound.
+
+// TestUnaryServerInterceptor_CoarseServerUserIsNotABindingByDefault
+// is the review's reproduction: a server whose auth interceptor stamps a
+// gateway's service account ("gateway-sa") for every end user behind the
+// gateway, and no scope token on the hop. End user Y reusing X's raw key
+// must get AlreadyExists, never X's reply (the fail-closed answer main
+// gave), and Y's handler must not run.
+func TestUnaryServerInterceptor_CoarseServerUserIsNotABindingByDefault(t *testing.T) {
+	calls := map[string]int{}
+	server := UnaryServerInterceptor(NewMemoryStore(), time.Hour)
+	first, err := serverUserCall(server, "gw", "gateway-sa", "", "k", "end-user-X", replyEcho(calls))
+	if err != nil || !proto.Equal(first.(proto.Message), wrapperspb.String("reply-for-end-user-X")) {
+		t.Fatalf("X first = %v, %v", first, err)
+	}
+	resp, err := serverUserCall(server, "gw", "gateway-sa", "", "k", "end-user-Y", replyEcho(calls))
+	assertGRPCNoLeak(t, resp, err)
+	if calls["end-user-X"] != 1 || calls["end-user-Y"] != 0 {
+		t.Errorf("handler calls = %v; want end-user-X:1 end-user-Y:0", calls)
+	}
+	// X's own retry is not replayed either: without the opt-in a stamped
+	// user is not a binding, and the call carries no scope token.
+	resp, err = serverUserCall(server, "gw", "gateway-sa", "", "k", "end-user-X", replyEcho(calls))
+	assertGRPCNoLeak(t, resp, err)
+}
+
+// TestUnaryServerInterceptor_ServerUserRecordsNothingByDefault: an
+// unbound call stores no reply, whatever user the server stamped.
+func TestUnaryServerInterceptor_ServerUserRecordsNothingByDefault(t *testing.T) {
+	store := NewMemoryStore()
+	server := UnaryServerInterceptor(store, time.Hour)
+	if _, err := serverUserCall(server, "gw", "gateway-sa", "", "k", "end-user-X", replyEcho(map[string]int{})); err != nil {
+		t.Fatal(err)
+	}
+	res, err := store.Begin(context.Background(), clientKey{caller: "gw", key: "k"}.storeKey(), time.Hour)
+	if err != nil || res.State != StateCompleted {
+		t.Fatalf("Begin after the call = %+v, %v; want the completed record", res, err)
+	}
+	assertRecordsNoResponse(t, res.Result)
+}
+
+// TestUnaryServerInterceptor_PreUpgradeScopeRecordReplaysByDefault:
+// a record bound to (calling service, scope token), as main writes it,
+// still replays to the same token when the server also stamps a user and
+// has not opted in: the binding is byte-identical to main's.
+func TestUnaryServerInterceptor_PreUpgradeScopeRecordReplaysByDefault(t *testing.T) {
+	const tok = "tok-T"
+	store := NewMemoryStore()
+	reply, err := proto.Marshal(wrapperspb.String("recorded"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	seedCompleted(t, store, clientKey{caller: "svc-a", key: "k", scope: tok}.storeKey(),
+		replayRecord{V: replayRecordVersion, K: replayKindGRPC, P: grpcPrincipal("svc-a", tok), FP: grpcFingerprint(protoUpperMethod), T: "google.protobuf.StringValue", R: reply}.encode())
+	ran := false
+	resp, err := serverUserCall(UnaryServerInterceptor(store, time.Hour), "svc-a", "alice", tok, "k", "alice", func(context.Context, any) (any, error) {
+		ran = true
+		return wrapperspb.String("fresh"), nil
+	})
+	if err != nil || !proto.Equal(resp.(proto.Message), wrapperspb.String("recorded")) {
+		t.Fatalf("retry = %v, %v; want the pre-upgrade record replayed", resp, err)
+	}
+	if ran {
+		t.Error("handler ran over a completed key")
+	}
+}
+
+// serverUserOptIn is a server built with the opt-in.
+func serverUserOptIn(store Store) grpc.UnaryServerInterceptor {
+	return UnaryServerInterceptor(store, time.Hour, WithGRPCUserReplayBinding())
+}
+
+// TestUnaryServerInterceptor_OptInPerUserStampReplaysToThatUserOnly:
+// with the opt-in and a per-end-user stamp, each user's own retry is
+// replayed and nobody else's call ever gets it: not another user with the
+// same key, not an unbound call. The same user behind another calling
+// service has another store key and runs fresh.
+func TestUnaryServerInterceptor_OptInPerUserStampReplaysToThatUserOnly(t *testing.T) {
+	calls := map[string]int{}
+	server := serverUserOptIn(NewMemoryStore())
+	if _, err := serverUserCall(server, "gw", "alice", "", "k", "alice", replyEcho(calls)); err != nil {
+		t.Fatalf("alice first = %v", err)
+	}
+	for _, other := range []struct{ uid, asker string }{{"bob", "bob"}, {"", "anon"}} {
+		resp, err := serverUserCall(server, "gw", other.uid, "", "k", other.asker, replyEcho(calls))
+		assertGRPCNoLeak(t, resp, err)
+	}
+	if resp, err := serverUserCall(server, "gw-2", "alice", "", "k", "alice@gw-2", replyEcho(calls)); err != nil || !proto.Equal(resp.(proto.Message), wrapperspb.String("reply-for-alice@gw-2")) {
+		t.Errorf("alice via gw-2 = %v, %v; want a fresh reply", resp, err)
+	}
+	replay, err := serverUserCall(server, "gw", "alice", "", "k", "alice", replyEcho(calls))
+	if err != nil || !proto.Equal(replay.(proto.Message), wrapperspb.String("reply-for-alice")) {
+		t.Errorf("alice retry = %v, %v; want her replayed reply", replay, err)
+	}
+	if calls["alice"] != 1 || calls["bob"] != 0 || calls["anon"] != 0 || calls["alice@gw-2"] != 1 {
+		t.Errorf("handler calls = %v; want alice:1 bob:0 anon:0 alice@gw-2:1", calls)
+	}
+}
+
+// TestUnaryServerInterceptor_OptInUserWithForeignScopeTokenNeverReplays
+// keeps the hardening for opted-in servers: mallory, stamped by the
+// server, presenting alice's scope token (so the same store key) never
+// gets alice's reply.
+func TestUnaryServerInterceptor_OptInUserWithForeignScopeTokenNeverReplays(t *testing.T) {
+	calls := map[string]int{}
+	server := serverUserOptIn(NewMemoryStore())
+	if _, err := serverUserCall(server, "svc-a", "alice", "tok-alice", "k", "alice", replyEcho(calls)); err != nil {
+		t.Fatalf("alice first = %v", err)
+	}
+	resp, err := serverUserCall(server, "svc-a", "mallory", "tok-alice", "k", "mallory", replyEcho(calls))
+	assertGRPCNoLeak(t, resp, err)
+	if calls["mallory"] != 0 {
+		t.Errorf("mallory's handler ran %d time(s) over a completed key", calls["mallory"])
+	}
+}
+
+// TestUnaryServerInterceptor_OptInPreUpgradeScopeRecordFailsClosed
+// pins the documented cost of opting in: a record written before (bound
+// to the calling service and the token alone) is not replayed to a call
+// that also carries a stamped user. It fails closed: AlreadyExists, the
+// handler does not run, no reply.
+func TestUnaryServerInterceptor_OptInPreUpgradeScopeRecordFailsClosed(t *testing.T) {
+	const tok = "tok-T"
+	store := NewMemoryStore()
+	reply, err := proto.Marshal(wrapperspb.String("recorded"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	seedCompleted(t, store, clientKey{caller: "svc-a", key: "k", scope: tok}.storeKey(),
+		replayRecord{V: replayRecordVersion, K: replayKindGRPC, P: grpcPrincipal("svc-a", tok), FP: grpcFingerprint(protoUpperMethod), T: "google.protobuf.StringValue", R: reply}.encode())
+	ran := false
+	resp, err := serverUserCall(serverUserOptIn(store), "svc-a", "alice", tok, "k", "alice", func(context.Context, any) (any, error) {
+		ran = true
+		return wrapperspb.String("fresh"), nil
+	})
+	assertGRPCNoLeak(t, resp, err)
+	if ran {
+		t.Error("handler ran over a completed key")
+	}
+}
+
+// TestUnaryServerInterceptor_StampedUserIsNeverDeclared: a call with
+// a stamped user is not a call without an end user, whether or not the
+// server binds to the user, so a WithReplayPrincipal extractor is never
+// asked to name it. Without the opt-in that call stays unbound, so a
+// declared "the caller is the principal" can never re-open the principal-binding guarantee for the
+// end users behind a gateway.
+func TestUnaryServerInterceptor_StampedUserIsNeverDeclared(t *testing.T) {
+	declare := WithReplayPrincipal(func(context.Context) (string, error) {
+		t.Error("extractor consulted for a call with a stamped user")
+		return "gw", nil
+	})
+	calls := map[string]int{}
+	server := UnaryServerInterceptor(NewMemoryStore(), time.Hour, declare)
+	if _, err := serverUserCall(server, "gw", "gateway-sa", "", "k", "end-user-X", replyEcho(calls)); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := serverUserCall(server, "gw", "gateway-sa", "", "k", "end-user-Y", replyEcho(calls))
+	assertGRPCNoLeak(t, resp, err)
+	if calls["end-user-Y"] != 0 {
+		t.Errorf("Y's handler ran %d time(s)", calls["end-user-Y"])
+	}
+}
+
+// TestWithGRPCUserReplayBinding_DoesNotChangeHTTP: the option is a
+// gRPC option. HTTPMiddleware binds the authenticated user with or
+// without it: alice's retry is replayed, and bob, whose key is scoped to
+// him, runs fresh and never sees alice's response, in both
+// configurations.
+func TestWithGRPCUserReplayBinding_DoesNotChangeHTTP(t *testing.T) {
+	for name, opts := range map[string][]ServerOption{"default": nil, "opted-in": {WithGRPCUserReplayBinding()}} {
+		t.Run(name, func(t *testing.T) {
+			calls := map[string]int{}
+			h := HTTPMiddleware(NewMemoryStore(), time.Hour, opts...)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				uid, _ := authn.UserIDFromContext(r.Context())
+				calls[uid]++
+				w.WriteHeader(http.StatusCreated)
+				_, _ = w.Write([]byte(`{"for":"` + uid + `"}`))
+			}))
+			doIdemAs(h, "alice", http.MethodPost, "/orders", "k")
+			if rec := doIdemAs(h, "alice", http.MethodPost, "/orders", "k"); rec.Header().Get(HTTPReplayedHeader) != "true" || rec.Body.String() != `{"for":"alice"}` {
+				t.Errorf("alice retry: replayed %q body %q; want her replay", rec.Header().Get(HTTPReplayedHeader), rec.Body.String())
+			}
+			if rec := doIdemAs(h, "bob", http.MethodPost, "/orders", "k"); rec.Header().Get(HTTPReplayedHeader) != "" || rec.Body.String() != `{"for":"bob"}` {
+				t.Errorf("bob: replayed %q body %q; want his own fresh response", rec.Header().Get(HTTPReplayedHeader), rec.Body.String())
+			}
+			if calls["alice"] != 1 || calls["bob"] != 1 {
+				t.Errorf("handler calls = %v; want alice:1 bob:1", calls)
+			}
+		})
+	}
+}
 
 // grpcRawCodecName is the name we register grpcRawCodec under. Unique
 // to avoid colliding with the global proto codec the gRPC import installs.
@@ -315,15 +517,15 @@ func TestUnaryServerInterceptor_ZeroTTLMeansNoExpiry(t *testing.T) {
 	}
 }
 
-// TestUnaryServerInterceptor_TransientCodeReleasesKey is the #1672
-// regression test for the gRPC side. A handler that returns a transient
+// TestUnaryServerInterceptor_TransientCodeReleasesKey is the regression
+// test for the gRPC side. A handler that returns a transient
 // status code (Internal / Unavailable / DeadlineExceeded /
 // ResourceExhausted / Aborted — analogous to HTTP 5xx) MUST release the
 // key so a same-key retry within the TTL re-executes the handler. Before
 // the fix the interceptor returned the handler result without inspecting
 // the status, leaving the key marked and burning it for the full TTL
-// (asymmetric with the HTTP + consumer paths). Aborted was added by
-// issue #3307 (gRPC's tx-conflict / serialization-failure code: the
+// (asymmetric with the HTTP + consumer paths). Aborted was added later
+// (gRPC's tx-conflict / serialization-failure code: the
 // operation did NOT complete and IS retriable). The interceptor is
 // driven directly here (no bufconn) so the handler error code is
 // controllable.
@@ -377,7 +579,7 @@ func TestUnaryServerInterceptor_TransientCodeReleasesKey(t *testing.T) {
 // analogous to HTTP 4xx) leaves the key RECORDED — retrying the same bad
 // request is pointless, so the key is cached like a 2xx/4xx HTTP result.
 // Over a TwoPhaseStore the same-key retry of a principal-bound call gets
-// the recorded status replayed (#5430, #5559); over a legacy store it
+// the recorded status replayed; over a legacy store it
 // gets AlreadyExists. Either way the handler is not re-invoked.
 func TestUnaryServerInterceptor_NonTransientCodeKeepsKey(t *testing.T) {
 	t.Run("two-phase MemoryStore", func(t *testing.T) {
@@ -398,7 +600,7 @@ func testNonTransientCodeKeepsKey(t *testing.T, store lenStore, wantRetry codes.
 		return nil, status.Error(codes.InvalidArgument, "bad input")
 	}
 	// The end-user scope token makes the key principal-bound, so the
-	// two-phase retry is replayed (#5559).
+	// two-phase retry is replayed.
 	ctx := metadata.NewIncomingContext(context.Background(), boundMD("bad-input-key"))
 	info := &grpc.UnaryServerInfo{FullMethod: idemFullMethod}
 
@@ -420,7 +622,7 @@ func testNonTransientCodeKeepsKey(t *testing.T, store lenStore, wantRetry codes.
 }
 
 // TestUnaryServerInterceptor_AbortedReleasesKey is the focused regression
-// test for issue #3307: a gRPC handler wrapping a DB transaction that returns
+// test: a gRPC handler wrapping a DB transaction that returns
 // codes.Aborted on a serialization conflict (gRPC's documented
 // transaction-conflict code — "the operation was aborted", it did NOT commit)
 // MUST release the idempotency key. Before the fix isTransientCode omitted
@@ -786,7 +988,7 @@ func TestStreamServerInterceptor_NonTransientCodeKeepsKey(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// Principal-scoping tests (sec-pass-3 #16 — gRPC equivalent of HTTP fix)
+// Principal-scoping tests (sec-pass-3 — gRPC equivalent of HTTP fix)
 // ---------------------------------------------------------------------------
 
 // TestUnaryServerInterceptor_PrincipalScoped_CrossCallerIsolation asserts
@@ -974,11 +1176,11 @@ func TestStreamServerInterceptor_PrincipalScoped_NoCallerUsesRawKey(t *testing.T
 }
 
 // ---------------------------------------------------------------------------
-// #2869 — gRPC idempotency interceptors leak dedup key on handler PANIC
+// gRPC idempotency interceptors leak dedup key on handler PANIC
 // ---------------------------------------------------------------------------
 
-// TestUnaryServerInterceptor_PanicReleasesKey is the RED-before-GREEN test for
-// issue #2869. Before the fix, a handler PANIC in UnaryServerInterceptor
+// TestUnaryServerInterceptor_PanicReleasesKey is the RED-before-GREEN test
+// Before the fix, a handler PANIC in UnaryServerInterceptor
 // unwound past the transient-release code, leaving the key marked for the full
 // TTL. A same-key retry then received codes.AlreadyExists — silent request
 // loss. The fix wraps the handler invocation in a closure with a
@@ -1031,7 +1233,7 @@ func TestUnaryServerInterceptor_PanicReleasesKey(t *testing.T) {
 }
 
 // TestStreamServerInterceptor_PanicReleasesKey is the streaming analogue of
-// TestUnaryServerInterceptor_PanicReleasesKey (issue #2869). A stream handler
+// TestUnaryServerInterceptor_PanicReleasesKey. A stream handler
 // PANIC must release the idempotency key so a same-key retry can re-open the
 // stream, and the interceptor must re-panic so the outer RecoveryInterceptor
 // converts it to codes.Internal.
@@ -1084,11 +1286,11 @@ func TestStreamServerInterceptor_PanicReleasesKey(t *testing.T) {
 var _ grpc.StreamServerInterceptor = StreamServerInterceptor(NewMemoryStore(), time.Hour)
 
 // ---------------------------------------------------------------------------
-// #2440 (idem-grpc-02): GRPCUnaryClientInterceptor must UPSERT not APPEND
+// GRPCUnaryClientInterceptor must UPSERT not APPEND
 // ---------------------------------------------------------------------------
 
 // TestGRPCUnaryClientInterceptor_UpsertNotAppend is the RED-before-GREEN test
-// for issue #2440. Before the fix, the client interceptor used
+// Before the fix, the client interceptor used
 // metadata.AppendToOutgoingContext which appends a NEW value to the
 // idempotency-key metadata slice. If a prior interceptor or calling code had
 // already set idempotency-key in the outgoing context, the server would read
@@ -1152,11 +1354,11 @@ func TestGRPCUnaryClientInterceptor_UpsertPreservesOtherKeys(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// #2457 (sec-idem-grpc-01): first-non-empty value extraction for dedup guard
+// First-non-empty value extraction for dedup guard
 // ---------------------------------------------------------------------------
 
 // TestUnaryServerInterceptor_MultiValueEmptyFirst is the RED-before-GREEN test
-// for issue #2457. The server interceptor checks `values[0] == ""` as the
+// The server interceptor checks `values[0] == ""` as the
 // pass-through guard. When a gRPC client (or gateway) sends
 // idempotency-key: ["", "real-key"], values[0] is "" and the guard passes
 // through the RPC without dedup — a same-key retry then re-executes the
@@ -1203,7 +1405,7 @@ func TestUnaryServerInterceptor_MultiValueEmptyFirst(t *testing.T) {
 }
 
 // TestStreamServerInterceptor_MultiValueEmptyFirst is the stream analogue of
-// TestUnaryServerInterceptor_MultiValueEmptyFirst (#2457). The stream interceptor
+// TestUnaryServerInterceptor_MultiValueEmptyFirst. The stream interceptor
 // has the same `values[0] == ""` guard at line 202 of grpc.go, and must be
 // fixed identically.
 func TestStreamServerInterceptor_MultiValueEmptyFirst(t *testing.T) {
@@ -1239,11 +1441,11 @@ func TestStreamServerInterceptor_MultiValueEmptyFirst(t *testing.T) {
 }
 
 // =============================================================================
-// #2825 — UnaryServerInterceptor / StreamServerInterceptor nil-Store must panic
+// UnaryServerInterceptor / StreamServerInterceptor nil-Store must panic
 // =============================================================================
 
 // TestUnaryServerInterceptor_NilStorePanics pins the fail-fast contract for
-// issue #2825: passing a nil Store to UnaryServerInterceptor must panic
+// passing a nil Store to UnaryServerInterceptor must panic
 // immediately at construction time, not defer a nil-dereference to the first
 // incoming RPC. The pattern is consistent with uploads.NewHandler which also
 // fails fast on nil Storage.
@@ -1263,7 +1465,7 @@ func TestUnaryServerInterceptor_NilStorePanics(t *testing.T) {
 }
 
 // TestStreamServerInterceptor_NilStorePanics pins the fail-fast contract for
-// issue #2825: passing a nil Store to StreamServerInterceptor must panic
+// passing a nil Store to StreamServerInterceptor must panic
 // immediately at construction time, not defer a nil-dereference to the first
 // incoming stream.
 func TestStreamServerInterceptor_NilStorePanics(t *testing.T) {

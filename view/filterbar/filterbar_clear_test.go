@@ -99,7 +99,7 @@ func TestFilterBar_NoClearLinkWithoutAction(t *testing.T) {
 
 // TestFilterBar_ClearHrefSanitised pins security parity with the form
 // action: a javascript: Action is neutralised to "#" on the Clear href too
-// (the same safeHref allow-list — issue #1086 family).
+// (the same safeHref allow-list).
 func TestFilterBar_ClearHrefSanitised(t *testing.T) {
 	t.Parallel()
 	node := FilterBar(FilterBarOpts{

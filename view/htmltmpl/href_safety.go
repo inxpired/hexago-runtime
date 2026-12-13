@@ -46,7 +46,7 @@ import (
 
 // safeHref returns href unchanged when its scheme is safe or unknown, and
 // returns [urlsafe.Placeholder] ("#") when the scheme is known-dangerous (or
-// when the input contains an ASCII control character — issue #1793 hardening).
+// when the input contains an ASCII control character).
 //
 // Delegates to [urlsafe.SanitizeHref], which also strips leading whitespace
 // and rejects control characters before the scheme-prefix match.
@@ -71,7 +71,7 @@ func safeHref(href string) string {
 // seo (isAbsoluteURL) — that package already documents the
 // absolute-or-nothing contract for CanonicalLink/OGMetaWithURL, which
 // renderPageMeta's Canonical/og:url blocks mirror so a project's own HTML
-// shell enforces the same policy as the seo package (issue #3934). Kept as
+// shell enforces the same policy as the seo package. Kept as
 // a duplicate rather than an import so view/htmltmpl does not pick
 // up a dependency edge on seo for one four-line predicate — the
 // same "leaf package" rationale eventbus and intersvcauth
@@ -90,15 +90,15 @@ func isAbsoluteURL(raw string) bool {
 // Delegates to [urlsafe.SanitizeSrcset], the single shared srcset sanitiser
 // for every view builder (htmltmpl here, rotator's Section.Attrs
 // loop). Consolidating the tokenise-and-scheme-block logic there keeps the two
-// builders from drifting apart (issues #3182, #3243). The parsing rule and the
-// #2949 always-tokenise design note live on urlsafe.SanitizeSrcset.
+// builders from drifting apart. The parsing rule and the
+// always-tokenise design note live on urlsafe.SanitizeSrcset.
 func safeSrcset(srcset string) string {
 	return urlsafe.SanitizeSrcset(srcset)
 }
 
 // safeAttrName reports whether name is safe to emit verbatim into HTML
 // attribute-name position. It is the second half of the writeAttr
-// chokepoint (issue #1082): writeAttr HTML-escapes the attribute *value*,
+// chokepoint: writeAttr HTML-escapes the attribute *value*,
 // but the attribute *name* is written verbatim — a hostile Attrs map key
 // like `onclick="alert(1)" data-x` or `x" onload="alert(1)` would break
 // out of name-position into a live event handler (stored XSS) on every
@@ -118,13 +118,13 @@ func safeSrcset(srcset string) string {
 // defence-in-depth. Any name containing one of those — or that is empty —
 // is rejected wholesale; the renderer (writeExtraAttrs) drops the key
 // rather than partially rewriting it (a partial rewrite would mask the
-// caller bug). Every breakout payload necessarily contains whitespace or
-// a quote or `=`, so this neutralises the #1082 vector without false
+// caller bug). Every breakout payload necessarily contains whitespace or a
+// quote or `=`, so this neutralises the breakout vector without false
 // positives on the legitimate directive-attribute names.
 //
 // Additionally, attribute names matching the HTML intrinsic event-handler
 // pattern — "on" followed by at least one ASCII letter (case-insensitive),
-// e.g. onclick, onerror, onload, onmouseover — are rejected (issue #2971).
+// e.g. onclick, onerror, onload, onmouseover — are rejected.
 // These are syntactically valid attribute names (no breakout chars) but they
 // execute JavaScript in the browser. Blocking them at the name-validation
 // layer is the correct defence-in-depth: even if an attacker can supply a
@@ -132,8 +132,7 @@ func safeSrcset(srcset string) string {
 // as JS. Note that Alpine `@click` and `v-on:click` are unaffected — they
 // begin with `@` / `v-on:`, not with `on`.
 //
-// The following attribute names are outright-blocked regardless of value
-// (issue #3095):
+// The following attribute names are outright-blocked regardless of value:
 //
 //   - srcdoc    — raw-HTML injection sink for <iframe> elements; no
 //     legitimate use exists through this Attrs path (the IR has no <iframe>
@@ -143,7 +142,7 @@ func safeSrcset(srcset string) string {
 //     Form.Action safeHref guard.
 //
 // Additionally, the hx-on family of attributes is blocked in the dynamic
-// Attrs path (issue #3197). htmx evaluates hx-on:* / hx-on::* / hx-on-*
+// Attrs path. htmx evaluates hx-on:* / hx-on::* / hx-on-*
 // values as JavaScript, making them an active XSS sink when set via a
 // caller-controlled Attrs map. The only supported path for hx-on handlers
 // is the typed HTMXBehavior.On field, which is framework / trusted-author-
@@ -153,7 +152,7 @@ func safeSrcset(srcset string) string {
 //   - hx-on::<event>   — htmx shorthand double-colon form (e.g. hx-on::after-request)
 //   - hx-on-<event>    — legacy dash form (e.g. hx-on-click), deprecated in htmx 2.x
 //
-// hx-vars / data-hx-vars is likewise blocked at the name layer (issue #3226).
+// hx-vars / data-hx-vars is likewise blocked at the name layer.
 // It is htmx's deprecated predecessor to hx-vals and evaluates its ENTIRE
 // value as a JavaScript expression with no "js:" gate, so — unlike hx-vals,
 // whose JSON value is merely neutralised — there is no safe value to emit and
@@ -175,23 +174,23 @@ func safeAttrName(name string) bool {
 	if name == "" {
 		return false
 	}
-	// #2971: block intrinsic event-handler attribute names (on[a-zA-Z]+).
+	// block intrinsic event-handler attribute names (on[a-zA-Z]+).
 	// All HTML event handler content attributes start with the two-byte
 	// prefix "on" followed by at least one ASCII letter. This covers every
 	// current and future on* handler without an exhaustive list.
 	if isEventHandlerAttrName(name) {
 		return false
 	}
-	// #3095: block attribute names that are dangerous regardless of value.
+	// block attribute names that are dangerous regardless of value.
 	if isDangerousAttrName(name) {
 		return false
 	}
-	// #3197: block the hx-on family — htmx evaluates these values as JS.
+	// block the hx-on family — htmx evaluates these values as JS.
 	// The only supported hx-on path is the typed HTMXBehavior.On field.
 	if isHTMXOnAttrName(name) {
 		return false
 	}
-	// #3226: block hx-vars / data-hx-vars — htmx's deprecated predecessor
+	// block hx-vars / data-hx-vars — htmx's deprecated predecessor
 	// to hx-vals evaluates its ENTIRE value as a JavaScript expression with
 	// no "js:" gate, so no caller-supplied value is ever safe. Unlike hx-vals
 	// (a JSON value neutralised to "{}") there is no legitimate typed path and
@@ -218,7 +217,7 @@ func safeAttrName(name string) bool {
 // insensitive) followed by at least one ASCII letter. Examples: onclick,
 // onerror, ONCLICK, OnLoad. The check is prefix+suffix-letter only — it
 // does not enumerate the ~100+ known handlers, so it covers both current
-// and future on* attributes (issue #2971).
+// and future on* attributes.
 func isEventHandlerAttrName(name string) bool {
 	if len(name) < 3 {
 		return false
@@ -234,7 +233,7 @@ func isEventHandlerAttrName(name string) bool {
 }
 
 // isDangerousAttrName reports whether name is an attribute that must be
-// blocked in the dynamic Attrs path regardless of its value (issue #3095).
+// blocked in the dynamic Attrs path regardless of its value.
 // The check is case-insensitive because HTML attribute names are
 // case-insensitive.
 //
@@ -254,7 +253,7 @@ func isDangerousAttrName(name string) bool {
 }
 
 // isHTMXOnAttrName reports whether name belongs to the hx-on family of
-// event-handler attributes that htmx evaluates as JavaScript (issue #3197).
+// event-handler attributes that htmx evaluates as JavaScript.
 // Three forms are matched (case-insensitive), optionally prefixed with "data-":
 //
 //   - "hx-on:"  prefix  — standard htmx 2.x colon form  (hx-on:click, hx-on:htmx:after-request)
@@ -301,7 +300,7 @@ func isHTMXOnAttrName(name string) bool {
 }
 
 // isHTMXJSValSinkAttrName reports whether name is one of the htmx attributes
-// whose value is evaluated as JavaScript when prefixed with "js:" (issue #3221).
+// whose value is evaluated as JavaScript when prefixed with "js:".
 //
 // Affected attributes:
 //
@@ -325,7 +324,7 @@ func isHTMXJSValSinkAttrName(name string) bool {
 // isHTMXTriggerAttrName reports whether name is the hx-trigger attribute
 // (or its data-hx-trigger variant). The hx-trigger value can contain
 // bracketed filter expressions of the form "eventName[jsExpression]" where
-// jsExpression is evaluated as JavaScript (issue #3221). This is a distinct
+// jsExpression is evaluated as JavaScript. This is a distinct
 // JS sink from hx-vals/hx-headers (which use a "js:" prefix) — hx-trigger
 // uses a "name[expr]" syntax.
 //
@@ -337,7 +336,7 @@ func isHTMXTriggerAttrName(name string) bool {
 }
 
 // isHTMXVarsAttrName reports whether name is hx-vars (or its data-hx-vars
-// variant), htmx's DEPRECATED predecessor to hx-vals (issue #3226). Unlike
+// variant), htmx's DEPRECATED predecessor to hx-vals. Unlike
 // hx-vals — whose value is only JS-evaluated when it carries a "js:" prefix —
 // hx-vars evaluates its ENTIRE value as a JavaScript expression with no prefix
 // gate. Because no caller value is ever safe and there is no typed
@@ -355,7 +354,7 @@ func isHTMXVarsAttrName(name string) bool {
 // isHTMXRequestAttrName reports whether name is hx-request (or its
 // data-hx-request variant). htmx evaluates an hx-request value that begins
 // with a "js:" prefix as a JavaScript expression producing the per-request
-// config object (issue #3226) — the same "js:" convention as hx-vals /
+// config object — the same "js:" convention as hx-vals /
 // hx-headers. A non-"js:" value is a plain JSON config object and is safe, so
 // (unlike hx-vars) hx-request is value-sanitised through
 // sanitiseHTMXJSValSinkValue rather than blocked at the name layer.
@@ -371,7 +370,7 @@ func isHTMXRequestAttrName(name string) bool {
 // sanitiseHTMXJSValSinkValue neutralises a JS-prefixed value in an hx-vals or
 // hx-headers attribute. htmx evaluates values beginning with either "js:" OR
 // "javascript:" as JavaScript expressions — both are XSS sinks when the value
-// is caller-controlled (issue #3221).
+// is caller-controlled.
 //
 // Sanitisation rule:
 //   - Trim leading ASCII whitespace.
@@ -385,14 +384,14 @@ func isHTMXRequestAttrName(name string) bool {
 // maybeEval function. The prior implementation only checked the 3-char "js:"
 // prefix; a value beginning with "javascript:" (starts "jav") bypassed the
 // guard and was emitted verbatim — a stored XSS vector via
-// Attrs["hx-vals"]="javascript:alert(document.cookie)" (issue #3221 gap,
-// adversarial verify 2026-06-25).
+// Attrs["hx-vals"]="javascript:alert(document.cookie)" (the reported gap,
+// found by adversarial verify 2026-06-25).
 //
 // The empty-object sentinel is chosen over "#" (the safeHref sentinel) because
 // hx-vals / hx-headers expect a JSON / JS-object shape; "#" would produce a
 // parse error at runtime and silently break the caller's request.
 //
-// #3295: the leading-edge trim strips Unicode whitespace AND Cf-category
+// the leading-edge trim strips Unicode whitespace AND Cf-category
 // format/zero-width runes (U+FEFF BOM, U+200B ZWSP, …) via
 // [urlsafe.StripSchemeBypassPrefix], not just the ASCII whitespace set. htmx's
 // maybeEval calls value.trim() before the "js:" check and JavaScript's trim()
@@ -413,7 +412,7 @@ func sanitiseHTMXJSValSinkValue(val string) string {
 // sanitiseHTMXTriggerValue neutralises a bracketed JS-filter expression in an
 // hx-trigger value. htmx supports the syntax "eventName[jsExpr]" where
 // jsExpr is evaluated as JavaScript to conditionally gate the trigger — a JS
-// evaluation sink when the value is caller-controlled (issue #3221).
+// evaluation sink when the value is caller-controlled.
 //
 // Sanitisation rule: strip every "[...]" segment from each comma-separated
 // event specification in the value. The event name and modifier keywords
@@ -433,7 +432,7 @@ func sanitiseHTMXJSValSinkValue(val string) string {
 // The split is bracket-aware: commas inside a "[...]" are not treated as event
 // separators. This prevents a comma inside a filter expression (e.g.
 // click[fn('a,b')]) from being split mid-bracket and leaving a mangled stray
-// "]" in the output (issue #3221 gap, adversarial verify 2026-06-25).
+// "]" in the output (found by adversarial verify 2026-06-25).
 func sanitiseHTMXTriggerValue(val string) string {
 	if !strings.ContainsRune(val, '[') {
 		return val
@@ -519,14 +518,14 @@ func stripTriggerFilterBrackets(spec string) string {
 
 // isURLBearingAttrName reports whether name is an attribute whose value
 // carries a URL and must therefore be routed through safeHref when it
-// appears in a dynamic Attrs map (issues #3095, #3102). The check is
+// appears in a dynamic Attrs map. The check is
 // case-insensitive (HTML attribute names are case-insensitive).
 //
 // These names pass safeAttrName (they are syntactically valid); instead
 // writeExtraAttrs applies safeHref to the value before emission.
 //
-// The full set covered (issue #3102 broadening for defence-in-depth, issue
-// #2836 htmx Attrs bypass vector):
+// The full set covered (broadened for defence-in-depth, and for the htmx
+// Attrs bypass vector):
 //
 //   - href         — standard hyperlink / anchor target
 //   - src          — image / script / iframe / embed source
@@ -545,7 +544,7 @@ func stripTriggerFilterBrackets(spec string) string {
 // (the IR has no <video>, <object>, <applet>, or navigable-SVG node types).
 // They are listed here so that a future node addition or caller-supplied Attrs
 // use cannot silently open a javascript:/data: injection vector. Live XSS
-// impact today is low (see issue #3102 adversarial-verify note), but
+// impact today is low (see the adversarial-verify note), but
 // completeness prevents future regressions.
 //
 // The htmx URL-bearing attributes (hx-get, hx-post, hx-put, hx-delete,
@@ -555,11 +554,11 @@ func stripTriggerFilterBrackets(spec string) string {
 // the typed HTMXBehavior path (writeHTMXAttrs) already routes Get/Post/Put/
 // Delete/PushURL through safeHref. The Attrs path must provide the same
 // guarantee so that a javascript: value injected via Attrs["hx-get"] is
-// neutralised rather than rendered verbatim (issue #2836 bypass vector).
+// neutralised rather than rendered verbatim (the htmx bypass vector).
 // hx-patch is included for completeness even though HTMXBehavior has no Patch
 // field — a caller can still supply it via Attrs.
 //
-// hx-replace-url (issue #3298) is the direct sibling of hx-push-url: htmx
+// hx-replace-url is the direct sibling of hx-push-url: htmx
 // calls history.replaceState(null, "", url) after a successful swap when the
 // value is a URL, so a caller-supplied "javascript:..." value via Attrs is a
 // URL-injection sink symmetric to hx-push-url. HTMXBehavior has no ReplaceURL

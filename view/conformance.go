@@ -40,7 +40,7 @@ const (
 // balancedcardgrid.Grid() as its first child. The mobile-breakpoint value is
 // sourced from [MobileCollapseMaxWidth] so the fixture stays in sync with the
 // canonical constant — no hand-typed 767.98 literal appears in this file.
-// Used by the balancedcardgrid conformance fixtures. Closes #1147.
+// Used by the balancedcardgrid conformance fixtures.
 func balancedcardgridScopedCSS() string {
 	return "<style>\n" +
 		".balancedcardgrid-card {\n" +
@@ -182,10 +182,10 @@ func Fixtures() []Fixture {
 	// must reference [MobileCollapseMaxWidth] rather than a hardcoded 767.98
 	// literal (enforced by TestNoHandTyped767_98InEmissionCode). magazinesplitrow,
 	// rotator, and testimonialspotlight fixtures close the Wave-4 conformance
-	// gap (#932, #942, #953). modalFixtures, datalistFixtures, and avatarFixtures
-	// close the Wave-6 conformance gap (#778, #1043). alternatingrowsFixtures
-	// closes the #1115 conformance gap for the alternatingrows package.
-	// balancedcardgridFixtures closes the #1147 mobile-collapse gap.
+	// gap. modalFixtures, datalistFixtures, and avatarFixtures
+	// close the Wave-6 conformance gap. alternatingrowsFixtures
+	// closes the conformance gap for the alternatingrows package.
+	// balancedcardgridFixtures closes the mobile-collapse gap.
 	//
 	// Pagination / FilterBar / EmptyState / LoadingState fixtures are NOT here:
 	// those four were demoted out of the IR to Tier-2 builders (IR-tier tidy-up
@@ -254,7 +254,7 @@ func coreFixtures() []Fixture {
 			Want: `<div id="books">x</div>`,
 		},
 		{
-			// Closes #3331. Fragment.Attrs is the escape hatch on the
+			// Fragment.Attrs is the escape hatch on the
 			// wrapping <div>: the htmx list-swap target carries aria-live
 			// so screen readers announce create/update/delete list
 			// refreshes (WCAG 4.1.3). An id key in Attrs is deduped
@@ -315,7 +315,7 @@ func coreFixtures() []Fixture {
 			Want: `<div><table class="entity-table w-full divide-y divide-zinc-200 text-sm"><thead><tr><th scope="col">A</th><th scope="col">B</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr><tr><td>3</td><td>4</td></tr></tbody></table></div>`,
 		},
 		{
-			// Issue #625: bare Link renders without any class attribute.
+			// bare Link renders without any class attribute.
 			// Callers opt in to the canonical inline-anchor styling via
 			// view.LinkClass(); the default <a> is unstyled.
 			Name: "Link plain",
@@ -324,7 +324,7 @@ func coreFixtures() []Fixture {
 			Want: `<div><a href="/books">All books</a></div>`,
 		},
 		{
-			// Issue #625: bare Link with HTMX attrs renders without a class.
+			// bare Link with HTMX attrs renders without a class.
 			Name: "Link htmx",
 			Mode: ModeFragment,
 			Node: Fragment{Children: []Node{
@@ -417,14 +417,14 @@ func coreFixtures() []Fixture {
 			}},
 			// value="true" is emitted so the handler's r.FormValue(field)=="true" decode
 			// reads a checked checkbox correctly. Without it the browser submits field=on
-			// (HTML default), which the handler reads as false. Closes #1421.
+			// (HTML default), which the handler reads as false.
 			//
 			// The checkbox uses its own default-class trio (block-level flex
 			// wrapper + native-sized inline input + non-block label span)
 			// so it renders as a checkbox row on its own line, not a
 			// full-width bordered box stacked on top of the label, and does
-			// not collide with a trailing Submit button. Closes #1485 (CSS
-			// half); block-clear via `flex` instead of `inline-flex` (UX-B).
+			// not collide with a trailing Submit button. Block-clear via
+			// `flex` instead of `inline-flex` (UX-B).
 			Want: `<div><label class="field flex items-center gap-2"><input type="checkbox" name="active" value="true" checked class="field-checkbox inline-block align-middle h-4 w-4 rounded border-zinc-300 text-primary-600 mr-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"><span class="field-label text-sm font-medium text-zinc-700 dark:text-zinc-300">Active</span></label></div>`,
 		},
 		{
@@ -436,7 +436,7 @@ func coreFixtures() []Fixture {
 			// FieldSearch renders <input type="search"> — the browser's
 			// native search box (with a clear button). Otherwise identical
 			// to FieldText: same field-input semantic hook, same label
-			// wrapper, full placeholder/value support. Closes #1839.
+			// wrapper, full placeholder/value support.
 			Want: `<div><label class="field block"><span class="field-label block text-sm font-medium text-zinc-700 dark:text-zinc-300">Search</span><input type="search" name="q" placeholder="Find…" class="field-input block w-full rounded-lg border border-zinc-500 dark:border-zinc-400 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-500 dark:placeholder:text-zinc-400 px-3 py-2 text-sm shadow-sm focus-visible:border-primary-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 transition-colors duration-150"></label></div>`,
 		},
 		{
@@ -448,7 +448,7 @@ func coreFixtures() []Fixture {
 			// FieldRange renders <input type="range"> with the Min/Max/Step
 			// bounds and an initial Value (the thumb position). Range carries
 			// no placeholder. Same label wrapper + field-input hook as the
-			// other inputs. Closes #1839.
+			// other inputs.
 			Want: `<div><label class="field block"><span class="field-label block text-sm font-medium text-zinc-700 dark:text-zinc-300">Size</span><input type="range" name="size" value="5" min="0" max="10" step="1" class="field-input block w-full rounded-lg border border-zinc-500 dark:border-zinc-400 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-500 dark:placeholder:text-zinc-400 px-3 py-2 text-sm shadow-sm focus-visible:border-primary-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 transition-colors duration-150"></label></div>`,
 		},
 		{
@@ -465,7 +465,7 @@ func coreFixtures() []Fixture {
 			// all sharing the Field.Name so the browser enforces mutual
 			// exclusion. The group Label is the <legend> (the WCAG-correct
 			// group label for a radio set); the option whose Value equals
-			// Field.Value is pre-checked. Closes #1839.
+			// Field.Value is pre-checked.
 			Want: `<div><fieldset class="field border-0 p-0 m-0 inline-flex flex-wrap gap-3"><legend class="field-label block text-sm font-medium text-zinc-700 dark:text-zinc-300">Plan</legend><label class="inline-flex items-center gap-1.5 cursor-pointer text-sm text-zinc-700 dark:text-zinc-300"><input type="radio" name="plan" value="free" class="h-4 w-4 border-zinc-300 text-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"><span class="field-label text-sm font-medium text-zinc-700 dark:text-zinc-300">Free</span></label><label class="inline-flex items-center gap-1.5 cursor-pointer text-sm text-zinc-700 dark:text-zinc-300"><input type="radio" name="plan" value="pro" checked class="h-4 w-4 border-zinc-300 text-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"><span class="field-label text-sm font-medium text-zinc-700 dark:text-zinc-300">Pro</span></label></fieldset></div>`,
 		},
 		{
@@ -527,7 +527,7 @@ func coreFixtures() []Fixture {
 			Want: `<div><script>console.log('hello');</script></div>`,
 		},
 		{
-			// Closes #2646. Nonce emits nonce="..." after crossorigin,
+			// Nonce emits nonce="..." after crossorigin,
 			// enabling per-request CSP nonce-based tightening. The value
 			// is HTML-escaped for the double-quoted attribute context.
 			Name: "Script with Nonce emits nonce attribute",
@@ -538,8 +538,8 @@ func coreFixtures() []Fixture {
 			Want: `<div><script nonce="abc123==">init();</script></div>`,
 		},
 		{
-			// Closes #2646. Nonce on an external script (Src path).
-			// The viewport fallback (#2685) injects <meta name="viewport">
+			// Nonce on an external script (Src path).
+			// The viewport fallback injects <meta name="viewport">
 			// after Page.Head scripts when PageMeta is nil.
 			Name: "Script external with Nonce",
 			Mode: ModePage,
@@ -634,7 +634,7 @@ func coreFixtures() []Fixture {
 			Want: `<div><select name="status" class="field-select block w-full rounded-lg border border-zinc-500 dark:border-zinc-400 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 px-3 py-2 pr-9 text-sm shadow-sm appearance-none focus-visible:border-primary-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 transition-colors duration-150 form-select"><option value="all">All</option><option value="submitted" selected>Submitted</option><option value="paid">Paid</option></select></div>`,
 		},
 		{
-			// Select with AriaLabel — WCAG 4.1.2 regression fixture (closes #1166).
+			// Select with AriaLabel — WCAG 4.1.2 regression fixture.
 			// A standalone <select> without an enclosing <label> must have an
 			// aria-label so AT can announce the control's purpose.
 			Name: "Select with AriaLabel",
@@ -654,7 +654,7 @@ func coreFixtures() []Fixture {
 		},
 		{
 			// Select with AriaLabelledBy — references an external visible label
-			// by id (WCAG 4.1.2 id-pairing pattern; closes #1166).
+			// by id (WCAG 4.1.2 id-pairing pattern).
 			// AriaLabelledBy is used when AriaLabel is empty.
 			Name: "Select with AriaLabelledBy",
 			Mode: ModeFragment,
@@ -696,7 +696,7 @@ func coreFixtures() []Fixture {
 			Want: `<div><label class="field block"><span class="field-label block text-sm font-medium text-zinc-700 dark:text-zinc-300">Avatar<span aria-hidden="true" class="ml-0.5 text-red-500">*</span><span class="sr-only"> (required)</span></span><input type="file" name="avatar" required class="field-input block w-full rounded-lg border border-zinc-500 dark:border-zinc-400 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-500 dark:placeholder:text-zinc-400 px-3 py-2 text-sm shadow-sm focus-visible:border-primary-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 transition-colors duration-150" aria-required="true"></label></div>`,
 		},
 		{
-			// Closes #2698. Accept emits accept="..." on <input type="file">
+			// Accept emits accept="..." on <input type="file">
 			// so the native file picker shows only matching files.
 			Name: "Field file with Accept image/*",
 			Mode: ModeFragment,
@@ -706,7 +706,7 @@ func coreFixtures() []Fixture {
 			Want: `<div><label class="field block"><span class="field-label block text-sm font-medium text-zinc-700 dark:text-zinc-300">Photo</span><input type="file" name="photo" accept="image/*" class="field-input block w-full rounded-lg border border-zinc-500 dark:border-zinc-400 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-500 dark:placeholder:text-zinc-400 px-3 py-2 text-sm shadow-sm focus-visible:border-primary-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 transition-colors duration-150"></label></div>`,
 		},
 		{
-			// Closes #2698. Multiple Accept values with extension filter.
+			// Multiple Accept values with extension filter.
 			Name: "Field file with Accept extension list",
 			Mode: ModeFragment,
 			Node: Fragment{Children: []Node{
@@ -819,7 +819,7 @@ func coreFixtures() []Fixture {
 			Want: `<div><p class="muted">x</p></div>`,
 		},
 		{
-			// Closes #485. <p> may legitimately wrap <a> per HTML5
+			// <p> may legitimately wrap <a> per HTML5
 			// phrasing-content rules; before this fixture, every
 			// renderer rejected Link-as-Paragraph-child and authors
 			// hit it writing perfectly normal copy with embedded
@@ -829,7 +829,7 @@ func coreFixtures() []Fixture {
 			Node: Fragment{Children: []Node{
 				Paragraph{Children: []Node{
 					Text{Value: "© 2026 Acme. "},
-					// Issue #625: callers that want inline-anchor styling opt in
+					// callers that want inline-anchor styling opt in
 					// via LinkClass(); bare Link renders without a class attribute.
 					Link{Href: "https://github.com/acme", Label: "GitHub", Class: LinkClass()},
 					Text{Value: "."},
@@ -890,7 +890,7 @@ func coreFixtures() []Fixture {
 					},
 				},
 			}},
-			// Issue #625: Link emits only the caller's Class — no auto-injected
+			// Link emits only the caller's Class — no auto-injected
 			// Tier-2 default. "btn btn-link" renders verbatim.
 			Want: `<div><form method="POST" action="/books/1" class="form space-y-4"><label class="field block"><span class="field-label block text-sm font-medium text-zinc-700 dark:text-zinc-300">Title</span><input type="text" name="title" value="Dune" class="field-input block w-full rounded-lg border border-zinc-500 dark:border-zinc-400 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-500 dark:placeholder:text-zinc-400 px-3 py-2 text-sm shadow-sm focus-visible:border-primary-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 transition-colors duration-150"></label><button type="submit" class="btn btn-primary inline-flex items-center justify-center px-4 py-2 text-sm font-medium rounded-lg border border-primary-700 bg-transparent text-primary-700 dark:border-primary-400 dark:text-primary-400 hover:bg-primary-500/[.12] active:bg-primary-500/[.22] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2 transition-colors duration-150 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-transparent hover:text-primary-800 active:text-primary-800 disabled:hover:text-primary-700 dark:hover:text-primary-300 dark:active:text-primary-300 dark:disabled:hover:text-primary-400">Save</button><button type="button" class="btn btn-secondary inline-flex items-center justify-center px-4 py-2 text-sm font-medium rounded-lg bg-zinc-100 text-zinc-900 dark:bg-zinc-700 dark:text-zinc-100 shadow-sm hover:bg-zinc-200 dark:hover:bg-zinc-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2 transition-colors duration-150 disabled:bg-zinc-200 disabled:text-zinc-400 disabled:shadow-none disabled:cursor-not-allowed disabled:hover:bg-zinc-200 dark:disabled:bg-zinc-700 dark:disabled:text-zinc-500 dark:disabled:hover:bg-zinc-700">Reset</button><a href="/books" class="btn btn-link">Cancel</a></form></div>`,
 		},
@@ -1071,7 +1071,7 @@ func coreFixtures() []Fixture {
 		{
 			// Field.Errors renders below the input as
 			// <ul class="field-errors"><li>...</li>...</ul>. Empty
-			// Errors emits nothing — back-compat with pre-#447 callers.
+			// Errors emits nothing — back-compat with older callers.
 			Name: "Field with errors",
 			Mode: ModeFragment,
 			Node: Fragment{Children: []Node{
@@ -1087,7 +1087,7 @@ func coreFixtures() []Fixture {
 		},
 		{
 			// FieldTel emits <input type="tel"> with autocomplete="tel"
-			// for mobile numeric keyboard + WCAG SC 1.3.5. Closes #1869.
+			// for mobile numeric keyboard + WCAG SC 1.3.5.
 			Name: "Field tel input",
 			Mode: ModeFragment,
 			Node: Fragment{Children: []Node{
@@ -1101,7 +1101,7 @@ func coreFixtures() []Fixture {
 		},
 		{
 			// FieldUrl emits <input type="url"> with autocomplete="url"
-			// for browser-native URL validation + WCAG SC 1.3.5. Closes #1869.
+			// for browser-native URL validation + WCAG SC 1.3.5.
 			Name: "Field url input",
 			Mode: ModeFragment,
 			Node: Fragment{Children: []Node{
@@ -1130,7 +1130,7 @@ func coreFixtures() []Fixture {
 		{
 			// Link.AriaLabel emits aria-label="..." on the anchor.
 			// Use case: icon-only links (external-link icon, etc.).
-			// Issue #625: bare Link renders without a class attribute.
+			// bare Link renders without a class attribute.
 			Name: "Link with aria-label",
 			Mode: ModeFragment,
 			Node: Fragment{Children: []Node{
@@ -1171,8 +1171,8 @@ func coreFixtures() []Fixture {
 					Srcset: "/img/hero.jpg 1x, /img/hero@2x.jpg 2x",
 				},
 			}},
-			// Note: safeSrcset always tokenises candidates (no fast-path — issue
-			// #2949), which normalises inter-candidate whitespace. The space after
+			// Note: safeSrcset always tokenises candidates (no fast-path),
+			// which normalises inter-candidate whitespace. The space after
 			// the comma separator is consumed by TrimSpace; semantics are preserved.
 			Want: `<div><img src="/img/hero.jpg" alt="Hero" srcset="/img/hero.jpg 1x,/img/hero@2x.jpg 2x"></div>`,
 		},
@@ -1194,7 +1194,7 @@ func coreFixtures() []Fixture {
 		{
 			// Icon renders inline Lucide SVG with default size 20.
 			// aria-hidden="true" hides the decorative glyph from AT — the
-			// surrounding button/link carries the accessible name (#1916).
+			// surrounding button/link carries the accessible name.
 			Name: "Icon home default size",
 			Mode: ModeFragment,
 			Node: Fragment{Children: []Node{
@@ -1253,8 +1253,8 @@ func coreFixtures() []Fixture {
 		},
 		{
 			// PageMeta.NoFollow alone emits a robots tag with content="nofollow".
-			// Completes the NoFollow residual of issue #2656 (og:description half
-			// shipped in #2711; NoFollow companion added later).
+			// Completes the NoFollow residual (the og:description half
+			// shipped separately; NoFollow companion added later).
 			Name: "Page with PageMeta NoFollow",
 			Mode: ModePage,
 			Node: Page{
@@ -1276,10 +1276,9 @@ func coreFixtures() []Fixture {
 		},
 		{
 			// PageMeta.OGURL emits <meta property="og:url" content="..."> and
-			// routes through the #2289 safeHref guard. This fixture pins the
+			// routes through the safeHref guard. This fixture pins the
 			// og:url emission path so a second renderer backend cannot silently
 			// drop or un-sanitise OGURL while still passing the conformance suite.
-			// Closes #2769.
 			Name: "Page with PageMeta OGURL",
 			Mode: ModePage,
 			Node: Page{
@@ -1296,7 +1295,7 @@ func coreFixtures() []Fixture {
 		},
 
 		// ------------------------------------------------------------------
-		// Conformance coverage gap fixtures — closes #2699
+		// Conformance coverage gap fixtures
 		//
 		// These fixtures pin the rendered output of IR features that had
 		// unit tests (branches_test.go / renderer.go) but no byte-stable
@@ -1351,7 +1350,7 @@ func coreFixtures() []Fixture {
 		},
 		{
 			// FieldDateTimeLocal: renders <input type="datetime-local"> for
-			// date+time input without timezone. Closes #1926 gap in cross-
+			// date+time input without timezone. Pins the cross-
 			// renderer coverage.
 			Name: "Field datetime-local",
 			Mode: ModeFragment,
@@ -1363,7 +1362,7 @@ func coreFixtures() []Fixture {
 		{
 			// Field.HelperText: an optional hint paragraph rendered below the
 			// field input (and above Errors). Emitted with the field-helper-text
-			// semantic class so scaffold CSS can target it (closes #2674).
+			// semantic class so scaffold CSS can target it.
 			Name: "Field with HelperText",
 			Mode: ModeFragment,
 			Node: Fragment{Children: []Node{
@@ -1387,7 +1386,7 @@ func coreFixtures() []Fixture {
 		},
 
 		// ------------------------------------------------------------------
-		// ctastrip — Closes #823, #828
+		// ctastrip
 		// Byte-stable render fixtures for the ctastrip CTA-band primitive.
 		// IR nodes are built directly from view.* types to avoid a circular
 		// import — ctastrip.Strip() produces this exact shape.
@@ -1453,7 +1452,7 @@ func coreFixtures() []Fixture {
 		},
 
 		// ------------------------------------------------------------------
-		// iconcard — Closes #823, #828
+		// iconcard
 		// Byte-stable render fixtures for the iconcard icon-card primitive.
 		// IR nodes are built directly from view.* types to avoid a circular
 		// import — iconcard.IconCard() produces this exact shape.
@@ -1554,19 +1553,19 @@ func coreFixtures() []Fixture {
 		},
 
 		// ------------------------------------------------------------------
-		// editorialtoc — Closes #879
+		// editorialtoc
 		// Byte-stable render fixtures for the editorialtoc TOC primitive.
 		// IR nodes are built directly from editorialtoc.EditorialTOC() output
 		// shape: outer <nav class="editorialtoc">, inner <ol class="editorialtoc-list">,
 		// each item is <li class="editorialtoc-item" data-item="N">.
-		// The href-sanitisation case exercises the #824 inheritance: Link.Href
+		// The href-sanitisation case exercises the safeHref inheritance: Link.Href
 		// inside editorialtoc items passes through the same safeHref gate.
 		// ------------------------------------------------------------------
 		{
 			// editorialtoc basic: two items, no thumbnails. Verifies the <ol>
-			// (not <ul>) list tag (post-#922), the data-item attribute per <li>,
+			// (not <ul>) list tag, the data-item attribute per <li>,
 			// the default aria-label "Table of contents", and the link rendering.
-			// After #1115: first child of <nav> is the self-emitted scoped <style>.
+			// The first child of <nav> is the self-emitted scoped <style>.
 			Name: "EditorialTOC basic two items",
 			Mode: ModeFragment,
 			Node: Fragment{Children: []Node{
@@ -1609,7 +1608,7 @@ func coreFixtures() []Fixture {
 			// editorialtoc with thumbnail: one item with a hover-reveal thumb.
 			// Verifies the <div class="editorialtoc-thumb" aria-hidden="true">
 			// wrapper and the lazy-decoded <img> node inside it.
-			// After #1115: first child of <nav> is the self-emitted scoped <style>.
+			// The first child of <nav> is the self-emitted scoped <style>.
 			Name: "EditorialTOC item with thumbnail",
 			Mode: ModeFragment,
 			Node: Fragment{Children: []Node{
@@ -1649,9 +1648,9 @@ func coreFixtures() []Fixture {
 		},
 		{
 			// editorialtoc no-anim: NoAnim:true adds "editorialtoc-no-anim"
-			// (scoped token, post-#922/#881). Custom AriaLabel replaces the
+			// (scoped token). Custom AriaLabel replaces the
 			// default "Table of contents".
-			// After #1115: first child of <nav> is the self-emitted scoped <style>.
+			// The first child of <nav> is the self-emitted scoped <style>.
 			Name: "EditorialTOC no-anim with custom aria-label",
 			Mode: ModeFragment,
 			Node: Fragment{Children: []Node{
@@ -1683,21 +1682,21 @@ func coreFixtures() []Fixture {
 		},
 
 		// ------------------------------------------------------------------
-		// numberedrowlist — Closes #879
+		// numberedrowlist
 		// Byte-stable render fixtures for the numberedrowlist row-list primitive.
 		// IR nodes built from numberedrowlist.List() output shape.
-		// The javascript: href case exercises the #824 inheritance: Link.Href
+		// The javascript: href case exercises the inheritance: Link.Href
 		// inside row links passes through the safeHref gate identically.
 		// ------------------------------------------------------------------
 		{
 			// numberedrowlist basic: two rows, no tagline, no href.
-			// After #1115: scoped <style> is self-emitted.
-			// After #1150: the <style> is emitted as the first child of an
+			// The scoped <style> is self-emitted.
+			// The <style> is emitted as the first child of an
 			// outer <div> wrapper — NOT as a direct child of the <ol>.
 			// HTML5's <ol> content model permits only <li>/<script>/<template>;
 			// a <style> there is invalid markup (WCAG 4.1.2). The outer <div>
 			// carries no extra class; the "numberedrowlist" class is on the <ol>.
-			// The <ol> exposes count + position to AT (WCAG 1.3.1, #1029).
+			// The <ol> exposes count + position to AT (WCAG 1.3.1).
 			Name: "NumberedRowList basic two rows",
 			Mode: ModeFragment,
 			Node: Fragment{Children: []Node{
@@ -1752,8 +1751,8 @@ func coreFixtures() []Fixture {
 		},
 		{
 			// numberedrowlist with tagline + href: the row link is the sole
-			// child of an <li> inside the <ol> wrapper (#1029).
-			// After #1150: <style> is first child of outer <div>, not of <ol>.
+			// child of an <li> inside the <ol> wrapper.
+			// The <style> is first child of outer <div>, not of <ol>.
 			Name: "NumberedRowList with tagline and href",
 			Mode: ModeFragment,
 			Node: Fragment{Children: []Node{
@@ -1793,7 +1792,7 @@ func coreFixtures() []Fixture {
 		{
 			// numberedrowlist no-anim: NoAnim:true adds "numberedrowlist-no-anim"
 			// to the <ol> class. Custom Numeral overrides auto-numbering.
-			// After #1150: <style> is first child of outer <div>, not of <ol>.
+			// The <style> is first child of outer <div>, not of <ol>.
 			Name: "NumberedRowList no-anim with custom numerals",
 			Mode: ModeFragment,
 			Node: Fragment{Children: []Node{
@@ -1848,8 +1847,8 @@ func coreFixtures() []Fixture {
 		},
 
 		// ------------------------------------------------------------------
-		// WCAG 1.3.1 / 4.1.2 a11y contract — Closes #1016 #1022 #1028 #1025
-		// #1036 #1033. Locks: <th scope="col">, <caption>, table aria-label,
+		// WCAG 1.3.1 / 4.1.2 a11y contract.
+		// Locks: <th scope="col">, <caption>, table aria-label,
 		// aria-sort, flat-pager aria-label + custom label, form aria-label /
 		// aria-labelledby. Byte-stable so every backend stays in lockstep.
 		// ------------------------------------------------------------------
@@ -1914,17 +1913,17 @@ func coreFixtures() []Fixture {
 		},
 
 		// ------------------------------------------------------------------
-		// Cross-renderer conformance gap fixtures — closes #2769, #2801, #2832
+		// Cross-renderer conformance gap fixtures
 		//
 		// These fixtures pin three IR features that were covered by htmltmpl
 		// unit tests but had no entry in Fixtures():
-		//   - PageMeta.OGURL (#2769) — og:url + safeHref guard (moved above,
+		//   - PageMeta.OGURL — og:url + safeHref guard (moved above,
 		//     next to the other PageMeta fixtures for readability).
-		//   - Table.HeaderNodes (#2832) — rich-content <th> override.
-		//   - Select.Multiple + SelectedValues (#2801).
-		//   - FieldPassword autocomplete="current-password" default (#2801).
-		//   - FieldPassword autocomplete Attrs override (new-password) (#2801).
-		//   - FieldSelect SelectSize (#2801).
+		//   - Table.HeaderNodes — rich-content <th> override.
+		//   - Select.Multiple + SelectedValues.
+		//   - FieldPassword autocomplete="current-password" default.
+		//   - FieldPassword autocomplete Attrs override (new-password).
+		//   - FieldSelect SelectSize.
 		// A second renderer backend could pass Fixtures() while silently
 		// dropping any of these; these fixtures close that latent gap.
 		// ------------------------------------------------------------------
@@ -1934,7 +1933,7 @@ func coreFixtures() []Fixture {
 			// inner content (rich nodes, not escaped text). This fixture pins
 			// the mixed-content header case — one inline-strong + one plain text
 			// node — so that a future Templ renderer cannot pass the suite while
-			// silently falling back to Columns. Closes #2832.
+			// silently falling back to Columns.
 			Name: "Table with HeaderNodes",
 			Mode: ModeFragment,
 			Node: Fragment{Children: []Node{
@@ -1955,7 +1954,7 @@ func coreFixtures() []Fixture {
 			// <select multiple> attribute is emitted and each option whose
 			// value appears in SelectedValues carries selected. A second
 			// renderer that emits multiple but ignores SelectedValues, or
-			// vice-versa, would fail this fixture. Closes #2801.
+			// vice-versa, would fail this fixture.
 			Name: "Select multi-select with SelectedValues",
 			Mode: ModeFragment,
 			Node: Fragment{Children: []Node{
@@ -1974,10 +1973,10 @@ func coreFixtures() []Fixture {
 			Want: `<div><select name="genres" multiple class="field-select block w-full rounded-lg border border-zinc-500 dark:border-zinc-400 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 px-3 py-2 pr-9 text-sm shadow-sm appearance-none focus-visible:border-primary-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 transition-colors duration-150" aria-label="Genres"><option value="fiction" selected>Fiction</option><option value="history">History</option><option value="science" selected>Science</option></select></div>`,
 		},
 		{
-			// FieldPassword defaults to autocomplete="current-password" (#2660)
+			// FieldPassword defaults to autocomplete="current-password"
 			// so password managers can distinguish a login form from a
 			// registration form. A second renderer that hard-codes autocomplete=off
-			// or omits the attribute would fail this fixture. Closes #2801.
+			// or omits the attribute would fail this fixture.
 			Name: "Field password autocomplete current-password",
 			Mode: ModeFragment,
 			Node: Fragment{Children: []Node{
@@ -1988,7 +1987,7 @@ func coreFixtures() []Fixture {
 		{
 			// FieldPassword with Attrs["autocomplete"] override: the caller-
 			// supplied value (here "new-password" for a registration form) wins;
-			// the default "current-password" must not be emitted. Closes #2801.
+			// the default "current-password" must not be emitted.
 			Name: "Field password autocomplete override new-password",
 			Mode: ModeFragment,
 			Node: Fragment{Children: []Node{
@@ -2005,7 +2004,6 @@ func coreFixtures() []Fixture {
 			// FieldSelect with SelectSize: size="N" on the <select> element
 			// enables a listbox (N visible rows) instead of a dropdown. A second
 			// renderer that drops the size attribute would fail this fixture.
-			// Closes #2801.
 			Name: "Field select with SelectSize",
 			Mode: ModeFragment,
 			Node: Fragment{Children: []Node{
@@ -2032,7 +2030,7 @@ func coreFixtures() []Fixture {
 // They are separated from coreFixtures() because the Want strings embed the
 // full scoped CSS block, which references [MobileCollapseMaxWidth] via
 // [bentogridScopedCSS] to avoid a hard-typed 767.98 literal in emission code
-// (enforced by TestNoHandTyped767_98InEmissionCode). Closes #886.
+// (enforced by TestNoHandTyped767_98InEmissionCode).
 func bentogridFixtures() []Fixture {
 	// bgCSS is the full scoped <style> block emitted by bentogrid.BentoGrid()
 	// as its first child. Using the helper keeps the 767.98 breakpoint in one
@@ -2129,7 +2127,7 @@ func bentogridFixtures() []Fixture {
 // fixtures. They are separated from coreFixtures() because the Want strings
 // embed the full scoped CSS block, which references [MobileCollapseMaxWidth]
 // via [balancedcardgridScopedCSS] to avoid a hard-typed 767.98 literal
-// (enforced by TestNoHandTyped767_98InEmissionCode). Closes #886, #889, #1147.
+// (enforced by TestNoHandTyped767_98InEmissionCode).
 func balancedcardgridFixtures() []Fixture {
 	// bcgCSS is the full scoped <style> block emitted by balancedcardgrid.Grid()
 	// as its first child. Using the helper keeps the 767.98 breakpoint in one
@@ -2149,7 +2147,7 @@ func balancedcardgridFixtures() []Fixture {
 			// balancedcardgrid 3 cards: one row of 3 (n%3==0). Verifies the
 			// scoped <style> block (first child), outer class, row class
 			// "balancedcardgrid-row balancedcardgrid-row--1", card data-row,
-			// and mobile-collapse @media rule (closes #1147).
+			// and mobile-collapse @media rule.
 			Name: "BalancedCardGrid 3 cards one row",
 			Mode: ModeFragment,
 			Node: Fragment{Children: []Node{
@@ -2208,8 +2206,8 @@ func balancedcardgridFixtures() []Fixture {
 		{
 			// balancedcardgrid no-anim: Class:"no-anim" propagates to the outer
 			// container class. The self-emitted CSS contains the .no-anim
-			// suppression rule so the hover-lift is disabled without JavaScript
-			// (issue #889 fix). Verifies the "balancedcardgrid no-anim" class
+			// suppression rule so the hover-lift is disabled without JavaScript.
+			// Verifies the "balancedcardgrid no-anim" class
 			// on the outer div and the CSS block presence.
 			Name: "BalancedCardGrid no-anim class suppresses hover-lift",
 			Mode: ModeFragment,
@@ -2240,7 +2238,7 @@ func balancedcardgridFixtures() []Fixture {
 // emits as the first child of its <nav> element. The breakpoint value is
 // sourced from [MobileCollapseMaxWidth] so this helper stays in sync with the
 // stickyscroll package without importing it (which would be a circular dep).
-// Used by the stickyscroll conformance fixtures below. Closes #932.
+// Used by the stickyscroll conformance fixtures below.
 func stickyscrollScopedCSSStr() string {
 	return "<style>\n" +
 		"/* mobile collapse: unstick and reflow to horizontal chip strip at ≤" + MobileCollapseMaxWidth + " */\n" +
@@ -2275,7 +2273,7 @@ func stickyscrollScopedCSSStr() string {
 
 // testimonialspotlightScopedCSSStr returns the inline <style> block that
 // testimonialspotlight emits as the first child of its wrapper element. Used by
-// the testimonialspotlight conformance fixtures below. Closes #953.
+// the testimonialspotlight conformance fixtures below.
 const testimonialspotlightScopedCSSStr = "<style>\n" +
 	"/* prefers-reduced-motion: suppress entrance animation and transition */\n" +
 	"@media (prefers-reduced-motion: reduce) {\n" +
@@ -2294,7 +2292,7 @@ const testimonialspotlightScopedCSSStr = "<style>\n" +
 
 // rotatorScopedCSSStr returns the inline <style> block that rotator emits as
 // the first element inside its [data-rotator] container. Used by the rotator
-// conformance fixtures below. Closes #953.
+// conformance fixtures below.
 const rotatorScopedCSSStr = "<style>\n" +
 	"/* prefers-reduced-motion: suppress CSS opacity cross-fade and ring animation.\n" +
 	"   opacity:1 !important ensures all slides are revealed as a static list —\n" +
@@ -2328,7 +2326,7 @@ const rotatorScopedCSSStr = "<style>\n" +
 // stickyscrollFixtures returns the stickyscroll conformance fixtures.
 // IR nodes mirror what stickyscroll.StickyScroll() emits to avoid a circular
 // import — the package returns view.Section{SectionNav} with a RawHTML CSS
-// first child and a <ul> Section with <li>/<a> children. Closes #932.
+// first child and a <ul> Section with <li>/<a> children.
 //
 // The scoped CSS embeds [MobileCollapseMaxWidth] via [stickyscrollScopedCSSStr]
 // so the 767.98px literal is never hard-typed here
@@ -2366,7 +2364,7 @@ func stickyscrollFixtures() []Fixture {
 		{
 			// stickyscroll basic: two nav items, default AriaLabel "Page sections",
 			// zero scroll-margin, no ID. Pins the full <nav> → <style> → <ul> →
-			// <li>/<a> shape. Closes #932.
+			// <li>/<a> shape.
 			Name: "StickyScroll basic two items",
 			Mode: ModeFragment,
 			Node: Fragment{Children: []Node{
@@ -2397,7 +2395,7 @@ func stickyscrollFixtures() []Fixture {
 		},
 		{
 			// stickyscroll no-anim: NoAnim:true adds the stickyscroll--no-anim
-			// modifier class; custom AriaLabel replaces the default. Closes #932.
+			// modifier class; custom AriaLabel replaces the default.
 			Name: "StickyScroll no-anim with custom aria-label",
 			Mode: ModeFragment,
 			Node: Fragment{Children: []Node{
@@ -2427,7 +2425,7 @@ func stickyscrollFixtures() []Fixture {
 		{
 			// stickyscroll with scroll-margin + ID: ScrollMarginPx=80 emits
 			// data-stickyscroll-scroll-margin="80"; ID emits as the id attr on
-			// the <nav> (before Attrs in htmltmpl rendering order). Closes #932.
+			// the <nav> (before Attrs in htmltmpl rendering order).
 			Name: "StickyScroll with scroll-margin and ID",
 			Mode: ModeFragment,
 			Node: Fragment{Children: []Node{
@@ -2460,13 +2458,13 @@ func stickyscrollFixtures() []Fixture {
 
 // magazinesplitrowScopedCSSStr returns the inline <style> block that
 // magazinesplitrow.MagazineSplitRow() now self-emits as its first child.
-// After issue #1027, the package emits a prefers-reduced-motion guard and a
+// The package emits a prefers-reduced-motion guard and a
 // .no-anim / .magazinesplitrow--no-anim programmatic suppression rule.
-// After issue #1075, the package also emits the mobile-collapse @media rule
+// The package also emits the mobile-collapse @media rule
 // so consumers no longer need to supply it. This helper keeps the CSS string
 // in sync with the package without importing it (circular dep).
-// The mobile-collapse breakpoint is sourced from [MobileCollapseMaxWidth] to
-// avoid hand-typed literals (issue #827 gate).
+// The mobile-collapse breakpoint is sourced from [MobileCollapseMaxWidth]
+// to avoid hand-typed literals.
 func magazinesplitrowScopedCSSStr() string {
 	return "<style>\n" +
 		"/* Mobile collapse at ≤" + MobileCollapseMaxWidth + ": stack columns vertically, media on top.\n" +
@@ -2507,8 +2505,8 @@ func magazinesplitrowScopedCSSStr() string {
 // editorialtocScopedCSSStr returns the inline <style> block that
 // editorialtoc.EditorialTOC() now self-emits as the first child of the outer
 // <nav> element. The mobile-collapse breakpoint is sourced from
-// [MobileCollapseMaxWidth] to avoid hand-typed 767.98 literals (issue #827
-// gate: TestNoHandTyped767_98InEmissionCode). Closes issue #1115.
+// [MobileCollapseMaxWidth] to avoid hand-typed 767.98 literals (gate:
+// TestNoHandTyped767_98InEmissionCode).
 func editorialtocScopedCSSStr() string {
 	return "<style>\n" +
 		"/* Mobile collapse at ≤" + MobileCollapseMaxWidth + ": hide absolutely-positioned thumbnail overlay\n" +
@@ -2539,7 +2537,6 @@ func editorialtocScopedCSSStr() string {
 // alternatingrowsScopedCSSStr returns the inline <style> block that
 // alternatingrows.Row() now self-emits as the first child of each row element.
 // The mobile-collapse breakpoint is sourced from [MobileCollapseMaxWidth].
-// Closes issue #1115.
 func alternatingrowsScopedCSSStr() string {
 	return "<style>\n" +
 		"/* Mobile collapse at ≤" + MobileCollapseMaxWidth + ": stack media above text.\n" +
@@ -2574,7 +2571,6 @@ func alternatingrowsScopedCSSStr() string {
 // numberedrowlistScopedCSSStr returns the inline <style> block that
 // numberedrowlist.List() now self-emits as the first child of the <ol> wrapper.
 // The mobile-collapse breakpoint is sourced from [MobileCollapseMaxWidth].
-// Closes issue #1115.
 func numberedrowlistScopedCSSStr() string {
 	return "<style>\n" +
 		"/* Mobile collapse at ≤" + MobileCollapseMaxWidth + ": stack columns vertically.\n" +
@@ -2606,10 +2602,10 @@ func numberedrowlistScopedCSSStr() string {
 }
 
 // alternatingrowsFixtures returns the alternatingrows conformance fixtures.
-// After issue #1115, alternatingrows.Row() self-emits a scoped <style> block
+// alternatingrows.Row() self-emits a scoped <style> block
 // as the first child of the row wrapper, so fixtures include that CSS via
 // [alternatingrowsScopedCSSStr] to pin the full byte-stable contract.
-// Closes #1115. The mobile-collapse breakpoint references [MobileCollapseMaxWidth]
+// The mobile-collapse breakpoint references [MobileCollapseMaxWidth]
 // so no hand-typed 767.98 literal appears (enforced by
 // TestNoHandTyped767_98InEmissionCode).
 func alternatingrowsFixtures() []Fixture {
@@ -2620,7 +2616,7 @@ func alternatingrowsFixtures() []Fixture {
 			// alternatingrows basic row: media on left (flip=false), h2 title,
 			// body paragraph. Verifies the outer class "alternatingrows-row no-anim",
 			// the self-emitted scoped CSS as first child, media column class, and
-			// text column class. Closes #1115.
+			// text column class.
 			Name: "AlternatingRows basic row media-left",
 			Mode: ModeFragment,
 			Node: Fragment{Children: []Node{
@@ -2656,7 +2652,6 @@ func alternatingrowsFixtures() []Fixture {
 			// alternatingrows flipped row: Flip:true adds "alternatingrows-row--flip"
 			// to the wrapper. DOM order stays media-before-text for accessibility;
 			// the CSS visual flip is expressed through the class only.
-			// Closes #1115.
 			Name: "AlternatingRows flipped row with CTA",
 			Mode: ModeFragment,
 			Node: Fragment{Children: []Node{
@@ -2687,10 +2682,9 @@ func alternatingrowsFixtures() []Fixture {
 }
 
 // magazinesplitrowFixtures returns the magazinesplitrow conformance fixtures.
-// After issue #1027, MagazineSplitRow() now self-emits a scoped <style> block
+// MagazineSplitRow() now self-emits a scoped <style> block
 // as its first child, so the fixtures include that CSS block (via
 // [magazinesplitrowScopedCSSStr]) to pin the full byte-stable contract.
-// Closes #942, #1027.
 func magazinesplitrowFixtures() []Fixture {
 	css := magazinesplitrowScopedCSSStr()
 
@@ -2698,11 +2692,11 @@ func magazinesplitrowFixtures() []Fixture {
 		{
 			// magazinesplitrow circle-left: default MediaShape (circle), default
 			// MediaSide (left), heading level 3, prose body paragraph. Now emits
-			// the scoped <style> block as first child (issue #1027). Verifies the
+			// the scoped <style> block as first child. Verifies the
 			// outer class "magazinesplitrow magazinesplitrow--media-left", the media
 			// column class "magazinesplitrow__media magazinesplitrow__media--circle",
 			// the lazy-loaded <img>, the heading class "magazinesplitrow__heading",
-			// and the prose column class "magazinesplitrow__prose". Closes #942.
+			// and the prose column class "magazinesplitrow__prose".
 			Name: "MagazineSplitRow circle left heading body",
 			Mode: ModeFragment,
 			Node: Fragment{Children: []Node{
@@ -2710,7 +2704,7 @@ func magazinesplitrowFixtures() []Fixture {
 					Tag:   SectionDiv,
 					Class: "magazinesplitrow magazinesplitrow--media-left",
 					Children: []Node{
-						// scoped style block (first child — issue #1027)
+						// scoped style block (first child)
 						RawHTML{HTML: css},
 						// media column (left — first column in DOM)
 						Section{
@@ -2738,7 +2732,7 @@ func magazinesplitrowFixtures() []Fixture {
 			// magazinesplitrow rounded-right: MediaShape=rounded, MediaSide=right.
 			// With right-side media the prose column comes FIRST in DOM order so
 			// tab order matches visual order. Heading level 2. Now emits the scoped
-			// <style> block as first child (issue #1027). Closes #942.
+			// <style> block as first child.
 			Name: "MagazineSplitRow rounded right prose-first DOM order",
 			Mode: ModeFragment,
 			Node: Fragment{Children: []Node{
@@ -2746,7 +2740,7 @@ func magazinesplitrowFixtures() []Fixture {
 					Tag:   SectionDiv,
 					Class: "magazinesplitrow magazinesplitrow--media-right",
 					Children: []Node{
-						// scoped style block (first child — issue #1027)
+						// scoped style block (first child)
 						RawHTML{HTML: css},
 						// prose column (right-media: prose is first column in DOM)
 						Section{
@@ -2774,7 +2768,6 @@ func magazinesplitrowFixtures() []Fixture {
 			// magazinesplitrow no-anim typed field: NoAnim: true emits the
 			// "magazinesplitrow--no-anim" modifier on the outer wrapper. The
 			// scoped <style> block is also emitted as the first child.
-			// Closes #942, #1027.
 			Name: "MagazineSplitRow no-anim typed field on outer wrapper",
 			Mode: ModeFragment,
 			Node: Fragment{Children: []Node{
@@ -2807,7 +2800,7 @@ func magazinesplitrowFixtures() []Fixture {
 // The rotator package returns view.RawHTML{HTML: fullHTML} so the fixtures use
 // RawHTML directly — no circular import risk. The scoped CSS is embedded via
 // [rotatorScopedCSSStr]. Ring circumference is 2π×10 = 62.8318... formatted
-// to 4dp: "62.8319". Closes #953.
+// to 4dp: "62.8319".
 func rotatorFixtures() []Fixture {
 	css := rotatorScopedCSSStr
 
@@ -2837,10 +2830,10 @@ func rotatorFixtures() []Fixture {
 	return []Fixture{
 		{
 			// rotator single slide: one slide suppresses the dot-pagination group
-			// entirely (issue #952: a single-dot goTo(0) is a no-op; the role="group"
+			// entirely (a single-dot goTo(0) is a no-op; the role="group"
 			// container is pointless for screen readers). The scoped <style> block is
 			// emitted as the first element. Aria-label is forwarded to the container.
-			// Slide AriaLabel appears as aria-label on the slide div. Closes #953.
+			// Slide AriaLabel appears as aria-label on the slide div.
 			Name: "Rotator single slide no dots",
 			Mode: ModeFragment,
 			Node: Fragment{Children: []Node{
@@ -2858,7 +2851,6 @@ func rotatorFixtures() []Fixture {
 			// rotator two slides: two slides emit the dot-pagination group with
 			// two buttons. First slide has aria-current="true" on its dot; the second
 			// has aria-current="false". Each button carries a progress-ring SVG.
-			// Closes #953.
 			Name: "Rotator two slides with dot pagination",
 			Mode: ModeFragment,
 			Node: Fragment{Children: []Node{
@@ -2890,7 +2882,7 @@ func rotatorFixtures() []Fixture {
 			// rotator NoInlineCSS: the scoped <style> block is suppressed when
 			// NoInlineCSS is true. DurationMs=0 normalises to 8000 (the default).
 			// No AriaLabel → no aria-label attr on the container. Single slide
-			// suppresses the dot group. Closes #953.
+			// suppresses the dot group.
 			Name: "Rotator NoInlineCSS suppresses style block",
 			Mode: ModeFragment,
 			Node: Fragment{Children: []Node{
@@ -2905,7 +2897,7 @@ func rotatorFixtures() []Fixture {
 
 // testimonialspotlightFixtures returns the testimonialspotlight conformance
 // fixtures. IR nodes mirror what testimonialspotlight.Spotlight() emits — a
-// view.Section{SectionDiv} with a RawHTML CSS first child. Closes #953.
+// view.Section{SectionDiv} with a RawHTML CSS first child.
 func testimonialspotlightFixtures() []Fixture {
 	css := testimonialspotlightScopedCSSStr
 
@@ -2915,7 +2907,7 @@ func testimonialspotlightFixtures() []Fixture {
 			// The wrapper class is "testimonialspotlight-wrap
 			// testimonialspotlight-wrap--anim" (NoAnim:false is the default).
 			// Avatar emits before the attr-text block; role emits as a second <p>
-			// inside attr-text. Closes #953.
+			// inside attr-text.
 			Name: "TestimonialSpotlight full quote name role avatar",
 			Mode: ModeFragment,
 			Node: Fragment{Children: []Node{
@@ -2959,7 +2951,7 @@ func testimonialspotlightFixtures() []Fixture {
 		{
 			// testimonialspotlight no-anim: NoAnim:true changes the wrapper class
 			// to "testimonialspotlight-wrap no-anim" (drops --anim, adds no-anim).
-			// No avatar, no role — only quote + name. Closes #953.
+			// No avatar, no role — only quote + name.
 			Name: "TestimonialSpotlight no-anim quote and name only",
 			Mode: ModeFragment,
 			Node: Fragment{Children: []Node{
@@ -2999,7 +2991,6 @@ func testimonialspotlightFixtures() []Fixture {
 		{
 			// testimonialspotlight minimal: quote + name only, anim class active.
 			// No avatar and no role produces an attr block with only attr-text.
-			// Closes #953.
 			Name: "TestimonialSpotlight minimal quote and name",
 			Mode: ModeFragment,
 			Node: Fragment{Children: []Node{
@@ -3040,8 +3031,8 @@ func testimonialspotlightFixtures() []Fixture {
 }
 
 // -----------------------------------------------------------------------
-// Wave-6 conformance gap fixtures — Modal, Datalist, Avatar (#778, #1043).
-// Golden strings generated from the current htmltmpl renderer post-#1050;
+// Wave-6 conformance gap fixtures — Modal, Datalist, Avatar.
+// Golden strings generated from the current htmltmpl renderer;
 // dual-backend parity is enforced because conformancetest.Run iterates
 // Fixtures() against every registered backend.
 // -----------------------------------------------------------------------
@@ -3053,17 +3044,16 @@ func testimonialspotlightFixtures() []Fixture {
 func modalFixtures() []Fixture {
 	return []Fixture{
 		{
-			// Closes #1043 / #778. Default class is injected even when the
+			// Default class is injected even when the
 			// caller sets no Class — the renderer always emits defaultModalClass.
-			// aria-modal="true" is always emitted for legacy AT belt-and-suspenders
-			// (Closes #2800).
+			// aria-modal="true" is always emitted for legacy AT belt-and-suspenders.
 			Name: "Modal empty dialog default class",
 			Mode: ModeFragment,
 			Node: Modal{},
 			Want: `<dialog class="rounded-xl bg-white dark:bg-zinc-800 shadow-xl p-6 max-w-md mx-auto" aria-modal="true"></dialog>`,
 		},
 		{
-			// Closes #1043 / #778. ID attribute emits before class; Open bool
+			// ID attribute emits before class; Open bool
 			// emits as data-open="true" after class; aria-modal="true" follows.
 			Name: "Modal with ID and open attribute",
 			Mode: ModeFragment,
@@ -3071,7 +3061,7 @@ func modalFixtures() []Fixture {
 			Want: `<dialog id="my-modal" class="rounded-xl bg-white dark:bg-zinc-800 shadow-xl p-6 max-w-md mx-auto" data-open="true" aria-modal="true"></dialog><script>document.currentScript.previousElementSibling.showModal()</script>`,
 		},
 		{
-			// Closes #1043 / #778. Child nodes render inside the <dialog>;
+			// Child nodes render inside the <dialog>;
 			// Modal wraps Fragment children recursively (same render dispatch
 			// as Section/Fragment).
 			Name: "Modal with child content",
@@ -3083,7 +3073,7 @@ func modalFixtures() []Fixture {
 			Want: `<dialog id="confirm-delete" class="rounded-xl bg-white dark:bg-zinc-800 shadow-xl p-6 max-w-md mx-auto" aria-modal="true"><p>Are you sure?</p></dialog>`,
 		},
 		{
-			// Closes #2669. AriaLabel emits aria-label="..." after the
+			// AriaLabel emits aria-label="..." after the
 			// open attribute; gives the <dialog> a programmatic accessible
 			// name (WCAG 4.1.2) without requiring a heading child.
 			Name: "Modal with AriaLabel",
@@ -3092,7 +3082,7 @@ func modalFixtures() []Fixture {
 			Want: `<dialog id="confirm" class="rounded-xl bg-white dark:bg-zinc-800 shadow-xl p-6 max-w-md mx-auto" aria-label="Confirm deletion" aria-modal="true"></dialog>`,
 		},
 		{
-			// Closes #2669. AriaLabelledBy emits aria-labelledby="..." when
+			// AriaLabelledBy emits aria-labelledby="..." when
 			// AriaLabel is empty; references the id of a visible heading
 			// inside the dialog (preferred form — avoids text duplication).
 			Name: "Modal with AriaLabelledBy",
@@ -3101,7 +3091,7 @@ func modalFixtures() []Fixture {
 			Want: `<dialog id="info" class="rounded-xl bg-white dark:bg-zinc-800 shadow-xl p-6 max-w-md mx-auto" aria-labelledby="info-heading" aria-modal="true"></dialog>`,
 		},
 		{
-			// Closes #2669. AriaLabel takes precedence over AriaLabelledBy
+			// AriaLabel takes precedence over AriaLabelledBy
 			// when both are set — mirrors Select/Form precedence rule.
 			Name: "Modal AriaLabel takes precedence over AriaLabelledBy",
 			Mode: ModeFragment,
@@ -3109,7 +3099,7 @@ func modalFixtures() []Fixture {
 			Want: `<dialog id="d" class="rounded-xl bg-white dark:bg-zinc-800 shadow-xl p-6 max-w-md mx-auto" aria-label="Delete item" aria-modal="true"></dialog>`,
 		},
 		{
-			// Closes #2745. Attrs escape hatch on Modal emits extra attributes
+			// Attrs escape hatch on Modal emits extra attributes
 			// on the <dialog> element (Alpine x-data, data-controller, etc.).
 			// Keys follow alphabetical order (byte-stable). Attrs["id"] is
 			// deduped when Modal.ID is also set (typed field wins).
@@ -3132,7 +3122,7 @@ func modalFixtures() []Fixture {
 func datalistFixtures() []Fixture {
 	return []Fixture{
 		{
-			// Closes #1043 / #778. ID emits on the <datalist>; no options
+			// ID emits on the <datalist>; no options
 			// means an empty element body (no text, no children).
 			Name: "Datalist empty with ID",
 			Mode: ModeFragment,
@@ -3140,7 +3130,7 @@ func datalistFixtures() []Fixture {
 			Want: `<datalist id="suggestions"></datalist>`,
 		},
 		{
-			// Closes #1043 / #778. Options emit as <option value="..."> or
+			// Options emit as <option value="..."> or
 			// <option value="..." label="..."> — label= is omitted when empty.
 			// The Label attribute is the human-readable hint in the browser
 			// autocomplete dropdown; it is NOT inner text (datalist semantics).
@@ -3164,17 +3154,17 @@ func datalistFixtures() []Fixture {
 func avatarFixtures() []Fixture {
 	return []Fixture{
 		{
-			// Closes #1043 / #778 / #1917. Initials variant emits a <div>
+			// Initials variant emits a <div>
 			// with the circle utility chain; initials are HTML-escaped
 			// (XSS-safe). role="img" + aria-label expose the avatar as a
-			// labelled image to AT (#1917).
+			// labelled image to AT.
 			Name: "Avatar initials fallback",
 			Mode: ModeFragment,
 			Node: Avatar{Initials: "JD"},
 			Want: `<div class="rounded-full inline-flex items-center justify-center w-10 h-10 bg-gray-300 text-gray-700 font-semibold" role="img" aria-label="JD">JD</div>`,
 		},
 		{
-			// Closes #1043 / #778. Image variant emits an <img> with rounded-
+			// Image variant emits an <img> with rounded-
 			// full + size classes; Initials becomes the alt attribute for
 			// screen-reader accessibility (WCAG 1.1.1).
 			Name: "Avatar image URL variant",
@@ -3317,7 +3307,7 @@ func NegativeFixtures() []NegativeFixture {
 		},
 
 		// ------------------------------------------------------------------
-		// 4. ctastrip + iconcard routing guards — Closes #823, #828
+		// 4. ctastrip + iconcard routing guards
 		//
 		// ctastrip.Strip() returns Section{Tag:SectionSection} and
 		// iconcard.IconCard() returns Section{Tag:SectionDiv}. Both are
@@ -3347,7 +3337,7 @@ func NegativeFixtures() []NegativeFixture {
 		},
 
 		// ------------------------------------------------------------------
-		// 5. editorialtoc routing guard — Closes #879
+		// 5. editorialtoc routing guard
 		//
 		// editorialtoc.EditorialTOC() returns Section{Tag:SectionNav}. This is
 		// a body-context node — not a Page root. RenderPage must reject it with
@@ -3365,7 +3355,7 @@ func NegativeFixtures() []NegativeFixture {
 		},
 
 		// ------------------------------------------------------------------
-		// 6. numberedrowlist routing guard — Closes #879
+		// 6. numberedrowlist routing guard
 		//
 		// numberedrowlist.List() returns Section{Tag:SectionDiv}. Same body-
 		// context node rule as above.
@@ -3380,7 +3370,7 @@ func NegativeFixtures() []NegativeFixture {
 		},
 
 		// ------------------------------------------------------------------
-		// 7. bentogrid routing guard — Closes #886
+		// 7. bentogrid routing guard
 		//
 		// bentogrid.BentoGrid() returns Section{Tag:SectionDiv, Class:"bentogrid"}.
 		// RenderPage must reject it with ErrWrongRootKind.
@@ -3395,7 +3385,7 @@ func NegativeFixtures() []NegativeFixture {
 		},
 
 		// ------------------------------------------------------------------
-		// 8. balancedcardgrid routing guard — Closes #886
+		// 8. balancedcardgrid routing guard
 		//
 		// balancedcardgrid.Grid() returns Section{Tag:SectionDiv, Class:"balancedcardgrid"}.
 		// RenderPage must reject it with ErrWrongRootKind.
@@ -3410,8 +3400,8 @@ func NegativeFixtures() []NegativeFixture {
 		},
 
 		// ------------------------------------------------------------------
-		// 9. href-sanitisation inheritance (#824) for editorialtoc and
-		//    numberedrowlist — Closes #879
+		// 9. href-sanitisation inheritance for editorialtoc and
+		//    numberedrowlist
 		//
 		// Both packages delegate link rendering to view.Link, so the
 		// safeHref gate applies automatically. These negative fixtures
@@ -3425,7 +3415,7 @@ func NegativeFixtures() []NegativeFixture {
 		// ------------------------------------------------------------------
 
 		// ------------------------------------------------------------------
-		// 10. stickyscroll routing guard — Closes #932
+		// 10. stickyscroll routing guard
 		//
 		// stickyscroll.StickyScroll() returns Section{Tag:SectionNav}.
 		// RenderPage must reject it with ErrWrongRootKind.
@@ -3440,7 +3430,7 @@ func NegativeFixtures() []NegativeFixture {
 		},
 
 		// ------------------------------------------------------------------
-		// 11. magazinesplitrow routing guard — Closes #942
+		// 11. magazinesplitrow routing guard
 		//
 		// magazinesplitrow.MagazineSplitRow() returns Section{Tag:SectionDiv}.
 		// RenderPage must reject it with ErrWrongRootKind.
@@ -3455,7 +3445,7 @@ func NegativeFixtures() []NegativeFixture {
 		},
 
 		// ------------------------------------------------------------------
-		// 12. rotator routing guard — Closes #953
+		// 12. rotator routing guard
 		//
 		// rotator.Rotator() returns RawHTML (not a Page). RenderPage must
 		// reject it with ErrWrongRootKind.
@@ -3470,7 +3460,7 @@ func NegativeFixtures() []NegativeFixture {
 		},
 
 		// ------------------------------------------------------------------
-		// 13. testimonialspotlight routing guard — Closes #953
+		// 13. testimonialspotlight routing guard
 		//
 		// testimonialspotlight.Spotlight() returns Section{Tag:SectionDiv}.
 		// RenderPage must reject it with ErrWrongRootKind.

@@ -108,7 +108,7 @@ func (Page) node() {}
 //     with NoIndex the renderer emits one
 //     `<meta name="robots" content="noindex,nofollow">` tag; alone it emits
 //     `<meta name="robots" content="nofollow">`. Completes the NoFollow residual
-//     of issue #2656 (og:description half shipped in #2711).
+//     of the og:description work (the og:description half shipped earlier).
 //   - JSONLD: when non-nil, emits `<script type="application/ld+json">{json}</script>`
 //     by marshalling the value with encoding/json. Map keys are sorted
 //     by encoding/json; struct fields render in declaration order.
@@ -160,11 +160,10 @@ type PageMeta struct {
 // are equally valid. Each entry renders as ` key="value"` after the id,
 // in alphabetical key order (deterministic byte-stable output). Values
 // are HTML-escaped for the double-quoted attribute context; keys are
-// validated (issue #1082) — a key carrying an attribute-name-breakout
+// validated — a key carrying an attribute-name-breakout
 // byte (whitespace, quote, `=`, `>`, `<`, `/`, `&`, control) is dropped,
 // not emitted. An `id` key in Attrs is dropped when ID is also set, so
-// the wrapper never emits two id attributes (mirrors Section). Closes
-// #3331.
+// the wrapper never emits two id attributes (mirrors Section).
 type Fragment struct {
 	ID       string
 	Attrs    map[string]string
@@ -307,7 +306,7 @@ const (
 // Attrs is the optional escape hatch for arbitrary attributes the IR
 // doesn't model (Alpine `x-data`, `data-*`, `aria-*`, etc.). Each
 // key/value pair is emitted after the standard attributes; values are
-// HTML-escaped. Keys are validated (issue #1082): a key containing a
+// HTML-escaped. Keys are validated: a key containing a
 // byte that would break out of attribute-name position — ASCII
 // whitespace, `"`, `'`, `=`, `>`, `<`, `/`, `&`, or a control char —
 // is dropped entirely rather than emitted (legitimate directive names
@@ -338,7 +337,7 @@ func (Section) node() {}
 // Attrs is the optional escape hatch for arbitrary attributes the IR
 // doesn't model (data-*, aria-*, etc.). Each entry renders as
 // ` key="value"` after the standard attributes, in alphabetical key
-// order. Values are HTML-escaped; keys are validated (issue #1082) —
+// order. Values are HTML-escaped; keys are validated —
 // a key carrying an attribute-name-breakout byte (whitespace, quote,
 // `=`, `>`, `<`, `/`, `&`, control) is dropped, not emitted.
 type Heading struct {
@@ -529,14 +528,14 @@ const (
 	// FieldEmail renders an <input type="email"> element with browser-native email validation.
 	FieldEmail FieldType = "email"
 	// FieldTel renders an <input type="tel"> element for telephone numbers. Triggers
-	// the numeric/phone keyboard on mobile and accepts autocomplete="tel". Closes #1869.
+	// the numeric/phone keyboard on mobile and accepts autocomplete="tel".
 	FieldTel FieldType = "tel"
 	// FieldUrl renders an <input type="url"> element with browser-native URL validation.
-	// Accepts autocomplete="url". Closes #1869.
+	// Accepts autocomplete="url".
 	FieldUrl FieldType = "url"
 	// FieldDateTimeLocal renders an <input type="datetime-local"> element for
 	// date+time input without timezone. Used for spec fields whose type alias
-	// implies a full timestamp (datetime, timestamp). Closes #1926.
+	// implies a full timestamp (datetime, timestamp).
 	FieldDateTimeLocal FieldType = "datetime-local"
 	// FieldNumber renders an <input type="number"> element.
 	FieldNumber FieldType = "number"
@@ -603,7 +602,7 @@ const (
 // surrounding <label>). Each entry renders as ` key="value"` after the
 // standard attributes, in alphabetical key order (deterministic byte-
 // stable output). Values are HTML-escaped for the double-quoted
-// attribute context; keys are validated (issue #1082) — a key carrying
+// attribute context; keys are validated — a key carrying
 // an attribute-name-breakout byte (whitespace, quote, `=`, `>`, `<`,
 // `/`, `&`, control) is dropped, not emitted. The guard is
 // defence-in-depth; still prefer HTML/JS scaffolding you control and
@@ -634,7 +633,7 @@ const (
 // types; after the `<input>` for hidden fields — but a hidden field
 // with Errors is a smell, since the user can't see them). Each entry
 // is HTML-escaped. Empty Errors emits nothing — back-compat with all
-// pre-#447 callers.
+// older callers.
 type Field struct {
 	Name  string
 	Label string
@@ -712,8 +711,8 @@ type Field struct {
 	// extensions on FieldFile inputs, emitted as `accept="..."`.
 	// Common values: "image/*", "application/pdf", ".png,.jpg,.jpeg".
 	// Empty Accept omits the attribute (no restriction — back-compat
-	// with all pre-#2698 FieldFile callers). No-op on non-file Field
-	// types (closes #2698).
+	// with all older FieldFile callers). No-op on non-file Field
+	// types.
 	Accept string
 }
 
@@ -755,13 +754,13 @@ const (
 // and Attrs["class"] are set, the renderer concatenates them with a
 // single space separator — Class first, then Attrs["class"] — so the
 // escape hatch can compose with the typed field instead of clobbering
-// it (issue #449).
+// it.
 //
 // Attrs is the optional escape hatch for arbitrary attributes the IR
 // doesn't model — Alpine handlers (`@click`, `x-data`), data-attributes,
 // ARIA labels, etc. Each key/value pair is emitted after the standard
 // attributes; values are HTML-escaped for the double-quoted attribute
-// context. Keys are validated (issue #1082) — a key carrying an
+// context. Keys are validated — a key carrying an
 // attribute-name-breakout byte (whitespace, quote, `=`, `>`, `<`, `/`,
 // `&`, control) is dropped, not emitted. The guard is defence-in-depth;
 // still prefer HTML/JS scaffolding you control and never derive an
@@ -777,7 +776,7 @@ type Button struct {
 	// When Children is non-empty the renderer emits each child inside
 	// the `<button>` in order and IGNORES Label; when Children is
 	// empty the renderer falls back to Label (backward-compatible).
-	// Mirrors Link.Children added in #401.
+	// Mirrors Link.Children.
 	Children []Node
 	// AriaLabel, when non-empty, emits `aria-label="..."` on the
 	// button. The load-bearing use case is icon-only buttons whose
@@ -815,8 +814,8 @@ type Link struct {
 	// `download`, etc. Each entry renders as ` key="value"` after the
 	// standard attributes, in alphabetical key order (deterministic
 	// byte-stable output across runs). Values are HTML-escaped for
-	// the double-quoted attribute context; keys are validated (issue
-	// #1082) — a key carrying an attribute-name-breakout byte
+	// the double-quoted attribute context; keys are validated
+	// — a key carrying an attribute-name-breakout byte
 	// (whitespace, quote, `=`, `>`, `<`, `/`, `&`, control) is
 	// dropped, not emitted. For `aria-label` specifically, prefer the
 	// typed AriaLabel field below.
@@ -893,14 +892,14 @@ func ShowIf(show bool, n Node) Node {
 // `data-*`, `aria-*`, etc. Each entry renders as ` key="value"` after
 // the standard attributes, in alphabetical key order (deterministic
 // byte-stable output). Values are HTML-escaped; keys are validated
-// (issue #1082) — a key carrying an attribute-name-breakout byte
+// — a key carrying an attribute-name-breakout byte
 // (whitespace, quote, `=`, `>`, `<`, `/`, `&`, control) is dropped.
 //
 // Buttons is the additional-actions slot. After Fields and Submit
 // (when non-nil), each entry in Buttons is rendered in order. Use it
 // for Cancel buttons, Reset buttons, secondary actions, or any
 // view.Node that should sit alongside the primary Submit. Submit is
-// kept as a separate field for back-compat — pre-#448 callers with
+// kept as a separate field for back-compat — older callers with
 // only a Submit value emit byte-identical HTML.
 //
 // AriaLabel and AriaLabelledBy give the <form> an accessible name so
@@ -964,7 +963,7 @@ func (Alert) node() {}
 // What gets escaped: Href, Integrity, and CrossOrigin are all
 // HTML-escaped for the double-quoted attribute context. Callers do
 // NOT need to pre-escape values they pass in. Href is additionally
-// routed through the protocol allow-list (issue #1083, the #824/#940
+// routed through the protocol allow-list (the URL-sink
 // chokepoint): `javascript:`/`data:`/`vbscript:` schemes are
 // neutralised to "#" (case-insensitive), consistent with Link.Href
 // and Image.Src.
@@ -998,7 +997,7 @@ func (Stylesheet) node() {}
 //
 // What gets escaped: Src, Type, Integrity, and CrossOrigin are all
 // HTML-escaped for the double-quoted attribute context. Src is
-// additionally routed through the protocol allow-list (issue #1083):
+// additionally routed through the protocol allow-list:
 // `javascript:`/`data:`/`vbscript:` are neutralised to "#" — a
 // `data:` script-src is executed in some configurations, so this is a
 // genuine defence-in-depth XSS guard. Body is NOT escaped — it's a
@@ -1007,7 +1006,7 @@ func (Stylesheet) node() {}
 // form for the script element: `</script` followed by `>`, whitespace,
 // or `/` (case-insensitive) — so a hand-rolled string can't terminate
 // the element early via `</script>`, `</SCRIPT>`, `</script >`, or
-// `</script/>` (#2189, #2744).
+// `</script/>`.
 //
 // What the caller is responsible for: the JavaScript source. Inline
 // Body bypasses HTML escaping by design; that means the caller must
@@ -1018,7 +1017,7 @@ func (Stylesheet) node() {}
 // Pair with a per-request CSP `script-src 'nonce-<value>'` header to
 // enable nonce-based Content Security Policy tightening — the nonce
 // allows this specific inline script while the CSP header can drop the
-// broader 'unsafe-inline' directive (closes #2646). The value is
+// broader 'unsafe-inline' directive. The value is
 // HTML-escaped for the double-quoted attribute context; supply a
 // cryptographically random, base64-encoded value per request (never a
 // static string, which negates the CSP benefit).
@@ -1156,8 +1155,8 @@ type SVG struct {
 	// `fill`, `stroke`, `aria-hidden`, etc. Each entry renders as
 	// ` key="value"` after Class, in alphabetical key order
 	// (deterministic byte-stable output). Values are HTML-escaped for
-	// the double-quoted attribute context; keys are validated (issue
-	// #1082) — a key carrying an attribute-name-breakout byte
+	// the double-quoted attribute context; keys are validated
+	// — a key carrying an attribute-name-breakout byte
 	// (whitespace, quote, `=`, `>`, `<`, `/`, `&`, control) is
 	// dropped, not emitted.
 	Attrs map[string]string
@@ -1199,7 +1198,7 @@ type SelectOption struct {
 // control an accessible name. AriaLabel emits aria-label="…" directly;
 // AriaLabelledBy emits aria-labelledby="…" pointing at an id of a
 // visible label element. AriaLabel takes precedence when both are set.
-// Both empty → no labeling attribute emitted (closes #1166).
+// Both empty → no labeling attribute emitted.
 type Select struct {
 	Name     string
 	Class    string
@@ -1207,12 +1206,12 @@ type Select struct {
 	Selected string
 	// SelectedValues pre-selects multiple options (companion to Selected for
 	// Multiple selects). Requires Multiple=true; without it browsers enforce
-	// single-selection and only the last selected option is submitted (#2282).
+	// single-selection and only the last selected option is submitted.
 	SelectedValues []string
 	// Multiple emits the `multiple` attribute on the <select> element,
 	// enabling the browser to submit more than one selected option. Must be
 	// set to true when SelectedValues carries more than one entry; otherwise
-	// browsers silently drop all but the last selected option (#2282).
+	// browsers silently drop all but the last selected option.
 	Multiple bool
 	Behavior Behavior
 	// AriaLabel, when non-empty, emits aria-label="…" on the <select>
@@ -1234,7 +1233,7 @@ func (Select) node() {}
 // <dialog> and inlines a showModal() script immediately after it —
 // the bare HTML `open` attribute is NOT used because it produces a
 // non-modal (no backdrop, no focus-trap, no ESC) while showModal()
-// gives the full modal-UX guarantees. Closes #2664.
+// gives the full modal-UX guarantees.
 //
 // Why `<dialog>` and not a div+backdrop pair: HTML5 `<dialog>` is
 // natively focus-trapped, ESC-dismissable, and accessible without
@@ -1249,7 +1248,7 @@ func (Select) node() {}
 // aria-labelledby="..." pointing at the id of a visible heading
 // element inside or near the dialog. AriaLabel takes precedence when
 // both are set — mirrors the Select/Form convention. Both empty →
-// no labeling attribute emitted (back-compat; closes #2669). For
+// no labeling attribute emitted (back-compat). For
 // modals that already contain a heading child, AriaLabelledBy
 // referencing that heading's id is the preferred approach as it
 // avoids duplicating the visible text.
@@ -1269,8 +1268,8 @@ type Modal struct {
 	// aria-* etc. — applied to the <dialog> element. Each entry renders
 	// as ` key="value"` after the standard attributes, in alphabetical
 	// key order (deterministic byte-stable output). Values are
-	// HTML-escaped; keys are validated (issue #1082) — a key carrying an
-	// attribute-name-breakout byte is dropped, not emitted. Closes #2745.
+	// HTML-escaped; keys are validated — a key carrying an
+	// attribute-name-breakout byte is dropped, not emitted.
 	Attrs map[string]string
 }
 
@@ -1319,14 +1318,14 @@ func (Datalist) node() {}
 // `/img-320.png 320w, /img-640.png 640w`). The typed field replaces
 // the older `Attrs["srcset"]` escape hatch — when both are set the
 // typed Srcset wins and the `Attrs["srcset"]` entry is dropped from
-// the rendered output. Pre-#451 callers that wired srcset via Attrs
+// the rendered output. Older callers that wired srcset via Attrs
 // still emit the same output.
 //
 // Attrs is the optional escape hatch for arbitrary attributes the
 // IR doesn't model — `sizes`, `decoding`, `referrerpolicy`,
 // data-*, aria-*, etc. Each entry renders as ` key="value"` after
 // the standard attributes, in alphabetical key order. Values are
-// HTML-escaped; keys are validated (issue #1082) — a key carrying
+// HTML-escaped; keys are validated — a key carrying
 // an attribute-name-breakout byte (whitespace, quote, `=`, `>`,
 // `<`, `/`, `&`, control) is dropped, not emitted.
 type Image struct {
@@ -1355,8 +1354,8 @@ func (Image) node() {}
 // override sizing (e.g. `w-8 h-8` for a list cell, `w-16 h-16` for
 // a profile header).
 //
-// ImageURL is routed through the protocol allow-list (issue #1084, the
-// #824/#940 chokepoint): `javascript:`/`data:`/`vbscript:` schemes are
+// ImageURL is routed through the protocol allow-list (the
+// shared chokepoint): `javascript:`/`data:`/`vbscript:` schemes are
 // neutralised to "#" before emitting `src="..."`, consistent with
 // Image.Src — a profile-photo URL is a common stored, attacker-
 // influenceable value.
@@ -1407,7 +1406,7 @@ type AccordionItem struct {
 // to the outer wrapper. Each entry renders as ` key="value"` after the
 // standard attributes, in alphabetical key order (deterministic
 // byte-stable output across runs). Values are HTML-escaped; keys are
-// validated (issue #1082) — a key carrying an attribute-name-breakout
+// validated — a key carrying an attribute-name-breakout
 // byte (whitespace, quote, `=`, `>`, `<`, `/`, `&`, control) is
 // dropped, not emitted.
 //
@@ -1509,7 +1508,7 @@ func (Icon) node() {}
 
 // LinkClass returns the canonical Tailwind class string for inline
 // anchor links — the same string the renderer applied automatically
-// before v0 issue #625 removed the auto-injection.
+// before v0 removed the auto-injection.
 //
 // Usage: callers that want the standard inline-link appearance (primary
 // color, hover underline, focus ring) should set

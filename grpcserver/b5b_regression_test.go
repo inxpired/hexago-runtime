@@ -13,7 +13,7 @@ import (
 )
 
 // ---------------------------------------------------------------------------
-// #1999 — RequestIDInterceptor must reject/replace invalid inbound IDs
+// RequestIDInterceptor must reject/replace invalid inbound IDs
 // ---------------------------------------------------------------------------
 
 // TestRequestIDInterceptor_RejectsOverLongInboundID asserts that an inbound
@@ -21,7 +21,7 @@ import (
 // is used instead. Guards against log injection / unbounded log content.
 //
 // Design property: the grpc request-id path must enforce the same ≤128-byte,
-// [A-Za-z0-9-_] charset contract as the HTTP middleware (issue #1999).
+// [A-Za-z0-9-_] charset contract as the HTTP middleware.
 func TestRequestIDInterceptor_RejectsOverLongInboundID(t *testing.T) {
 	overlong := strings.Repeat("a", 129) // 129 bytes > 128 limit
 	ic := RequestIDInterceptor()
@@ -47,7 +47,7 @@ func TestRequestIDInterceptor_RejectsOverLongInboundID(t *testing.T) {
 // TestRequestIDInterceptor_RejectsInvalidCharsetInboundID asserts that an
 // inbound x-request-id containing chars outside [A-Za-z0-9-_] (e.g. CRLF
 // control chars that could inject extra log lines) is replaced with a fresh
-// generated ID (issue #1999).
+// generated ID.
 func TestRequestIDInterceptor_RejectsInvalidCharsetInboundID(t *testing.T) {
 	injected := "valid-prefix\r\nX-Injected: evil" // contains CRLF
 	ic := RequestIDInterceptor()
@@ -72,7 +72,7 @@ func TestRequestIDInterceptor_RejectsInvalidCharsetInboundID(t *testing.T) {
 // TestRequestIDInterceptor_AccessLogDoesNotCarryRawInjectedValue is the
 // integration-level assertion: the access log line (via LoggingInterceptor)
 // must not contain the raw injected value when an invalid x-request-id is
-// supplied. The log should carry the safe generated ID only (issue #1999).
+// supplied. The log should carry the safe generated ID only.
 func TestRequestIDInterceptor_AccessLogDoesNotCarryRawInjectedValue(t *testing.T) {
 	injected := "legit\r\nX-Injected-Log-Field: evil=true" // CRLF injection attempt
 	logger, buf := testLogger()
@@ -138,12 +138,12 @@ func TestRequestIDValid_RejectsInvalidIDs(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// #2000 — time.After timer leak on graceful shutdown
+// time.After timer leak on graceful shutdown
 // ---------------------------------------------------------------------------
 
 // TestRun_GracefulShutdown_TimerIsStopped asserts that the shutdown path
 // uses time.NewTimer (with defer t.Stop()) rather than time.After, so the
-// 15 s timer is reclaimed by the GC after a normal graceful stop (issue #2000).
+// 15 s timer is reclaimed by the GC after a normal graceful stop.
 //
 // The observable property: Run must return promptly (within 3 s) after ctx
 // cancel when the server is idle; AND no extra goroutine tied to a 15-s
@@ -191,14 +191,14 @@ func TestRun_GracefulShutdown_TimerIsStopped(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// #2001 — GracefulStop goroutine leak on the timeout branch
+// GracefulStop goroutine leak on the timeout branch
 // ---------------------------------------------------------------------------
 
 // TestRun_TimeoutBranch_GracefulStopGoroutineJoined asserts that when
 // GracefulStop does not finish within the shutdown timeout, Run:
 //  1. calls srv.Stop() (hard stop), AND
 //  2. waits for the GracefulStop goroutine to complete before returning
-//     (i.e. <-done is present after srv.Stop() — issue #2001).
+//     (i.e. <-done is present after srv.Stop()).
 //
 // We exercise the timeout branch by overriding shutdownTimeout (package-level
 // var, zero → ShutdownTimeout) to 1 ms via a stalling server. We cannot
@@ -234,7 +234,7 @@ func TestRun_TimeoutBranch_GracefulStopGoroutineJoined(t *testing.T) {
 	select {
 	case err := <-runDone:
 		// nil when GracefulStop beat the 1 ms grace period; a forced stop
-		// reports context.DeadlineExceeded (#5932).
+		// reports context.DeadlineExceeded.
 		if err != nil && !errors.Is(err, context.DeadlineExceeded) {
 			t.Errorf("Run returned err %v; want nil or context.DeadlineExceeded on timeout branch", err)
 		}

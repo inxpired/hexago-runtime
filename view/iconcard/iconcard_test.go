@@ -553,11 +553,11 @@ func TestStyleBaselineCSS_IsStyle(t *testing.T) {
 	}
 }
 
-// --- #825: outer-SVG wrapper stripping ---
+// --- outer-SVG wrapper stripping ---
 
 // TestRegister_StripsSVGOuterWrapper verifies that calling Register with a full
 // <svg …>…</svg> string stores only the inner markup, not the wrapper.  This
-// prevents the nested-SVG defect (#825) where the gallery passed full
+// prevents the nested-SVG defect where the gallery passed full
 // <svg>…</svg> strings, producing <svg class="iconcard-glyph"><svg …>…</svg></svg>
 // in the rendered output.
 func TestRegister_StripsSVGOuterWrapper(t *testing.T) {
@@ -640,7 +640,7 @@ func TestIconCard_NoNestedSVGWhenFullWrapperRegistered(t *testing.T) {
 	}
 }
 
-// --- #826: trusted-input / XSS passthrough contract ---
+// --- trusted-input / XSS passthrough contract ---
 
 // TestRegister_MarkupPassthroughContract pins the SECURITY contract documented
 // on GlyphRegistry.Register: markup from a registered glyph is stored and

@@ -21,7 +21,7 @@
 // Scope (today): three helpers covering the chip / search / pager
 // composition shapes of a list page. A
 // `BaseHrefBuilder` chain is intentionally NOT included — that
-// belongs in the typed filterbar.FilterBar builder codegen (issue #444), which
+// belongs in the typed filterbar.FilterBar builder codegen, which
 // will use this package internally.
 package httputil
 
@@ -108,7 +108,7 @@ func ComposeQuery(baseHref string, params map[string]string) string {
 // duplicate keys — the last value for a given key in the kvs slice
 // appears in the output). This prevents the double-key URLs that
 // occurred when a pager re-applied "page=N" to a URL that already
-// carried "page=M" (#2292).
+// carried "page=M".
 //
 // Examples:
 //
@@ -131,7 +131,7 @@ func ComposeQueryOrdered(baseHref string, kvs ...string) string {
 
 	// First pass: determine which keys kvs provides and what their last
 	// non-empty value is. This governs which baseHref params are stripped
-	// to avoid duplicates (#2292).
+	// to avoid duplicates.
 	kvsKeys := make(map[string]bool, len(kvs)/2)
 	for i := 0; i+1 < len(kvs); i += 2 {
 		k, v := kvs[i], kvs[i+1]
@@ -171,7 +171,7 @@ func ComposeQueryOrdered(baseHref string, kvs ...string) string {
 // appendOrderedQueryToHrefDedup appends newQuery to baseHref while removing
 // any keys from baseHref's existing query that appear in overrideKeys.
 // This prevents duplicate-key URLs when callers supply kvs entries that
-// already exist in baseHref (#2292). Caller order of newQuery is preserved.
+// already exist in baseHref. Caller order of newQuery is preserved.
 func appendOrderedQueryToHrefDedup(baseHref, newQuery string, overrideKeys map[string]bool) string {
 	u, err := url.Parse(baseHref)
 	if err != nil {

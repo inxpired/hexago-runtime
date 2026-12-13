@@ -48,7 +48,7 @@ import (
 // the substring "bad" matches. Anchoring tightens the element-level
 // rule: the entire value must consist of safe identifier characters so
 // that id values with spaces or other disallowed characters are stripped
-// rather than passed through (issue #2028).
+// rather than passed through.
 //
 // Goldmark's AutoHeadingID always produces URL-safe slugs (lowercase
 // alphanumeric + hyphens), so legitimate heading ids always satisfy
@@ -62,26 +62,24 @@ var headingIDRe = regexp.MustCompile(`^[a-zA-Z0-9\:\-_\.]+$`)
 // values through when the element-level rule rejects them. This regexp
 // is used in a post-sanitization pass (sanitizeHeadingIDs) to strip id
 // attributes whose values contain characters outside the safe set
-// (issue #2288).
 var headingIDStripRE = regexp.MustCompile(`(<h[1-6](?:\s+[^>]*)?) id="([^"]*)"`)
 
 // loadingRe constrains the img loading attribute to the two HTML-spec
 // values. Without a Matching constraint any string passes through the
-// sanitizer (issue #2245).
+// sanitizer.
 var loadingRe = regexp.MustCompile(`^(lazy|eager)$`)
 
 // targetRe constrains the anchor target attribute to the only value
 // legitimate for operator-authored Markdown: _blank (open in a new tab).
 // Other values (_self, _parent, _top, frame names) serve no legitimate
 // content purpose and may be abused for clickjacking / framebusting
-// (issue #2244).
 var targetRe = regexp.MustCompile(`^_blank$`)
 
 // inputRE matches any self-closing <input …> element in the sanitized
 // output. It is used by stripNonDisabledInputs to remove any <input>
 // elements that do not carry the disabled attribute — i.e., any
 // interactive form input that should not appear in operator-authored
-// Markdown (issue #2243).
+// Markdown.
 var inputRE = regexp.MustCompile(`<input\b[^>]*>`)
 
 // sectionAnchorRE matches an opening <h2> tag with an id attribute so
@@ -96,7 +94,7 @@ var inputRE = regexp.MustCompile(`<input\b[^>]*>`)
 // Only headings with an id are eligible; headings without an id (produced
 // when HeadingIDs is false) are left untouched.
 //
-// This is only used in the SectionedH2 render path (issue #3034).
+// This is only used in the SectionedH2 render path.
 var sectionAnchorRE = regexp.MustCompile(`(<h2\b[^>]*\bid="([^"]+)"[^>]*>)`)
 
 var (
@@ -161,15 +159,15 @@ func parserWithIDs() goldmark.Markdown {
 //
 //   - `loading` on `<img>`: constrained to "lazy" or "eager" (the two
 //     HTML-spec values). Without Matching any value passed through,
-//     including non-spec strings (issue #2245).
+//     including non-spec strings.
 //
 //   - `target` on `<a>`: constrained to "_blank". Without Matching any
-//     value passed through (issue #2244); other target values (_self,
+//     value passed through; other target values (_self,
 //     _parent, _top, frame names) serve no legitimate content purpose
 //     and can be used for clickjacking / framebusting.
 //
 //   - `rel` on `<a>`: uses SpaceSeparatedTokens so that multi-token
-//     values like "noopener noreferrer" are validated properly (issue #2244).
+//     values like "noopener noreferrer" are validated properly.
 //
 //   - `id` on h1–h6: constrained to headingIDRe so AutoHeadingID output
 //     (RenderOpts.HeadingIDs / SectionedH2) survives sanitization and
@@ -177,13 +175,13 @@ func parserWithIDs() goldmark.Markdown {
 //     NOTE: bluemonday's global id rule (from AllowStandardAttributes) is
 //     unanchored and passes values with spaces; the element-level rule here
 //     alone is not sufficient — the post-sanitization sanitizeHeadingIDs pass
-//     handles the residual cases (issue #2028, #2288).
+//     handles the residual cases.
 //
 //   - `<input type="checkbox" disabled [checked]>`: goldmark's GFM
 //     TaskList extension renders task-list items as disabled checkboxes.
 //     UGCPolicy strips <input> entirely; we allow the constrained read-only
 //     shape (type=checkbox, disabled required, checked optional) so task-list
-//     checkboxes survive sanitization (issue #2243).
+//     checkboxes survive sanitization.
 //
 //   - `kbd`, `sub`, `sup`, `details`, `summary`, `mark`: inline semantic
 //     tags admins commonly want for blog content; none carry script-execution
@@ -191,23 +189,23 @@ func parserWithIDs() goldmark.Markdown {
 func policy() *bluemonday.Policy {
 	sanitizerOnce.Do(func() {
 		p := bluemonday.UGCPolicy()
-		// img loading: constrain to the two HTML-spec values (issue #2245).
+		// img loading: constrain to the two HTML-spec values.
 		p.AllowAttrs("loading").Matching(loadingRe).OnElements("img")
-		// a target: constrain to _blank only (issue #2244).
+		// a target: constrain to _blank only.
 		p.AllowAttrs("target").Matching(targetRe).OnElements("a")
-		// a rel: use SpaceSeparatedTokens for proper multi-token validation (issue #2244).
+		// a rel: use SpaceSeparatedTokens for proper multi-token validation.
 		p.AllowAttrs("rel").Matching(bluemonday.SpaceSeparatedTokens).OnElements("a")
 		// Allow id on heading elements so AutoHeadingID-generated anchors
-		// survive sanitization (issue #1070). id values must match the same
+		// survive sanitization. id values must match the same
 		// [a-zA-Z0-9:\-_.] constraint that AllowStandardAttributes applies
 		// globally — without .Matching() the element-level rule bypasses the
-		// global constraint and admits any id value (issue #2028).
+		// global constraint and admits any id value.
 		// NOTE: the global unanchored id rule (from AllowStandardAttributes)
 		// can still pass id values with spaces; sanitizeHeadingIDs handles
-		// the residual gap (issue #2288).
+		// the residual gap.
 		p.AllowAttrs("id").Matching(headingIDRe).OnElements("h1", "h2", "h3", "h4", "h5", "h6")
 		// GFM task-list checkboxes: allow the read-only disabled checkbox
-		// shape that goldmark's TaskList extension emits (issue #2243).
+		// shape that goldmark's TaskList extension emits.
 		// Constraints: type must be "checkbox", disabled is required (the
 		// element is read-only), checked is optional (checked items).
 		// No other input types or non-disabled checkboxes are permitted.
@@ -232,7 +230,7 @@ func policy() *bluemonday.Policy {
 // id allowlist with an unanchored regexp; element-level rules with Matching()
 // do not prevent the global rule from passing through values the element-level
 // rule rejects (the global check runs as a fallback). This function removes
-// the residual unsafe ids after bluemonday has done its pass (issue #2288).
+// the residual unsafe ids after bluemonday has done its pass.
 //
 // Only heading elements are affected — non-heading id attributes are left as
 // bluemonday decided (the global unanchored rule applies to them normally, which
@@ -265,7 +263,7 @@ func sanitizeHeadingIDs(html string) string {
 // type="checkbox". Both type="checkbox" AND a disabled attribute must be
 // present for the element to be kept; a typeless disabled <input> would
 // otherwise survive and HTML5 defaults it to type=text — a visible disabled
-// text box injected into prose (issue #2692).
+// text box injected into prose.
 //
 // The pattern is case-insensitive on attribute values to tolerate edge-case
 // HTML (though goldmark always emits lowercase). Note: \b after `"` is not
@@ -282,7 +280,7 @@ var checkboxInputRE = regexp.MustCompile(`(?i)\btype="checkbox"`)
 // prose) — must not appear in operator-authored Markdown. bluemonday allows
 // the element once AllowElements("input") is called; we cannot express
 // "required attribute combination" in bluemonday's policy model, so this
-// post-sanitization pass enforces the constraint (issue #2243, #2692).
+// post-sanitization pass enforces the constraint.
 func stripNonDisabledInputs(html string) string {
 	return inputRE.ReplaceAllStringFunc(html, func(m string) string {
 		// bluemonday normalises attribute names to lowercase and always
@@ -293,8 +291,8 @@ func stripNonDisabledInputs(html string) string {
 		//
 		// BOTH conditions must hold:
 		//   1. The element carries a disabled attribute (read-only).
-		//   2. The element is explicitly type="checkbox" (issue #2692:
-		//      a typeless disabled <input> defaults to type=text → visible
+		//   2. The element is explicitly type="checkbox"
+		//      (a typeless disabled <input> defaults to type=text → visible
 		//      disabled text box in prose).
 		hasDisabled := strings.Contains(m, " disabled")
 		hasCheckboxType := checkboxInputRE.MatchString(m)
@@ -310,7 +308,7 @@ func stripNonDisabledInputs(html string) string {
 // aria-hidden="true" tabindex="-1">§</a> anchor immediately after the
 // opening tag. The anchor makes the § glyph clickable and keyboard-
 // focusable, fulfilling the permalink contract stated in RenderWith's
-// godoc (issue #3034).
+// godoc.
 //
 // aria-hidden="true" prevents screen readers from announcing "section
 // sign" on every heading. tabindex="-1" keeps the anchor in the DOM
@@ -359,7 +357,7 @@ type RenderOpts struct {
 	//   - Each <h2 id="slug"> receives a real <a href="#slug"
 	//     class="section-anchor" aria-hidden="true" tabindex="-1">§</a>
 	//     anchor injected immediately after the opening tag, making the §
-	//     glyph clickable and keyboard-focusable (issue #3034).
+	//     glyph clickable and keyboard-focusable.
 	//   - The companion CSS from SectionedH2CSS() styles the anchor and
 	//     adds the hairline border-top divider between sections.
 	//
@@ -367,17 +365,17 @@ type RenderOpts struct {
 	// so the section treatment only appears between sections, never at
 	// the very top of the content. This uses h2:first-of-type so a
 	// leading prose lede paragraph before the first ## heading does not
-	// prevent the reset from matching (closes issue #1067).
+	// prevent the reset from matching.
 	//
 	// Empty or whitespace-only H2 headings are stripped from the output
 	// when SectionedH2 is true, preventing semantically-empty section
-	// markers from reaching screen readers (closes issue #1072, WCAG
+	// markers from reaching screen readers (WCAG
 	// 2.4.6 / 1.3.1).
 	//
 	// SectionedH2 implies HeadingIDs: true — headings in sectioned
 	// long-form content must carry id attributes so in-page TOC links
 	// (e.g. editorialtoc) and § permalink anchors resolve correctly
-	// (closes issue #1070).
+	// at runtime.
 	//
 	// Caller responsibility: include SectionedH2CSS() (or equivalent
 	// CSS) in the page head before the content renders.
@@ -389,7 +387,7 @@ type RenderOpts struct {
 	// non-alphanumeric → hyphen, duplicate titles get -1 / -2 suffix).
 	//
 	// The id attributes survive the bluemonday sanitizer — the policy
-	// explicitly allows id on h1–h6 elements (issue #1070).
+	// explicitly allows id on h1–h6 elements.
 	//
 	// Implied by SectionedH2: true. Callers that want heading ids
 	// without the section wrapper can set HeadingIDs: true alone.
@@ -410,7 +408,7 @@ type RenderOpts struct {
 // Each H2 heading with an id receives a real <a href="#id"
 // class="section-anchor" aria-hidden="true" tabindex="-1">§</a>
 // permalink anchor injected immediately after the opening tag, making
-// the § glyph clickable (issue #3034). The companion CSS from
+// the § glyph clickable. The companion CSS from
 // SectionedH2CSS() styles the anchor; callers that supply their own CSS
 // should target `.section-anchor`.
 //
@@ -447,13 +445,12 @@ func RenderWith(src string, opts RenderOpts) view.Node {
 	//
 	// 1. Strip unsafe heading ids: bluemonday's global id rule
 	//    (AllowStandardAttributes) uses an unanchored regexp that passes id
-	//    values with spaces through the element-level rule's fallback check
-	//    (issue #2288).
+	//    values with spaces through the element-level rule's fallback check.
 	//
 	// 2. Strip non-disabled <input> elements: policy() allows <input> so
 	//    goldmark's task-list checkboxes survive sanitization; this pass
 	//    removes any <input> that lacks the disabled attribute, preventing
-	//    interactive form elements from reaching the DOM (issue #2243).
+	//    interactive form elements from reaching the DOM.
 	html := stripNonDisabledInputs(sanitizeHeadingIDs(string(clean)))
 
 	if opts.SectionedH2 {
@@ -465,7 +462,7 @@ func RenderWith(src string, opts RenderOpts) view.Node {
 		html = stripEmptyH2(html)
 		// Inject a real <a href="#id">§</a> permalink anchor inside every
 		// <h2 id="..."> element so the § glyph is clickable and keyboard-
-		// focusable (issue #3034). Done after stripEmptyH2 so we never
+		// focusable. Done after stripEmptyH2 so we never
 		// inject anchors into headings that are about to be removed.
 		html = injectSectionAnchors(html)
 		return view.RawHTML{HTML: fmt.Sprintf(`<div class="prose-sectioned">%s</div>`, html)}
@@ -492,14 +489,14 @@ func RenderWith(src string, opts RenderOpts) view.Node {
 // separator / format / § character class as an earlier form was) so that
 // stripEmptyH2 can test the *visible text* — markup removed, then trimmed.
 // The earlier class-constrained form caught bare `## `-style empty headings
-// (issues #1072, #2029, #2435) but MISSED a heading whose inner content is
+// but MISSED a heading whose inner content is
 // markup that renders no visible text — e.g. a raw-HTML `<h2><br></h2>`
 // (permitted by goldmark's WithUnsafe() pass-through + bluemonday's
 // UGCPolicy, which keeps <br>). The `<br>` contains `<` / `>`, outside that
 // class, so the old regex did not match and the visually-blank heading
 // survived to the DOM as a nameless navigable heading — the exact WCAG
 // 2.4.6 / 1.3.1 defect SectionedH2 empty-h2 stripping exists to prevent
-// (issue #3325). The (?s) flag lets the content span newlines (defensive;
+// The (?s) flag lets the content span newlines (defensive;
 // goldmark emits h2 on one line, but do not depend on that).
 var emptyH2RE = regexp.MustCompile(`(?s)<h2(?:[^>]*)>(.*?)</h2>`)
 
@@ -513,11 +510,11 @@ var h2InnerTagRE = regexp.MustCompile(`<[^>]*>`)
 // carries a non-empty alt attribute value. An image with a non-empty alt
 // carries an accessible name, so a heading whose only content is such an
 // image is NOT semantically empty and is preserved even though stripping
-// its tags would leave no text (issue #3325).
+// its tags would leave no text.
 //
 // The alt value must be non-empty: an <img alt=""> (or an <img> with no
 // alt attribute at all) is decorative/nameless in the accessibility tree
-// and must NOT by itself save the heading from stripping (issue #4264).
+// and must NOT by itself save the heading from stripping.
 // goldmark always emits alt="..." for markdown images — writing alt=""
 // when the author supplies no alt text — and bluemonday's UGCPolicy `alt`
 // rule keeps that empty attribute through sanitization, so presence-only
@@ -528,13 +525,13 @@ var h2ImgWithAltRE = regexp.MustCompile(`(?i)<img\b[^>]*\balt="([^"]+)"`)
 // semantically empty: empty, whitespace-only, nbsp-only, § (section-sign)-
 // only, Unicode format-character-only (U+200B/200C/200D/FEFF/2060 etc.), or
 // markup that renders no text (e.g. `<h2><br></h2>`, `<h2><span></span></h2>`
-// — issue #3325). It is called only in the SectionedH2 path.
+// — the markup-only case). It is called only in the SectionedH2 path.
 //
 // A heading containing an <img> with a non-empty alt attribute is preserved
 // regardless: the image's alt attribute supplies an accessible name, so the
 // heading is not nameless. An <img> with alt="" (or no alt at all) does NOT
 // save the heading — it is decorative/nameless and falls through to the
-// same empty-text stripping logic as any other markup (issue #4264).
+// same empty-text stripping logic as any other markup.
 func stripEmptyH2(html string) string {
 	return emptyH2RE.ReplaceAllStringFunc(html, func(match string) string {
 		// Extract the content between <h2...> and </h2>.
@@ -545,9 +542,8 @@ func stripEmptyH2(html string) string {
 		content := sub[1]
 		// A heading whose content includes an <img alt="..."> with a
 		// non-empty (post-trim) alt value has an accessible name via that
-		// alt attribute; never treat it as empty (#3325). alt="" (goldmark's
-		// output for a markdown image with no alt text) does not count
-		// (#4264).
+		// alt attribute; never treat it as empty. alt="" (goldmark's
+		// output for a markdown image with no alt text) does not count.
 		if altSub := h2ImgWithAltRE.FindStringSubmatch(content); altSub != nil && strings.TrimSpace(altSub[1]) != "" {
 			return match
 		}
@@ -558,7 +554,7 @@ func stripEmptyH2(html string) string {
 		// any other Cf char). A heading whose rendered content consists
 		// entirely of these characters — or of only such markup — is visually
 		// blank and must be stripped to avoid empty nav anchors (a11y/WCAG
-		// 2.4.6 / 1.3.1, issues #2435, #3325).
+		// 2.4.6 / 1.3.1).
 		content = h2InnerTagRE.ReplaceAllString(content, "")
 		trimmed := strings.TrimFunc(content, func(r rune) bool {
 			return unicode.IsSpace(r) || r == ' ' || r == '§' ||
@@ -579,13 +575,13 @@ func stripEmptyH2(html string) string {
 // that a leading prose lede paragraph before the first ## heading does
 // not prevent the reset from matching: `:first-of-type` selects the
 // first h2 among its siblings regardless of what other element types
-// precede it (closes issue #1067).
+// precede it.
 //
 // The `.section-anchor` rule styles the real <a href="#id">§</a>
 // permalink anchor injected by RenderWith into each heading. The anchor
 // is rendered instead of the previous CSS content:"§" ::before
 // pseudo-element so that the § glyph is clickable and keyboard-
-// focusable (issue #3034).
+// focusable.
 const sectionedH2CSS = `<style>
 .prose-sectioned h2 {
   position: relative;
@@ -619,7 +615,7 @@ const sectionedH2CSS = `<style>
 //
 // Design properties:
 //   - Every ## H2 in the body gets a hairline border-top divider and a
-//     clickable § permalink anchor (issue #3034). The anchor is a real
+//     clickable § permalink anchor. The anchor is a real
 //     <a class="section-anchor"> element injected by RenderWith — not a
 //     CSS ::before pseudo-element — so it is keyboard-focusable and
 //     copyable. The anchor is styled by the `.section-anchor` rule here.
@@ -627,7 +623,7 @@ const sectionedH2CSS = `<style>
 //     so the section treatment only appears between sections, never at
 //     the very top of the content. The reset uses h2:first-of-type so
 //     a leading prose lede paragraph before the first ## heading does
-//     not defeat the reset (issue #1067).
+//     not defeat the reset.
 //   - CSS custom properties (--space-7, --space-5, --space-2, --border,
 //     --accent-strong) are consumed from the host page's design-token
 //     layer; the package does not define them.

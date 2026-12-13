@@ -16,7 +16,7 @@ import (
 // against the Go clock (leased_until = 0 means unleased), payload is
 // the verbatim wire bytes, headers is the captured propagation context
 // (absent/null round-trips as nil), and lease_token is the owning
-// claim's token (#5439; absent — a document written before #5439 — or ""
+// claim's token (absent — a document written before the lease_token field existed — or ""
 // means "never claimed / lease cleared").
 type MongoRecordDoc struct {
 	// ID is the Record.ID (the document _id).
@@ -35,8 +35,8 @@ type MongoRecordDoc struct {
 	// microsecond instant; 0 means unleased.
 	LeasedUntil int64 `bson:"leased_until"`
 	// LeaseToken is the token of the Claim that leased the document
-	// (#5439); MarkDelivered and Requeue filter on it. Absent on a
-	// document never claimed (or written before #5439), "" once requeued.
+	// MarkDelivered and Requeue filter on it. Absent on a
+	// document never claimed (or written before the lease_token field existed), "" once requeued.
 	LeaseToken string `bson:"lease_token,omitempty"`
 	// Origin is the identity of the binary whose origin-scoped store wrote
 	// the document ([WithStoreOrigin]); it is written once, at the first
@@ -144,7 +144,7 @@ type MongoCollectionOps interface {
 }
 
 // MongoBatchOps is the OPTIONAL batched-claim seam of a
-// [MongoCollectionOps] value (#5594), kept apart so an existing
+// [MongoCollectionOps] value, kept apart so an existing
 // implementation — the outboxMongoColl an older `hexago init` scaffolded
 // into main.go — keeps compiling and keeps the per-record claim. When the
 // ops value passed to [NewMongoStore] also implements it, [MongoStore.Claim]
@@ -240,7 +240,7 @@ type MongoBatchOps interface {
 // Claim leases via find-and-modify: one atomic FindOneAndUpdate per
 // record (lowest _id first) stamps the lease, so concurrent relay
 // replicas never double-serve. When the ops value also implements the
-// optional [MongoBatchOps] (#5594), Claim instead leases the batch in two
+// optional [MongoBatchOps], Claim instead leases the batch in two
 // round trips; otherwise this per-record path stands. No schema step is
 // required — MongoDB auto-creates the collection, the default _id index
 // serves the ascending-claim order, and the collection stays near-empty by
@@ -271,7 +271,7 @@ func NewMongoStore(ops MongoCollectionOps, opts ...StoreOption) *MongoStore {
 // Enqueue persists rec on the ambient session in ctx (see the replica-set
 // note on [MongoStore]) — a rolled-back business transaction erases the
 // document, a committed one leaves exactly one. A pending document is
-// immutable (#5930, see [Store.Enqueue]): an upsert whose fields all sit
+// immutable (see [Store.Enqueue]): an upsert whose fields all sit
 // under $setOnInsert inserts it only when the ID is free, then a
 // FindOneAndUpdate by _id that increments attempts by 0 reads the stored
 // document back. Identical content changes nothing; different content returns
@@ -321,7 +321,7 @@ func (s *MongoStore) Enqueue(ctx context.Context, rec Record) error {
 // never take the same document. The loop stops early when nothing
 // claimable remains. Returns an empty slice when nothing is claimable.
 //
-// A failure part-way through (#5443) returns the documents already
+// A failure part-way through returns the documents already
 // leased TOGETHER with the error, rather than discarding them: they hold
 // a live lease, so a nil result would hide them from every relay for the
 // whole lease TTL — a Mongo blip on the 60th round trip delaying 59
@@ -374,7 +374,7 @@ func (s *MongoStore) Claim(ctx context.Context, n int) ([]Record, error) {
 // implements [MongoBatchOps]; for a per-record ops value it does nothing
 // (MongoDB auto-creates the collection and the default _id index serves the
 // per-record claim). Idempotent; call it once at boot before the relay
-// starts, like the SQL stores' EnsureSchema (#5594).
+// starts, like the SQL stores' EnsureSchema.
 func (s *MongoStore) EnsureSchema(ctx context.Context) error {
 	b, ok := s.ops.(MongoBatchOps)
 	if !ok {
@@ -388,7 +388,7 @@ func (s *MongoStore) EnsureSchema(ctx context.Context) error {
 
 // claimBatched is the two-round-trip claim of a [MongoBatchOps] ops value:
 // ClaimBatch stamps up to n claimable documents with this claim's token,
-// FindByLeaseToken reads them back. As in the per-record path (#5443), a
+// FindByLeaseToken reads them back. As in the per-record path, a
 // failure after the lease may have been applied still hands back whatever
 // carries the token, with the error, so the relay delivers those instead of
 // leaving them hidden for the lease TTL.
@@ -451,7 +451,7 @@ func (s *MongoStore) MarkDelivered(ctx context.Context, leaseToken string, ids [
 
 // Requeue releases the ids still leased under leaseToken (clearing the
 // token), bumps their Attempts and hides them until retryAfter has passed
-// — leased_until is the next-attempt time (#5440; unknown, delivered or
+// — leased_until is the next-attempt time (unknown, delivered or
 // no-longer-owned ids are ignored; an empty token or no ids skips the
 // round trip). Runs on the bare client.
 func (s *MongoStore) Requeue(ctx context.Context, leaseToken string, ids []string, retryAfter time.Duration) error {
@@ -470,7 +470,7 @@ func (s *MongoStore) Requeue(ctx context.Context, leaseToken string, ids []strin
 }
 
 // Release clears the lease (and its token) on the ids still leased under
-// leaseToken without bumping their Attempts (#5442; unknown, delivered or
+// leaseToken without bumping their Attempts (unknown, delivered or
 // no-longer-owned ids are ignored; an empty token or no ids skips the
 // round trip). Runs on the bare client.
 func (s *MongoStore) Release(ctx context.Context, leaseToken string, ids []string) error {
@@ -485,8 +485,8 @@ func (s *MongoStore) Release(ctx context.Context, leaseToken string, ids []strin
 }
 
 // leaseFilter matches the documents with these ids that are still leased
-// under leaseToken (#5439) — the ownership predicate of MarkDelivered and
-// Requeue. A document written before #5439 has no lease_token field and
+// under leaseToken — the ownership predicate of MarkDelivered and
+// Requeue. A document written earlier has no lease_token field and
 // so never matches a real token until a Claim stamps one.
 func leaseFilter(leaseToken string, ids []string) map[string]any {
 	return map[string]any{

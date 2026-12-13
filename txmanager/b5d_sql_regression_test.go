@@ -1,7 +1,7 @@
-// Package txmanager — regression test for #2568:
+// Package txmanager — regression test:
 // sqlTxManager.WithTransaction committed under the cancellable caller context
 // (via BeginTx(ctx)), causing a phantom-write on context cancellation at
-// Commit — mirrors the pgx fix in b5d_regression_test.go (#2050).
+// Commit — mirrors the pgx fix in b5d_regression_test.go.
 package txmanager
 
 import (
@@ -10,7 +10,7 @@ import (
 )
 
 // ---------------------------------------------------------------------------
-// #2568 — SQL (database/sql) Commit must use a non-cancellable context.
+// SQL (database/sql) Commit must use a non-cancellable context.
 //
 // Phantom-write race: database/sql's Tx.Commit() checks the context that was
 // passed to BeginTx at the top of Commit().  If that context is already
@@ -21,7 +21,7 @@ import (
 //
 // The fix passes context.Background() to BeginTx so the transaction's
 // internal context is never cancelled by the caller's lifecycle, matching
-// the protection the pgx path has had since #2050.
+// the protection the pgx path has had since it was added.
 //
 // NOTE: this is subtly different from the pgx phantom-write: for pgx,
 // the driver may have applied the commit durably before the network ack is
@@ -31,10 +31,10 @@ import (
 // phantom-write contract violation this fix closes.
 // ---------------------------------------------------------------------------
 
-// TestSQLTxManager_CommitUsesDetachedCtx_NoPhantomWriteError (#2568)
+// TestSQLTxManager_CommitUsesDetachedCtx_NoPhantomWriteError
 // cancels the caller ctx while fn is running and asserts that the commit
 // still succeeds (no phantom-write error — mirrors
-// TestPostgresTxManager_CommitUsesDetachedCtx_NoPhantomWriteError from #2050).
+// TestPostgresTxManager_CommitUsesDetachedCtx_NoPhantomWriteError.
 func TestSQLTxManager_CommitUsesDetachedCtx_NoPhantomWriteError(t *testing.T) {
 	db, p := newProbeDB(t)
 	m := NewSQLTxManager(db)

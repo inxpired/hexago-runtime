@@ -1,7 +1,7 @@
 // Package sqlerr classifies SQL driver data and constraint errors into
 // errcat categories, so a value the database refuses reaches the client as
 // the 4xx it is instead of collapsing into the 500 every uncategorised
-// error gets (#4972).
+// error gets.
 //
 // A driver error carries no errcat category, so errcat.CategoryOf reports
 // Internal for it and every transport answers 500 / codes.Internal — even
@@ -238,7 +238,7 @@ var pgxRangeRefusal = regexp.MustCompile(`^-?[0-9]+(\.[0-9]+)? is (greater than 
 // SQLSTATE. Under pgx's default statement-cache mode pgx learns each
 // parameter's type from the prepared statement and refuses a value the
 // column's type cannot hold before anything reaches the server — so an
-// int64 bound to an INTEGER column fails here, not as 22003 (#4972).
+// int64 bound to an INTEGER column fails here, not as 22003.
 //
 // Only the out-of-range shape is classified (OutOfRange), and only from the
 // error chain's STRUCTURE, as pgx builds it: an error in err's Unwrap chain

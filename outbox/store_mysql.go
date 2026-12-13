@@ -26,19 +26,19 @@ const mysqlSchemaSQL = "CREATE TABLE IF NOT EXISTS `outbox` (\n" +
 	")"
 
 // mysqlLeaseTokenProbeSQL counts the lease_token column on the outbox
-// table in the current database: 0 on a table created before #5439.
+// table in the current database: 0 on a table created before the column existed.
 const mysqlLeaseTokenProbeSQL = "SELECT COUNT(*) FROM information_schema.COLUMNS " +
 	"WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'outbox' AND COLUMN_NAME = 'lease_token'"
 
-// mysqlAddLeaseTokenSQL adds the #5439 lease_token column to a
-// pre-#5439 outbox table in place (an INSTANT add on InnoDB 8.0); the
+// mysqlAddLeaseTokenSQL adds the lease_token column to an
+// older outbox table in place (an INSTANT add on InnoDB 8.0); the
 // literal DEFAULT gives every existing row the "never claimed" token.
 const mysqlAddLeaseTokenSQL = "ALTER TABLE `outbox` ADD COLUMN `lease_token` VARCHAR(64) NOT NULL DEFAULT ''"
 
 // mysqlInsertSQL is the enqueue's first statement: it inserts the record or,
 // when the ID exists, assigns id to itself, which changes nothing but takes
 // the row's exclusive lock. [mysqlReadBackSQL] then reads the stored row for
-// Enqueue to compare (#5930). Not INSERT IGNORE, which also downgrades data
+// Enqueue to compare. Not INSERT IGNORE, which also downgrades data
 // errors to warnings, and not the affected-rows count, which the CLIENT_FOUND_ROWS
 // connection flag changes. A new row takes the lease columns' defaults.
 const mysqlInsertSQL = "INSERT INTO `outbox` (`id`, `subject`, `payload`, `headers`, `created_at`, `attempts`, `leased_until`)\n" +
@@ -120,7 +120,7 @@ const mysqlScopedClaimSelectSQL = "SELECT `id`, `subject`, `payload`, `headers`,
 // enqueue on the ambient transaction of the store's own *sql.DB (via
 // [txmanager.SQLTxFor]) commits or rolls back atomically with the business
 // write. Under only another database's transaction Enqueue writes nothing
-// and returns [ErrForeignTx] (#5916).
+// and returns [ErrForeignTx].
 //
 // Claim runs a short transaction on the bare pool:
 // SELECT … FOR UPDATE SKIP LOCKED picks the claimable rows (concurrent
@@ -146,7 +146,7 @@ func NewMySQLStore(db *sql.DB, opts ...StoreOption) *MySQLStore {
 }
 
 // EnsureSchema creates the outbox table if it does not exist yet, and
-// adds the lease_token column (#5439) to a table an older hexago runtime
+// adds the lease_token column to a table an older hexago runtime
 // created — idempotent, called at boot before the relay starts (the
 // `auto_fill: sequence` side-table precedent). An existing project picks
 // the column up on its first boot after bumping the hexago module; no
@@ -180,9 +180,9 @@ func (s *MySQLStore) EnsureSchema(ctx context.Context) error {
 // record and a committed one leaves exactly one row. When ctx carries no
 // database/sql transaction at all it runs in a short transaction of its own
 // on the pool. When ctx carries only another database's transaction it writes
-// nothing and returns an error wrapping [ErrForeignTx] (#5916). A pending
+// nothing and returns an error wrapping [ErrForeignTx]. A pending
 // record is immutable: an identical re-enqueue of its ID changes nothing, and
-// different content returns an error wrapping [ErrRecordConflict] (#5930, see
+// different content returns an error wrapping [ErrRecordConflict] (see
 // [Store.Enqueue]). An ID that matches a pending one only under the column's
 // collation (a difference of case) conflicts too. The cost is a second
 // statement per enqueue.
@@ -313,14 +313,14 @@ func (s *MySQLStore) MarkDelivered(ctx context.Context, leaseToken string, ids [
 }
 
 // Requeue releases the ids still leased under leaseToken, bumps their
-// Attempts and hides them until retryAfter has passed (#5440; unknown,
+// Attempts and hides them until retryAfter has passed (unknown,
 // delivered or no-longer-owned ids are ignored).
 func (s *MySQLStore) Requeue(ctx context.Context, leaseToken string, ids []string, retryAfter time.Duration) error {
 	return s.core.Requeue(ctx, leaseToken, ids, retryAfter)
 }
 
 // Release clears the lease on the ids still leased under leaseToken
-// without bumping their Attempts (#5442; unknown, delivered or
+// without bumping their Attempts (unknown, delivered or
 // no-longer-owned ids are ignored).
 func (s *MySQLStore) Release(ctx context.Context, leaseToken string, ids []string) error {
 	return s.core.Release(ctx, leaseToken, ids)

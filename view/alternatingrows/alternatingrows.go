@@ -8,7 +8,7 @@
 // the caller may override individual rows with the Flip field for
 // explicit control.
 //
-// # self-emitter contract (closes #1115)
+// # self-emitter contract
 //
 // [Row] and [Rows] self-emit an inline <style> block as the first child
 // of the returned wrapper element. The block contains:
@@ -50,8 +50,7 @@ import (
 // buildScopedStyle returns the inline <style> block that Row and Rows
 // self-emit as the first child of the returned wrapper element.
 // The mobile-collapse breakpoint is sourced from [view.MobileCollapseMaxWidth]
-// rather than a hand-typed literal (issue #827 gate:
-// TestNoHandTyped767_98InEmissionCode). Closes issue #1115.
+// rather than a hand-typed literal (gate: TestNoHandTyped767_98InEmissionCode).
 func buildScopedStyle() string {
 	return "<style>\n" +
 		"/* Mobile collapse at ≤" + view.MobileCollapseMaxWidth + ": stack media above text.\n" +
@@ -91,7 +90,7 @@ func buildScopedStyle() string {
 // The CSS covers:
 //   - An @media (max-width: view.MobileCollapseMaxWidth) mobile-collapse rule
 //     that stacks the two columns vertically (media above text) on narrow
-//     viewports (closes #1115).
+//     viewports.
 //   - An @media (prefers-reduced-motion: reduce) rule that zeroes animation and
 //     transition on .alternatingrows-row per the self-emitter contract.
 //   - A .no-anim programmatic suppression rule that mirrors the media-query
@@ -205,7 +204,7 @@ func rowClass(flip *bool, extra string) string {
 // Row returns a [view.Node] rendering one alternating image | text row.
 //
 // The returned node is a [view.Section] (tag div) whose first child is the
-// self-emitted scoped <style> block (self-emitter contract, closes #1115),
+// self-emitted scoped <style> block (self-emitter contract),
 // followed by the media column and text column sections. Their order is
 // controlled by [RowOpts.Flip]:
 //
@@ -282,7 +281,7 @@ func Row(opts RowOpts) view.Node {
 		Children: textChildren,
 	}
 
-	// self-emitter contract (closes #1115): first child is the scoped
+	// self-emitter contract: first child is the scoped
 	// <style> block containing mobile-collapse + prefers-reduced-motion rules.
 	return view.Section{
 		Tag:   view.SectionDiv,
@@ -313,7 +312,7 @@ func Row(opts RowOpts) view.Node {
 // The outer wrapper carries class "alternatingrows-stack" and an
 // optional additional Class when StackClass is non-empty. Each
 // individual row produced by [Row] self-emits the scoped <style> block
-// as its first child (self-emitter contract, closes #1115).
+// as its first child (self-emitter contract).
 //
 // Empty rows is valid — the wrapper is still emitted with no children.
 func Rows(rows []RowOpts, stackClass string) view.Node {
@@ -326,7 +325,7 @@ func Rows(rows []RowOpts, stackClass string) view.Node {
 	for i, r := range rows {
 		// Auto-flip odd rows for L-R-L-R rhythm only when the caller has
 		// not provided an explicit Flip value (nil = "use default rhythm").
-		// A non-nil Flip is always honored, in either direction (fixes #2948).
+		// A non-nil Flip is always honored, in either direction.
 		if r.Flip == nil && i%2 == 1 {
 			r.Flip = FlipTrue
 		}

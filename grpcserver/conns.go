@@ -15,7 +15,7 @@ const minPrune = 64
 // accepts so that a forced stop can close them: gRPC's Stop and GracefulStop
 // wait for every connection still in its handshake before they close a
 // transport, so a client that connects and sends nothing would keep the forced
-// stop from cancelling any RPC (#5932).
+// stop from cancelling any RPC.
 //
 // Accept returns each connection unwrapped, because gRPC applies
 // TCP_USER_TIMEOUT only to a bare *net.TCPConn. The references are weak, so a

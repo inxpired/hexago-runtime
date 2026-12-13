@@ -88,7 +88,7 @@ func canceledOutcome(ctx context.Context) outcome {
 // deadlineOutcome is the verdict for a DeadlineExceeded signal. It is
 // neutral when the caller's own deadline is the one that expired, including
 // the timer-lag window where the deadline has passed but ctx.Err() is not
-// set yet (#5616). A DeadlineExceeded with the caller's deadline not reached
+// set yet. A DeadlineExceeded with the caller's deadline not reached
 // is the peer's own, or the expiry of a per-attempt budget the breaker owns
 // (UnaryClientDeadlineInterceptor), and is a failure.
 func deadlineOutcome(ctx context.Context) outcome {

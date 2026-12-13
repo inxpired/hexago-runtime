@@ -15,7 +15,7 @@ import (
 // a defence here: server leaves both at zero (unbounded) on purpose,
 // and only ReadHeaderTimeout/IdleTimeout are set. This cap is the guard,
 // symmetric with the NATS extractDeadline cap; slow request
-// bodies are bounded separately by [BodyReadDeadline] (#5307).
+// bodies are bounded separately by [BodyReadDeadline].
 //
 // 24 hours is consistent with the longest-lived background-job patterns in the
 // codebase and well above the 5-minute inter-service token TTL — generous
@@ -94,7 +94,7 @@ func DeadlineFromHeader(headerName string, fallback time.Duration) func(http.Han
 			if raw := r.Header.Get(headerName); raw != "" {
 				if ms, err := strconv.ParseInt(raw, 10, 64); err == nil {
 					dl := time.UnixMilli(ms)
-					// #2793: cap far-future deadlines symmetrically with
+					// cap far-future deadlines symmetrically with
 					// NATS extractDeadline. A hostile or clock-skewed caller
 					// sending a huge X-Deadline-Ms value (e.g. math.MaxInt64)
 					// would otherwise create an effectively-never deadline,

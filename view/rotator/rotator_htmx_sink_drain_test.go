@@ -1,7 +1,7 @@
 package rotator_test
 
 // rotator_htmx_sink_drain_test.go — regression guards for the rotator's share
-// of the htmx JS-attribute drain (issues #3226 #3295).
+// of the htmx JS-attribute drain.
 //
 // The rotator renders view.Section.Attrs on its slides through the same
 // blocklist/sanitiser vocabulary mirrored from htmltmpl. This file pins the two
@@ -11,7 +11,7 @@ package rotator_test
 // "js:" check so a BOM-prefixed payload cannot survive.
 //
 // NEGATIVE-CONTROL: these FAIL on pre-fix code and PASS with the fix. Reuses the
-// slideSectionHTML helper from rotator_htmx_value_xss_3221_test.go.
+// slideSectionHTML helper from rotator_htmx_value_xss_test.go.
 
 import (
 	"strings"
@@ -19,7 +19,7 @@ import (
 )
 
 // =============================================================================
-// #3226 — hx-vars name-blocked; hx-request "js:" value-sanitised
+// hx-vars name-blocked; hx-request "js:" value-sanitised
 // =============================================================================
 
 func TestRotatorHxVarsDropped(t *testing.T) {
@@ -52,7 +52,7 @@ func TestRotatorHxRequestJSPrefixNeutralised(t *testing.T) {
 }
 
 // =============================================================================
-// #3295 — BOM / zero-width prefixed "js:" in hx-vals neutralised (Cf strip)
+// BOM / zero-width prefixed "js:" in hx-vals neutralised (Cf strip)
 // =============================================================================
 
 func TestRotatorHxValsBOMPrefixNeutralised(t *testing.T) {

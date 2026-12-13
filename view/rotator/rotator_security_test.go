@@ -15,7 +15,7 @@ import (
 //
 // Before the fix: a key like `onclick="alert(1)" data-x` was written
 // directly into the output, enabling stored-XSS via the Attrs escape
-// hatch (issue #1082 pattern, but in rotator's renderNode which lacked
+// hatch (same pattern as the name guard, but in rotator's renderNode which lacked
 // the safeAttrName guard that htmltmpl and filterbar already had).
 //
 // RED before fix: the hostile key appears in the HTML output.
@@ -169,7 +169,7 @@ func TestSection_LegitimateDirectiveAttrsPreserved(t *testing.T) {
 	}
 }
 
-// TestSection_InlineEventHandlerDropped is the regression guard for issue #2971:
+// TestSection_InlineEventHandlerDropped is the regression guard for inline handler names:
 // a Section.Attrs key matching the HTML intrinsic event-handler pattern
 // (on[a-zA-Z]+, e.g. onclick, onerror) must be dropped even when it contains
 // no breakout characters. Before the fix, a key like "onclick" passed the
@@ -261,7 +261,7 @@ func TestSection_HxOnAttrsDropped(t *testing.T) {
 }
 
 // TestSection_URLBearingAttrsSchemeNeutralised is the regression guard for
-// issue #3241: URL-bearing Section.Attrs keys (href, src, action, hx-get,
+// URL-bearing Section.Attrs keys (href, src, action, hx-get,
 // hx-post, hx-put, hx-delete, hx-patch, hx-push-url, and the HTML4-legacy set)
 // must have a javascript:/data:/vbscript: value neutralised to "#" — the same
 // safeURL chokepoint htmltmpl.writeExtraAttrs applies via isURLBearingAttrName.
@@ -316,7 +316,7 @@ func TestSection_URLBearingAttrsSchemeNeutralised(t *testing.T) {
 
 // TestSection_URLBearingAttrsLegitimatePassThrough guards against over-blocking:
 // a benign relative/absolute URL in a URL-bearing Attrs key must survive
-// unchanged (issue #3241 — the guard is scheme-block, not value-strip).
+// unchanged (the guard is scheme-block, not value-strip).
 func TestSection_URLBearingAttrsLegitimatePassThrough(t *testing.T) {
 	cases := map[string]string{
 		"hx-get": "/api/data?page=2",
@@ -345,7 +345,7 @@ func TestSection_URLBearingAttrsLegitimatePassThrough(t *testing.T) {
 	}
 }
 
-// TestSection_DangerousAttrNamesDropped is the regression guard for issue #3242:
+// TestSection_DangerousAttrNamesDropped is the regression guard for dangerous attribute names:
 // the formaction and srcdoc Section.Attrs keys must be dropped wholesale —
 // formaction is a per-button form-action override carrying a javascript: URL
 // that bypasses the Form.Action guard; srcdoc is a raw-HTML <iframe> injection.
@@ -389,7 +389,7 @@ func TestSection_DangerousAttrNamesDropped(t *testing.T) {
 }
 
 // TestSection_SrcsetPerCandidateSanitised is the regression guard for issue
-// #3243: a srcset Section.Attrs value is a comma-separated candidate list; each
+// a srcset Section.Attrs value is a comma-separated candidate list; each
 // candidate's URL must be routed through the shared safeSrcset scheme-block, not
 // merely HTML-escaped. Mirrors htmltmpl.writeExtraAttrs's srcset special case.
 //
@@ -429,7 +429,7 @@ func TestSection_SrcsetPerCandidateSanitised(t *testing.T) {
 }
 
 // TestSection_SrcsetLegitimatePassThrough guards against over-blocking a benign
-// srcset: safe candidate URLs and their descriptors must survive (issue #3243).
+// srcset: safe candidate URLs and their descriptors must survive.
 func TestSection_SrcsetLegitimatePassThrough(t *testing.T) {
 	slides := []rotator.SlideOpts{
 		{

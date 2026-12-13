@@ -1,6 +1,6 @@
 package outbox
 
-// relay_retrylater_test.go — #5587: an outbox record whose in-process
+// relay_retrylater_test.go — an outbox record whose in-process
 // dispatch was DEFERRED (a subscriber returned eventbus.RetryLater: the
 // idempotency.ConsumerWrap answer for a duplicate that meets a live
 // in-flight lease, e.g. a crashed first attempt's) must not be marked

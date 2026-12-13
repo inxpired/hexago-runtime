@@ -34,7 +34,7 @@ func render(t *testing.T, n view.Node) string {
 // TestPagination_FlatCurrentOf3 ports the "PaginationFlat current=2 of 3"
 // conformance fixture from view.paginationFixtures() — the primary golden test
 // for the flat style. Verifies active/inactive link styling and the mandatory
-// aria-label="Pagination" accessibility attribute (#1025).
+// aria-label="Pagination" accessibility attribute.
 func TestPagination_FlatCurrentOf3(t *testing.T) {
 	got := render(t, pagination.Pagination(pagination.PaginationOpts{
 		Current:  2,
@@ -76,7 +76,7 @@ func TestPagination_FlatDefaultAriaLabel(t *testing.T) {
 
 // TestPagination_FlatCustomAriaLabel ports the "PaginationFlat custom
 // aria-label" conformance fixture from view.Fixtures(). Verifies that
-// a caller-supplied AriaLabel overrides the "Pagination" default (#1036).
+// a caller-supplied AriaLabel overrides the "Pagination" default.
 func TestPagination_FlatCustomAriaLabel(t *testing.T) {
 	got := render(t, pagination.Pagination(pagination.PaginationOpts{
 		Current:   1,
@@ -153,7 +153,7 @@ var dangerousSchemePayloads = []string{
 	"vbscript:msgbox(1)",
 }
 
-// TestPagination_FlatBaseHrefXSS ports the "Pagination.BaseHref flat (#1086)"
+// TestPagination_FlatBaseHrefXSS ports the "Pagination.BaseHref flat"
 // URL-sink XSS cases from renderer_security_sinks_test.go. Every dangerous
 // scheme payload in BaseHref must be neutralised in the output (scheme does
 // not survive into any href attribute).
@@ -181,7 +181,7 @@ func TestPagination_FlatBaseHrefXSS(t *testing.T) {
 }
 
 // TestPagination_WindowedBaseHrefXSS ports the "Pagination.BaseHref windowed
-// (#1086)" URL-sink XSS cases from renderer_security_sinks_test.go. Every
+// " URL-sink XSS cases from renderer_security_sinks_test.go. Every
 // dangerous scheme payload in BaseHref must be neutralised in the output.
 func TestPagination_WindowedBaseHrefXSS(t *testing.T) {
 	for _, payload := range dangerousSchemePayloads {
@@ -345,12 +345,12 @@ func TestPagination_FlatReturnedNodeType(t *testing.T) {
 	}
 }
 
-// ──────────── regression: #2642 aria-current on flat active page ─────────────
+// ──────────── regression: aria-current on flat active page ─────────────
 
-// TestPagination_FlatAriaCurrent_Regression2642 asserts that buildFlat emits
-// aria-current="page" on the active page link (WCAG 2.4.3 / APG issue #2642).
+// TestPagination_FlatAriaCurrent asserts that buildFlat emits
+// aria-current="page" on the active page link (WCAG 2.4.3 / APG).
 // This test MUST fail on main (before fix) and pass after the fix.
-func TestPagination_FlatAriaCurrent_Regression2642(t *testing.T) {
+func TestPagination_FlatAriaCurrent(t *testing.T) {
 	got := render(t, pagination.Pagination(pagination.PaginationOpts{
 		Current:  2,
 		Total:    4,
@@ -368,12 +368,11 @@ func TestPagination_FlatAriaCurrent_Regression2642(t *testing.T) {
 	}
 }
 
-// ──────────── regression: #2643 mobile overflow wrap ─────────────────────────
+// ──────────── regression: mobile overflow wrap ─────────────────────────
 
-// TestPagination_FlatMobileWrap_Regression2643 asserts that buildFlat's nav
+// TestPagination_FlatMobileWrap asserts that buildFlat's nav
 // wrapper includes flex-wrap so content doesn't overflow on narrow viewports
-// (issue #2643).
-func TestPagination_FlatMobileWrap_Regression2643(t *testing.T) {
+func TestPagination_FlatMobileWrap(t *testing.T) {
 	got := render(t, pagination.Pagination(pagination.PaginationOpts{
 		Current:  5,
 		Total:    15,
@@ -384,10 +383,9 @@ func TestPagination_FlatMobileWrap_Regression2643(t *testing.T) {
 	}
 }
 
-// TestPagination_WindowedMobileWrap_Regression2643 asserts that buildWindowed's
+// TestPagination_WindowedMobileWrap asserts that buildWindowed's
 // nav wrapper includes flex-wrap so content doesn't overflow on narrow viewports
-// (issue #2643).
-func TestPagination_WindowedMobileWrap_Regression2643(t *testing.T) {
+func TestPagination_WindowedMobileWrap(t *testing.T) {
 	got := render(t, pagination.Pagination(pagination.PaginationOpts{
 		Current:  5,
 		Total:    15,
@@ -399,13 +397,13 @@ func TestPagination_WindowedMobileWrap_Regression2643(t *testing.T) {
 	}
 }
 
-// TestPagination_FlatClass_VerbatimAppend_Regression4391 pins the corrected
-// PaginationOpts.Class godoc for issue #4391: StyleFlat composes Class with
+// TestPagination_FlatClass_VerbatimAppend pins the corrected
+// PaginationOpts.Class godoc: StyleFlat composes Class with
 // the Tier-2 default via a verbatim space-append, NOT TailwindMergeClass
 // conflict-resolution. A Class utility targeting the same Tailwind group as
 // the Tier-2 default's "gap-1" (e.g. "gap-4") must appear ALONGSIDE the
 // default in the output, not merged/deduped in the default's favor.
-func TestPagination_FlatClass_VerbatimAppend_Regression4391(t *testing.T) {
+func TestPagination_FlatClass_VerbatimAppend(t *testing.T) {
 	got := render(t, pagination.Pagination(pagination.PaginationOpts{
 		Current:  1,
 		Total:    3,
@@ -423,11 +421,11 @@ func TestPagination_FlatClass_VerbatimAppend_Regression4391(t *testing.T) {
 	}
 }
 
-// ──────────── regression: #2673 aria-disabled on disabled Prev/Next ──────────
+// ──────────── regression: aria-disabled on disabled Prev/Next ──────────
 
-// TestPagination_WindowedDisabledPrevAriaDisabled_Regression2673 asserts that
-// the disabled Prev span carries aria-disabled="true" (issue #2673).
-func TestPagination_WindowedDisabledPrevAriaDisabled_Regression2673(t *testing.T) {
+// TestPagination_WindowedDisabledPrevAriaDisabled asserts that
+// the disabled Prev span carries aria-disabled="true".
+func TestPagination_WindowedDisabledPrevAriaDisabled(t *testing.T) {
 	got := render(t, pagination.Pagination(pagination.PaginationOpts{
 		Current:  1,
 		Total:    5,
@@ -440,9 +438,9 @@ func TestPagination_WindowedDisabledPrevAriaDisabled_Regression2673(t *testing.T
 	}
 }
 
-// TestPagination_WindowedDisabledNextAriaDisabled_Regression2673 asserts that
-// the disabled Next span carries aria-disabled="true" (issue #2673).
-func TestPagination_WindowedDisabledNextAriaDisabled_Regression2673(t *testing.T) {
+// TestPagination_WindowedDisabledNextAriaDisabled asserts that
+// the disabled Next span carries aria-disabled="true".
+func TestPagination_WindowedDisabledNextAriaDisabled(t *testing.T) {
 	got := render(t, pagination.Pagination(pagination.PaginationOpts{
 		Current:  5,
 		Total:    5,
@@ -454,11 +452,11 @@ func TestPagination_WindowedDisabledNextAriaDisabled_Regression2673(t *testing.T
 	}
 }
 
-// ──────────── regression: #2682 aria-hidden on ellipsis span ─────────────────
+// ──────────── regression: aria-hidden on ellipsis span ─────────────────
 
-// TestPagination_WindowedEllipsisAriaHidden_Regression2682 asserts that the
-// ellipsis span carries aria-hidden="true" so screen readers skip it (issue #2682).
-func TestPagination_WindowedEllipsisAriaHidden_Regression2682(t *testing.T) {
+// TestPagination_WindowedEllipsisAriaHidden asserts that the
+// ellipsis span carries aria-hidden="true" so screen readers skip it.
+func TestPagination_WindowedEllipsisAriaHidden(t *testing.T) {
 	got := render(t, pagination.Pagination(pagination.PaginationOpts{
 		Current:  5,
 		Total:    15,
@@ -567,18 +565,18 @@ func TestPagination_ByteIdenticalToGolden(t *testing.T) {
 	}
 }
 
-// ──────────── regression: #2916 self-contained helpers (no stale mirror) ─────
+// ──────────── regression: self-contained helpers (no stale mirror) ─────
 
-// TestPagination_SelfContainedHelpers_Regression2916 asserts that the pagination
+// TestPagination_SelfContainedHelpers asserts that the pagination
 // package's helper functions (resolvedAriaLabel, windowedLink,
 // windowedNumberLink, windowedEllipsis) produce the correct output
 // independently — without relying on any counterpart in htmltmpl/renderer.go
-// (issue #2916: stale "Mirrors writeWindowedLink" etc. comments removed).
+// (stale "Mirrors writeWindowedLink" etc. comments removed).
 //
 // These helpers are now the sole pagination abstraction; this test documents
 // the expected outputs so a future maintainer can verify them without hunting
 // for a non-existent mirror.
-func TestPagination_SelfContainedHelpers_Regression2916(t *testing.T) {
+func TestPagination_SelfContainedHelpers(t *testing.T) {
 	// resolvedAriaLabel: empty AriaLabel → default "Pagination"; non-empty → passthrough.
 	t.Run("resolvedAriaLabel_default", func(t *testing.T) {
 		got := render(t, pagination.Pagination(pagination.PaginationOpts{
@@ -670,4 +668,75 @@ func TestPagination_SelfContainedHelpers_Regression2916(t *testing.T) {
 			t.Errorf("#2916 windowedEllipsis: expected ≥2 aria-hidden occurrences, got %d in:\n%s", count, got)
 		}
 	})
+}
+
+// Prev/Next copy is caller-supplied, defaults stay English.
+func TestWindowed_LocalizedPrevNextLabels(t *testing.T) {
+	opts := pagination.PaginationOpts{
+		Current: 3, Total: 9, BaseHref: "/x?page=",
+		Style: pagination.StyleWindowed, PrevLabel: "Sebelumnya", NextLabel: "Berikutnya <&>",
+	}
+	got := render(t, pagination.Pagination(opts))
+	if !strings.Contains(got, ">Sebelumnya</a>") {
+		t.Errorf("missing localized Prev link: %s", got)
+	}
+	if !strings.Contains(got, ">Berikutnya &lt;&amp;&gt;</a>") {
+		t.Errorf("Next label missing or not escaped: %s", got)
+	}
+	if strings.Contains(got, ">Prev<") || strings.Contains(got, ">Next<") {
+		t.Errorf("English defaults leaked: %s", got)
+	}
+}
+
+// Disabled boundary spans carry the localized label too.
+func TestWindowed_LocalizedLabelsOnDisabledBoundaries(t *testing.T) {
+	first := render(t, pagination.Pagination(pagination.PaginationOpts{
+		Current: 1, Total: 5, Style: pagination.StyleWindowed, PrevLabel: "Sebelumnya", NextLabel: "Berikutnya",
+	}))
+	if !strings.Contains(first, ">Sebelumnya</span>") {
+		t.Errorf("disabled Prev span not localized: %s", first)
+	}
+	last := render(t, pagination.Pagination(pagination.PaginationOpts{
+		Current: 5, Total: 5, Style: pagination.StyleWindowed, PrevLabel: "Sebelumnya", NextLabel: "Berikutnya",
+	}))
+	if !strings.Contains(last, ">Berikutnya</span>") {
+		t.Errorf("disabled Next span not localized: %s", last)
+	}
+}
+
+func TestWindowed_DefaultLabelsUnchanged(t *testing.T) {
+	got := render(t, pagination.Pagination(pagination.PaginationOpts{
+		Current: 2, Total: 5, Style: pagination.StyleWindowed,
+	}))
+	if !strings.Contains(got, ">Prev</a>") || !strings.Contains(got, ">Next</a>") {
+		t.Errorf("default Prev/Next labels changed: %s", got)
+	}
+}
+
+// a huge flat Total is bounded; at the threshold it is unchanged.
+func TestFlat_LargeTotalIsWindowed(t *testing.T) {
+	got := render(t, pagination.Pagination(pagination.PaginationOpts{
+		Current: 25000, Total: 50000, BaseHref: "/x?page=", PrevLabel: "Sebelumnya",
+	}))
+	if n := strings.Count(got, "<a "); n > 20 {
+		t.Errorf("Total=50000 emitted %d anchors, want a bounded strip", n)
+	}
+	if !strings.Contains(got, "?page=50000") || !strings.Contains(got, "?page=25001") {
+		t.Errorf("windowed strip lost the last page or the neighbour link: %s", got)
+	}
+	if !strings.Contains(got, "Sebelumnya") {
+		t.Errorf("localized label not honoured on the large-flat path: %s", got)
+	}
+}
+
+func TestFlat_AtThresholdStaysFlat(t *testing.T) {
+	got := render(t, pagination.Pagination(pagination.PaginationOpts{
+		Current: 1, Total: pagination.FlatMaxPages, BaseHref: "/x?page=",
+	}))
+	if n := strings.Count(got, "<a "); n != pagination.FlatMaxPages {
+		t.Errorf("flat strip at the threshold emitted %d anchors, want %d", n, pagination.FlatMaxPages)
+	}
+	if strings.Contains(got, "Prev") {
+		t.Errorf("flat strip at the threshold must stay Prev/Next-free: %s", got)
+	}
 }

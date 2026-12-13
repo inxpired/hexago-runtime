@@ -10,8 +10,8 @@ import (
 	"github.com/inxpired/hexago-runtime/resilience"
 )
 
-// breaker_peer_probe_timeout_test.go — #5573 follow-up (B14a second
-// security review, F2). #5573 made a cancelled readiness request "no
+// breaker_peer_probe_timeout_test.go — follow-up (B14a second
+// security review, F2). The earlier fix made a cancelled readiness request "no
 // verdict": the probe slot is handed back unrecorded. But the check also
 // read the registry's OWN per-check timeout (probeOne, DefaultProbeTimeout)
 // as a cancelled request, and the generated peer probe is an HTTPGetCheck
@@ -114,7 +114,7 @@ func TestBreakerCheckWithPeerProbe_ProbeTimeoutIsAVerdict(t *testing.T) {
 // TestBreakerCheckWithPeerProbe_ClientDisconnectThroughRegistryIsNoVerdict:
 // the control. When the PARENT context (the /readyz request) is cancelled
 // mid-probe, nothing is learned about the peer: the slot is handed back
-// unrecorded and the breaker stays HalfOpen (#5573).
+// unrecorded and the breaker stays HalfOpen.
 func TestBreakerCheckWithPeerProbe_ClientDisconnectThroughRegistryIsNoVerdict(t *testing.T) {
 	b := trippedBreakerWithCooldown(t, 20*time.Millisecond)
 	started := make(chan struct{})

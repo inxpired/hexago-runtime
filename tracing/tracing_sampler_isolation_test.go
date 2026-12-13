@@ -8,7 +8,7 @@ import (
 )
 
 // TestAssertSameSpan_UnderAlwaysOffSampler runs the attach assertion on a span
-// the sampler dropped (#5925). NewProvider sets no sampler of its own, so the
+// the sampler dropped. NewProvider sets no sampler of its own, so the
 // SDK applies OTEL_TRACES_SAMPLER, as it does for the providers Init builds.
 func TestAssertSameSpan_UnderAlwaysOffSampler(t *testing.T) {
 	t.Setenv("OTEL_TRACES_SAMPLER", "always_off")

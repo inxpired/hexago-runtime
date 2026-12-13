@@ -85,13 +85,13 @@ func StreamServerInterceptor(verifier Verifier, expectedCallee string) grpc.Stre
 // status-coded error on failure.
 //
 // A nil verifier returns codes.Unauthenticated rather than panicking —
-// this is the "INTERSVC_AUTH_KEY not configured" case. Closes #1457.
+// this is the "INTERSVC_AUTH_KEY not configured" case.
 func authenticateRPC(ctx context.Context, verifier Verifier, expectedCallee string) (context.Context, error) {
 	// Guard: nil verifier means INTERSVC_AUTH_KEY is unset on this service.
 	// Reject rather than panic (nil-deref is a DoS vector for the server goroutine).
 	// The generated main.go only wires UnaryServerInterceptor when intersvcVerifier != nil,
 	// so this path is only reachable via direct calls in tests or hand-written wiring
-	// where the nil check was accidentally omitted. Closes #1457.
+	// where the nil check was accidentally omitted.
 	if verifier == nil {
 		return ctx, status.Error(codes.Unauthenticated, "intersvcauth not configured")
 	}
@@ -105,7 +105,7 @@ func authenticateRPC(ctx context.Context, verifier Verifier, expectedCallee stri
 	// prepends an empty placeholder (e.g. authorization:["","Bearer valid"])
 	// leaves values[0]=="" with the old guard, incorrectly producing
 	// codes.Unauthenticated for a request that carries a valid token. This
-	// mirrors the fix applied to the idempotency interceptor (#2457). Closes #2823.
+	// mirrors the fix applied to the idempotency interceptor.
 	raw := firstNonEmptyAuthValue(values)
 	if raw == "" {
 		return ctx, status.Error(codes.Unauthenticated, "missing authorization metadata")
@@ -155,7 +155,7 @@ func authenticateRPC(ctx context.Context, verifier Verifier, expectedCallee stri
 // multiple values for the same key — for example a gateway/proxy that prepends
 // an empty placeholder: ["", "Bearer token"]. Checking only values[0] would
 // incorrectly reject a request that carries a valid token in a later position
-// (issue #2823). Mirrored from the identical fix in idempotency (#2457).
+// Mirrored from the identical fix in idempotency.
 func firstNonEmptyAuthValue(values []string) string {
 	for _, v := range values {
 		if v != "" {

@@ -9,9 +9,9 @@ import (
 	"github.com/inxpired/hexago-runtime/view/rotator"
 )
 
-// ─────────────────────── #1883: aria-live on slide container ───────────────────────
+// ─────────────────────── aria-live on slide container ───────────────────────
 
-// TestRotatorSlideContainer_HasAriaLive is the regression guard for issue #1883.
+// TestRotatorSlideContainer_HasAriaLive is the regression guard for the slide container's aria-live.
 // Screen readers must be notified when auto-advance fires — the .rotator-slides
 // container must carry aria-live="polite" and aria-atomic="false" so the AT
 // announces only the newly-visible slide content.
@@ -43,9 +43,9 @@ func TestRotatorSlideContainer_HasAriaLive(t *testing.T) {
 	}
 }
 
-// ─────────────────────── #1884: pause/play button in dot group ───────────────────────
+// ─────────────────────── pause/play button in dot group ───────────────────────
 
-// TestRotatorDots_HasPauseButton is the regression guard for issue #1884.
+// TestRotatorDots_HasPauseButton is the regression guard for the pause button.
 // WCAG 2.2.2 requires a keyboard-operable mechanism to pause auto-advancing
 // content. The pause button must be present in the dot group for 2+ slides.
 func TestRotatorDots_HasPauseButton(t *testing.T) {
@@ -61,7 +61,7 @@ func TestRotatorDots_HasPauseButton(t *testing.T) {
 
 	// The button must be inside the dot group. Locate the dots container by
 	// its class — the slides now also carry role="group" (carousel ARIA,
-	// #1930/#1953), so cutting on the first role="group" would match a slide,
+	// the carousel pattern), so cutting on the first role="group" would match a slide,
 	// not the dot group. Assert data-rotator-pause appears after the
 	// rotator-dots opening tag and before that container's closing </div>
 	// (the dot buttons contain only <svg>, no nested <div>, so the first
@@ -106,9 +106,9 @@ func TestRotatorDots_HasPauseButton(t *testing.T) {
 	}
 }
 
-// ─────────────────────── #1885: inert on hidden slides (JS) ───────────────────────
+// ─────────────────────── inert on hidden slides (JS) ───────────────────────
 
-// TestRotatorJS_InertOnHiddenSlides is the regression guard for issue #1885.
+// TestRotatorJS_InertOnHiddenSlides is the regression guard for inert hidden slides.
 // Hidden slides (aria-hidden=true) must also be set inert so focus cannot land
 // in aria-hidden subtrees. The JS show() function must set s.inert.
 func TestRotatorJS_InertOnHiddenSlides(t *testing.T) {
@@ -125,7 +125,7 @@ func TestRotatorJS_InertOnHiddenSlides(t *testing.T) {
 	}
 }
 
-// TestRotatorJS_FocusinPauseHandler is the regression guard for issue #1884.
+// TestRotatorJS_FocusinPauseHandler is the regression guard for focus-based pausing.
 // The JS must add focusin / focusout listeners on the rotator container so
 // keyboard users cause auto-advance to pause while focus is inside the widget.
 func TestRotatorJS_FocusinPauseHandler(t *testing.T) {
@@ -145,11 +145,11 @@ func TestRotatorJS_FocusinPauseHandler(t *testing.T) {
 	}
 }
 
-// ─────────────────────── #1884: single slide — no pause button ───────────────────────
+// ─────────────────────── single slide — no pause button ───────────────────────
 
 // TestRotatorSingleSlide_NoPauseButton is the regression guard asserting that a
 // 1-slide rotator does NOT emit a data-rotator-pause button. The dot group is
-// suppressed for single-slide rotators (issue #952); the pause button must follow
+// suppressed for single-slide rotators; the pause button must follow
 // the same suppression so a single-slide widget stays minimal for screen readers.
 func TestRotatorSingleSlide_NoPauseButton(t *testing.T) {
 	slides := []rotator.SlideOpts{
@@ -162,14 +162,14 @@ func TestRotatorSingleSlide_NoPauseButton(t *testing.T) {
 	}
 }
 
-// TestRotatorJS_PauseStateSplitByCause_5119 is the regression guard for issue
-// #5119. A single shared `paused` flag let focusin (fired when the Pause
+// TestRotatorJS_PauseStateSplitByCause is the regression guard for the
+// split pause state. A single shared `paused` flag let focusin (fired when the Pause
 // button takes focus) turn the first click into a "resume", and let
 // focusout / mouseleave undo an explicit user pause (WCAG 2.2.2). The JS has
 // no executable test harness here, so this pins the structure: the button
 // toggles only userPaused, focus / hover touch only their own transient
 // flags, every resume goes through isPaused(), and the shared flag is gone.
-func TestRotatorJS_PauseStateSplitByCause_5119(t *testing.T) {
+func TestRotatorJS_PauseStateSplitByCause(t *testing.T) {
 	sc, ok := rotator.RotatorScript().(view.Script)
 	if !ok {
 		t.Fatal("RotatorScript must return a view.Script node")

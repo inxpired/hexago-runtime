@@ -147,7 +147,7 @@ func TestTenantFromHTTPHeader_DoesNotAffectOtherContextValues(t *testing.T) {
 	}
 }
 
-// TestTenantFromHTTPHeader_CannotOverrideVerifiedTenant pins #5436: a
+// TestTenantFromHTTPHeader_CannotOverrideVerifiedTenant pins the rule that a
 // tenant already in ctx (verified claim) must not be replaced by a
 // caller-controlled header; a mismatch is a 403, a match passes.
 func TestTenantFromHTTPHeader_CannotOverrideVerifiedTenant(t *testing.T) {

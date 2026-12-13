@@ -18,7 +18,7 @@
 // SQL adapter calling time.Parse on a stored timestamp column, or
 // json.Unmarshal on a stored JSON column). Without origin tagging,
 // at-rest data corruption would be misclassified as HTTP 400, blaming
-// the caller (#2897).
+// the caller.
 //
 // So in hand-written code too: wrap every parse failure of data the server
 // owns (stored values, configuration, a dependency's response) with
@@ -106,7 +106,7 @@ func WrapServerData(err error) error {
 //     Catches the universal stdlib failures so handlers don't have to.
 //     An EOF that also carries a non-Internal errcat category (e.g.
 //     errors.Join(ErrUnavailable, *url.Error{EOF}) from a dropped peer)
-//     is NOT a body error: the errcat switch below decides it (#5115).
+//     is NOT a body error: the errcat switch below decides it.
 //  3. Context sentinels: context.DeadlineExceeded → 504 (Gateway
 //     Timeout), context.Canceled → 499 (client closed request). Both
 //     checked before the errcat switch so a server-side timeout or a
@@ -163,7 +163,7 @@ func Status(err error) int {
 // client body is untouched and friendlyMessage still flattens Internal
 // errors to "internal server error".
 //
-// Why: a 500 whose only trace was status=500 duration_ms=2 (#4775) forced a
+// Why: a 500 whose only trace was status=500 duration_ms=2 forced a
 // source-level diagnosis of a driver error that one log line would have
 // named. The cause must never travel to the client; it must always reach the
 // operator.
@@ -219,7 +219,7 @@ func Write(w http.ResponseWriter, err error) {
 // callers that build their own response envelope around one or more errors
 // instead of calling Write directly.
 //
-// The generated batch-grid REST handler is the motivating caller (#4228): a
+// The generated batch-grid REST handler is the motivating caller: a
 // failing per-row unique-constraint probe stored the RAW repository/driver
 // error into the row's structured BatchRowError and serialised it verbatim
 // into the JSON envelope, bypassing friendlyMessage's Internal-category
@@ -249,17 +249,17 @@ func Message(err error) string {
 //     return only the categorized sentinel's own message, not err.Error().
 //     errors.Join's .Error() concatenates both halves with "\n", so the raw
 //     transport string (host/IP/port/DSN detail) would leak verbatim without
-//     this guard (#2870). We use errors.As to extract the Categorizer and
+//     this guard. We use errors.As to extract the Categorizer and
 //     return its human-readable message; the raw joined half is discarded.
 //
-// Mirrors grpcerr.Status's sanitization (#1680, #2870).
+// Mirrors grpcerr.Status's sanitization.
 func friendlyMessage(err error) string {
 	var maxErr *http.MaxBytesError
 	if errors.As(err, &maxErr) {
 		return "request body too large"
 	}
 	// Server-owned at-rest parse failures (WrapServerData) are 500s: never
-	// blame the client's body, whatever EOF/JSON shape the cause has (#5428).
+	// blame the client's body, whatever EOF/JSON shape the cause has.
 	var sde *serverDataError
 	if errors.As(err, &sde) {
 		return "internal server error"
@@ -277,7 +277,7 @@ func friendlyMessage(err error) string {
 	}
 	// The remaining client decode errors are answered with a fixed message:
 	// their own text carries the parsed value, and the chain above them
-	// whatever the wrapping code added (#5866). Checked before the category
+	// whatever the wrapping code added. Checked before the category
 	// flatten below because Status answers them 400 whatever the category.
 	if msg, ok := parseFailureMessage(err); ok {
 		return msg
@@ -287,7 +287,7 @@ func friendlyMessage(err error) string {
 	// "internal server error" flatten below. Guard them explicitly so
 	// the body matches the status: 504 → "gateway timeout",
 	// 499 → "request cancelled". Mirrors Status()'s sentinel checks
-	// so code and body are always consistent (#2266).
+	// so code and body are always consistent.
 	if errors.Is(err, context.DeadlineExceeded) {
 		return "gateway timeout"
 	}
@@ -302,14 +302,14 @@ func friendlyMessage(err error) string {
 	// raw transport error via errors.Join(portSentinel, rawErr), err.Error()
 	// concatenates both halves and leaks the raw transport detail (host/IP/
 	// port, dial string). errors.As extracts the Categorizer, whose Error()
-	// is the sentinel's human-readable message only. (#2870) categorizedMessage
+	// is the sentinel's human-readable message only. categorizedMessage
 	// additionally surfaces a single-wrap ": <field>" suffix so a required-field
-	// error names WHICH field is missing (#3437).
+	// error names WHICH field is missing.
 	var cat errcat.Categorizer
 	if errors.As(err, &cat) {
 		return categorizedMessage(err, cat)
 	}
-	// Unreachable by construction (issue #4388): reaching this point means
+	// Unreachable by construction: reaching this point means
 	// errcat.CategoryOf(err) != errcat.Internal (checked above) — which, per
 	// CategoryOf's implementation, only happens when
 	// errors.As(err, &Categorizer{}) succeeds. errors.As is deterministic
@@ -318,7 +318,7 @@ func friendlyMessage(err error) string {
 	// remaining path that reaches this line. If it IS reached, CategoryOf's
 	// contract has diverged from this function's local check — panic loudly
 	// rather than silently leak raw err.Error() (which can include
-	// DSN/transport detail per #1680/#2870/#3096/#3861) to the client.
+	// DSN/transport detail) to the client.
 	panic("httperr: unreachable — CategoryOf/errors.As contract diverged")
 }
 
@@ -347,7 +347,7 @@ func parseFailureMessage(err error) (string, bool) {
 // json.Decoder.DisallowUnknownFields rejects with: a bare fmt.Errorf
 // ("json: unknown field %q") with no typed sentinel in the standard library,
 // so the stable prefix is matched. Single-wrap chains and errors.Join trees are
-// both walked, as errors.As walks them (#2006, #2795).
+// both walked, as errors.As walks them.
 func hasUnknownField(err error) bool {
 	return walkErrors(err, func(e error) bool {
 		return strings.HasPrefix(e.Error(), "json: unknown field ")
@@ -358,7 +358,7 @@ func hasUnknownField(err error) bool {
 // non-Internal errcat category. Delegates to errcat.DetailedMessage — the
 // shared single-wrap detail-preserving helper grpcerr.Status also uses, so
 // both transports surface the same level of detail (e.g. a missing-field
-// name, #3437) for the same error (#3861).
+// name) for the same error.
 func categorizedMessage(err error, cat errcat.Categorizer) string {
 	return errcat.DetailedMessage(err, cat)
 }
@@ -368,7 +368,7 @@ func categorizedMessage(err error, cat errcat.Categorizer) string {
 // non-Internal errcat category (e.g. errors.Join(port.ErrUnavailable,
 // *url.Error{EOF}) from an outbound client whose peer dropped the
 // connection) is a transport failure, not a body-decode failure: the errcat
-// category decides it (503), mirroring grpcerr (#5115).
+// category decides it (503), mirroring grpcerr.
 func isBodyEOF(err error) bool {
 	if !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
 		return false
@@ -382,7 +382,7 @@ func isBodyEOF(err error) bool {
 // Important: errors tagged with WrapServerData are NEVER client decode
 // errors, even when they wrap *time.ParseError, *json.SyntaxError, or
 // other types that are otherwise matched here. Server-owned at-rest
-// parse failures must map to 500 (Internal), not 400 (#2897).
+// parse failures must map to 500 (Internal), not 400.
 func isClientDecodeError(err error) bool {
 	if err == nil {
 		return false
@@ -390,7 +390,7 @@ func isClientDecodeError(err error) bool {
 	// Server-owned at-rest parse errors are explicitly marked by the
 	// outbound adapter via WrapServerData. They must not be misclassified
 	// as client-input errors even if their underlying type (*time.ParseError,
-	// *json.SyntaxError, etc.) would otherwise match below (#2897).
+	// *json.SyntaxError, etc.) would otherwise match below.
 	var sde *serverDataError
 	if errors.As(err, &sde) {
 		return false
@@ -456,11 +456,11 @@ func walkErrors(err error, fn func(error) bool) bool {
 //
 // A 404 or 405 whose Content-Type is a JSON media type (application/json or
 // a +json suffix, parameters ignored) is the handler's own answer and
-// passes through unchanged (#2972, #5934).
+// passes through unchanged.
 //
 // The client sees the handler's status sequence: a 1xx response such as
 // 103 Early Hints is passed on at once, and the first final status wins
-// (#5933). The replacement body is written once, when the handler returns
+// The replacement body is written once, when the handler returns
 // or earlier if it flushes; whatever the handler writes for an intercepted
 // response is discarded.
 func JSONErrors(next http.Handler) http.Handler {
@@ -502,7 +502,7 @@ func isJSONContentType(v string) bool {
 // as JSON. Interception is skipped when the handler has already set a JSON
 // Content-Type — that indicates the handler itself called httperr.Write or
 // wrote its own JSON response, and the message it chose must be preserved
-// (#2972, #5934). The stdlib mux answers through [http.Error], which sets a
+// The stdlib mux answers through [http.Error], which sets a
 // text/plain Content-Type, so its 404/405 are still intercepted.
 //
 // A 1xx status other than 101 is forwarded without deciding the response.
@@ -531,7 +531,7 @@ func (c *captureWriter) WriteHeader(code int) {
 // for per-chunk write deadlines and Hijack. Without Unwrap,
 // ResponseController.SetWriteDeadline returns http.ErrNotSupported for
 // streaming handlers behind JSONErrors (mirrors statusWriter.Unwrap in
-// middleware). Fixes #2198.
+// middleware).
 func (c *captureWriter) Unwrap() http.ResponseWriter {
 	return c.ResponseWriter
 }
@@ -547,8 +547,8 @@ func (c *captureWriter) Unwrap() http.ResponseWriter {
 // SSE handler behind the generated REST stack's default
 // `mw(httperr.JSONErrors(restMux))` wiring silently lost streaming support.
 // Mirrors recoverWriter.Flush / statusWriter.Flush in middleware
-// (#2960), which fixed the identical class for the other two
-// http.ResponseWriter-wrapping types. Fixes #3997. It is
+// which fixed the identical class for the other two
+// http.ResponseWriter-wrapping types. It is
 // [captureWriter.FlushError] with the error dropped: when no writer
 // underneath can flush nothing is flushed, though a pending 404 or 405
 // replacement is still written.
@@ -559,11 +559,11 @@ func (c *captureWriter) Flush() {
 // FlushError flushes the underlying writer through
 // [http.ResponseController] and returns its error ([http.ErrNotSupported]
 // when nothing underneath can flush), so a flush that did not happen is
-// never reported as success (#5931).
+// never reported as success.
 //
 // net/http sends a 200 when an unwritten response is flushed. So a pending
 // replacement is written before the flush, and an undecided response counts
-// as committed once a flush succeeds (#5933). A flush that fails leaves it
+// as committed once a flush succeeds. A flush that fails leaves it
 // undecided.
 func (c *captureWriter) FlushError() error {
 	c.settle()

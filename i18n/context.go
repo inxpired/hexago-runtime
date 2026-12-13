@@ -7,7 +7,7 @@
 //
 // Locale is a request-scoped concern, the same shape as deadlines,
 // trace IDs, and auth identity. Threading a `loc i18n.Locale`
-// parameter through every view-layer function (the pre-#456 pattern)
+// parameter through every view-layer function (the old pattern)
 // adds N hand-edits per render path purely to ferry one value down to
 // the translator. A production site counted ~250 such call sites.
 //

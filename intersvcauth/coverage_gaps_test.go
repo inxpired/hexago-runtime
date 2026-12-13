@@ -504,7 +504,7 @@ func TestMint_SignedString_GenuineCeiling(t *testing.T) {
 	t.Skip("genuine ceiling: jwt.HS256.Sign only errors on wrong key type; JWTSigner always passes []byte")
 }
 
-// ── nil-verifier DoS guard — #1457 regression tests ─────────────────────────
+// ── nil-verifier DoS guard — regression tests ─────────────────────────
 
 // TestHTTPMiddleware_NilVerifier_NoHeader_Returns401 asserts that a nil
 // verifier + no Authorization header returns 401 "missing authorization
@@ -533,7 +533,6 @@ func TestHTTPMiddleware_NilVerifier_NoHeader_Returns401(t *testing.T) {
 // that passing a Bearer header to a nil-verifier HTTPMiddleware returns 401
 // with "intersvcauth not configured" and does NOT panic (the previous
 // behavior would nil-deref on verifier.Verify, crashing the goroutine).
-// Closes #1457.
 func TestHTTPMiddleware_NilVerifier_BearerHeader_Returns401_NoPanic(t *testing.T) {
 	h := &captureHandler{}
 	mw := HTTPMiddleware(nil, "billing")(h)
@@ -561,7 +560,7 @@ func TestHTTPMiddleware_NilVerifier_BearerHeader_Returns401_NoPanic(t *testing.T
 
 // TestAuthenticateRPC_NilVerifier_ReturnsUnauthenticated asserts that calling
 // authenticateRPC with a nil verifier returns codes.Unauthenticated without
-// panicking.  Before #1457 this would nil-deref on the metadata path once
+// panicking.  Before the fix this would nil-deref on the metadata path once
 // the nil verifier was reached.  The nil check is now at the top of
 // authenticateRPC, before any metadata access.
 func TestAuthenticateRPC_NilVerifier_ReturnsUnauthenticated(t *testing.T) {

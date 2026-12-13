@@ -33,7 +33,7 @@
 //	// and the key function, so each is wrapped with ConsumerWrapNamed
 //	// and a distinct name: plain ConsumerWrap keys carry no handler
 //	// identity, and the first sibling to run would suppress the other
-//	// (#5429). A single handler can use ConsumerWrap.
+//	//. A single handler can use ConsumerWrap.
 //	keyFn := idempotency.EventNamePlusFn(func(e eventbus.DomainEvent) string {
 //	    return e.(domain.UserRegistered).UserID
 //	})
@@ -53,7 +53,7 @@
 // round-trip, server-side-atomic operation; no client lock or
 // Lua script is required.
 //
-// # Two-phase leases (#5116)
+// # Two-phase leases
 //
 // [Store] also implements [idempotency.TwoPhaseStore], which
 // idempotency.ConsumerWrap prefers so a duplicate delivery can tell an

@@ -1,6 +1,6 @@
 package eventbus
 
-// jetstream_tenant_test.go — #5113: on a durable JetStream consumer the
+// jetstream_tenant_test.go: on a durable JetStream consumer the
 // signed tenant token is verified long after it was minted (a consumer
 // that was down, a retry-later deferral, a nak backoff), while it lives
 // only intersvcauth.DefaultTokenTTL (5m). Before, an expired token was

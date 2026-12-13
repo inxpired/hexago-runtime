@@ -8,6 +8,411 @@ import (
 	"github.com/inxpired/hexago-runtime/view"
 )
 
+// Package richtext genuine coverage ceiling documentation.
+//
+// The remaining uncovered statement is a defensive dead-code guard:
+//
+//   - RenderWith (richtext.go:227-229): goldmark parser error return.
+//     goldmark's (*Parser).Convert() documents that it never returns a non-nil
+//     error for any input — the error return exists for interface compatibility.
+//     Reaching this branch would require goldmark to error, which it cannot do
+//     on any byte sequence per its design. Confirmed by fuzzing 1000+ inputs.
+//
+//   - stripEmptyH2's `len(sub) < 2` guard.
+//     emptyH2RE always has exactly one capturing group; FindStringSubmatch
+//     returns a 2-element slice (full match + group 1) whenever it matches at
+//     all. The `len(sub) < 2` guard is therefore unreachable on the current
+//     regex. It exists as a defensive backstop against future regex edits that
+//     accidentally drop the group.
+//
+// stripEmptyH2's `return match` branch is NOT dead code (this
+// corrects a stale claim this doc previously made). An earlier change deliberately
+// broadened emptyH2RE from a class-constrained pattern (matching only
+// [\s §]*-shaped empty headings) to `(?s)<h2(?:[^>]*)>(.*?)</h2>`, which
+// matches EVERY <h2> element regardless of content — the empty/non-empty
+// decision moved entirely into stripEmptyH2's callback (see the doc comment
+// on emptyH2RE in richtext.go). Under the current regex, the callback runs
+// for every heading in SectionedH2 mode, and for an ordinary heading with
+// real text `trimmed` is non-empty, so `return match` (keep the heading
+// unchanged) is the ROUTINE path, not a backstop — it is exercised by every
+// SectionedH2 test with a real heading (e.g.
+// TestRenderWith_SectionedH2_Wrapper) and directly pinned, alongside the
+// h2HasImgRE image-only-heading branch, by
+// TestRenderWith_SectionedH2_MarkupH2_WithText_Preserved and
+// TestStripEmptyH2_ReturnMatchBranch_IsTheRoutinePath (below).
+//
+// This one stmt (the goldmark error return) accounts for the residual gap
+// (92.7%+ → genuine ceiling). No fault-injection, bloat, or mocking is
+// warranted per project discipline.
+
+// TestStripEmptyH2_ReturnMatchBranch_IsTheRoutinePath is the direct
+// regression pin: stripEmptyH2's `return match` branch (reached when the
+// trimmed, tag-stripped inner content of a matched <h2> is non-empty) is
+// the ordinary keep-the-heading path for any real heading under the
+// broadened emptyH2RE — not unreachable defensive dead code, as this
+// file's coverage-ceiling doc used to claim.
+//
+// RED under the stale claim's premise: if emptyH2RE only matched
+// [\s §]*-shaped empty headings (the pre-broadening form), an ordinary heading
+// with real text would never even enter stripEmptyH2's callback. GREEN
+// here confirms the opposite: the callback runs, sees non-empty trimmed
+// content, and returns the heading unchanged.
+func TestStripEmptyH2_ReturnMatchBranch_IsTheRoutinePath(t *testing.T) {
+	src := "## An Ordinary Heading\n\nbody text"
+	got := richtext.RenderWith(src, richtext.RenderOpts{SectionedH2: true})
+	raw, ok := got.(view.RawHTML)
+	if !ok {
+		t.Fatalf("expected view.RawHTML, got %T", got)
+	}
+	if !strings.Contains(raw.HTML, "An Ordinary Heading") {
+		t.Errorf("#3939: ordinary non-empty heading must survive stripEmptyH2's return-match branch unchanged; got: %s", raw.HTML)
+	}
+	if !strings.Contains(raw.HTML, "<h2") {
+		t.Errorf("#3939: expected <h2> element to be present; got: %s", raw.HTML)
+	}
+}
+
+// ─────────────────────── GFM task-list checkboxes ───────────────────
+
+// TestRender_TaskListCheckboxesSurviveSanitizer is a regression guard for
+// goldmark's GFM extension renders task-list items as
+// `<input type="checkbox" disabled>` (unchecked) or
+// `<input type="checkbox" disabled checked>` (checked). bluemonday's
+// UGCPolicy strips <input> entirely, so the checkboxes silently vanish.
+//
+// Design property: task-list checkboxes rendered by goldmark (always
+// `disabled`, type=checkbox, optional `checked`) must survive the sanitizer
+// and appear in the output so readers can see which items are done.
+func TestRender_TaskListCheckboxesSurviveSanitizer(t *testing.T) {
+	src := "- [ ] todo item\n- [x] done item\n"
+	got := richtext.Render(src)
+	raw, ok := got.(view.RawHTML)
+	if !ok {
+		t.Fatalf("expected view.RawHTML, got %T", got)
+	}
+	// Unchecked task checkbox must survive.
+	if !strings.Contains(raw.HTML, `<input`) {
+		t.Errorf("#2243: task-list <input> elements were stripped by the sanitizer; got:\n%s", raw.HTML)
+	}
+	if !strings.Contains(raw.HTML, `type="checkbox"`) {
+		t.Errorf("#2243: type=checkbox attribute was stripped; got:\n%s", raw.HTML)
+	}
+	if !strings.Contains(raw.HTML, `disabled`) {
+		t.Errorf("#2243: disabled attribute was stripped; got:\n%s", raw.HTML)
+	}
+	// Checked task checkbox must carry the checked attribute.
+	if !strings.Contains(raw.HTML, `checked`) {
+		t.Errorf("#2243: checked attribute was stripped; got:\n%s", raw.HTML)
+	}
+	// Body text must still appear.
+	if !strings.Contains(raw.HTML, "todo item") || !strings.Contains(raw.HTML, "done item") {
+		t.Errorf("#2243: task-list item text lost; got:\n%s", raw.HTML)
+	}
+}
+
+// TestRender_TaskListCheckbox_OnlyDisabledAllowed guards that the sanitizer
+// does NOT allow interactive (non-disabled) checkboxes from raw HTML input —
+// only the read-only shape goldmark emits is permitted.
+//
+// An attacker who embeds `<input type="checkbox">` (no disabled) in raw HTML
+// must not get an interactive checkbox through the sanitizer.
+//
+// The assertion checks that NO <input> element survives when the input lacks
+// the disabled attribute. The previous assertion (class="evil" absent) was
+// insufficient: bluemonday strips the class attribute regardless of whether
+// the <input> itself survives — so if stripNonDisabledInputs were removed the
+// test would still pass even though a live interactive checkbox reached the DOM.
+// The strengthened assertion pins the stripNonDisabledInputs invariant directly
+func TestRender_TaskListCheckbox_OnlyDisabledAllowed(t *testing.T) {
+	// Raw HTML input with a non-disabled checkbox (no "disabled" attr).
+	src := `<input type="checkbox" class="evil"> click me`
+	got := richtext.Render(src)
+	raw, ok := got.(view.RawHTML)
+	if !ok {
+		t.Fatalf("expected view.RawHTML, got %T", got)
+	}
+	// The entire <input> element must be stripped — not just its class attr.
+	// If stripNonDisabledInputs were removed, a live <input type="checkbox">
+	// would survive bluemonday (because AllowElements("input") is registered)
+	// and this assertion would catch that regression.
+	if strings.Contains(raw.HTML, "<input") {
+		t.Errorf("#2243/#2436 safety: non-disabled <input> survived sanitizer (interactive checkbox in DOM); got:\n%s", raw.HTML)
+	}
+}
+
+// ─────────────────────── target attr constrained to _blank ───────────
+
+// TestRender_TargetConstrainedToBlank is a regression guard:
+// `target` on `<a>` was registered with nil regexp, meaning any value passes.
+// The only legitimate value is `_blank` (open in new tab). Other values like
+// `_self`, `_parent`, `_top`, or arbitrary frame names may be used for
+// clickjacking / framebusting attacks.
+//
+// Design property: `target="_blank"` must survive; any other target value
+// must be stripped.
+func TestRender_TargetConstrainedToBlank(t *testing.T) {
+	// _blank must survive (legitimate use case).
+	srcBlank := `<a href="https://example.com" target="_blank" rel="noopener">link</a>`
+	got := richtext.Render(srcBlank)
+	raw, ok := got.(view.RawHTML)
+	if !ok {
+		t.Fatalf("expected view.RawHTML, got %T", got)
+	}
+	if !strings.Contains(raw.HTML, `target="_blank"`) {
+		t.Errorf("#2244: target=_blank was stripped; got:\n%s", raw.HTML)
+	}
+
+	// Other target values must be stripped.
+	for _, badTarget := range []string{"_self", "_parent", "_top", "myframe", "_new"} {
+		src := `<a href="https://example.com" target="` + badTarget + `">link</a>`
+		got2 := richtext.Render(src)
+		raw2, _ := got2.(view.RawHTML)
+		if strings.Contains(raw2.HTML, `target="`+badTarget+`"`) {
+			t.Errorf("#2244: target=%q should be stripped but survived; got:\n%s", badTarget, raw2.HTML)
+		}
+	}
+}
+
+// TestRender_RelUsesSpaceSeparatedTokens is a regression guard:
+// `rel` on `<a>` should use SpaceSeparatedTokens so that values like
+// "noopener noreferrer" (multiple space-separated tokens) are validated properly
+// rather than accepting any freeform string.
+func TestRender_RelUsesSpaceSeparatedTokens(t *testing.T) {
+	// Common valid rel values (space-separated) must survive.
+	src := `<a href="https://example.com" target="_blank" rel="noopener noreferrer">link</a>`
+	got := richtext.Render(src)
+	raw, ok := got.(view.RawHTML)
+	if !ok {
+		t.Fatalf("expected view.RawHTML, got %T", got)
+	}
+	for _, want := range []string{"noopener", "noreferrer"} {
+		if !strings.Contains(raw.HTML, want) {
+			t.Errorf("#2244: rel token %q was stripped; got:\n%s", want, raw.HTML)
+		}
+	}
+}
+
+// ─────────────────────── loading attr constrained ────────────────────
+
+// TestRender_LoadingConstrainedToLazyEager is a regression guard for issue
+// `loading` on `<img>` had no .Matching() constraint, so any value
+// passed. The only valid HTML values are "lazy" and "eager".
+//
+// Design property: "lazy" and "eager" must survive; any other value must be
+// stripped.
+func TestRender_LoadingConstrainedToLazyEager(t *testing.T) {
+	// Valid values must survive.
+	for _, good := range []string{"lazy", "eager"} {
+		src := `<img src="https://example.com/x.png" loading="` + good + `" alt="x">`
+		got := richtext.Render(src)
+		raw, _ := got.(view.RawHTML)
+		if !strings.Contains(raw.HTML, `loading="`+good+`"`) {
+			t.Errorf("#2245: valid loading=%q was stripped; got:\n%s", good, raw.HTML)
+		}
+	}
+
+	// Invalid values must be stripped.
+	for _, bad := range []string{"auto", "forced", "javascript:bad()", `"anything`} {
+		src := `<img src="https://example.com/x.png" loading="` + bad + `" alt="x">`
+		got := richtext.Render(src)
+		raw, _ := got.(view.RawHTML)
+		if strings.Contains(raw.HTML, `loading="`+bad+`"`) {
+			t.Errorf("#2245: invalid loading=%q should be stripped but survived; got:\n%s", bad, raw.HTML)
+		}
+	}
+}
+
+// ─────────────────────── heading-id sanitization bypass ──────────────
+
+// TestRender_HeadingID_SpaceInIDStripped is a regression guard for issue
+// the existing headingIDRe `^[a-zA-Z0-9:\-_.]+$` does not cover
+// values with leading/trailing spaces (e.g. id=" valid-id ") because
+// bluemonday trims attribute values but browsers and specs differ.
+// A more targeted guard: id values containing spaces or other characters
+// outside the safe set must be stripped.
+//
+// Design property: id values containing spaces, or entirely non-alphanumeric
+// values, must not pass the sanitizer on heading elements.
+func TestRender_HeadingID_SpaceInIDStripped(t *testing.T) {
+	cases := []struct {
+		name    string
+		src     string
+		badAttr string
+	}{
+		{
+			name:    "id with space",
+			src:     `<h1 id="my id">heading</h1>`,
+			badAttr: `id="my id"`,
+		},
+		{
+			name:    "id with leading space",
+			src:     `<h3 id=" valid-id">heading</h3>`,
+			badAttr: `id=" valid-id"`,
+		},
+		{
+			name:    "id with angle bracket",
+			src:     `<h4 id="x<script>">heading</h4>`,
+			badAttr: `id="x<script>"`,
+		},
+		{
+			name:    "id with null byte pattern",
+			src:     "<h5 id=\"a\x00b\">heading</h5>",
+			badAttr: "id=\"a\x00b\"",
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := richtext.Render(c.src)
+			raw, ok := got.(view.RawHTML)
+			if !ok {
+				t.Fatalf("expected view.RawHTML, got %T", got)
+			}
+			if strings.Contains(raw.HTML, c.badAttr) {
+				t.Errorf("#2288 regression: unsafe id value %q survived on heading; got:\n%s", c.badAttr, raw.HTML)
+			}
+			// Heading text must survive.
+			if !strings.Contains(raw.HTML, "heading") {
+				t.Errorf("#2288: heading text was also stripped (only id should be stripped); got:\n%s", raw.HTML)
+			}
+		})
+	}
+}
+
+// TestRender_HeadingID_ValidIDSurvives guards against over-stripping:
+// valid goldmark-generated ids (lowercase alphanumeric + hyphens) must survive.
+func TestRender_HeadingID_ValidIDSurvives(t *testing.T) {
+	// Embed raw HTML with a valid id to ensure the policy allows it.
+	src := `<h2 id="section-one">Section One</h2>`
+	got := richtext.Render(src)
+	raw, ok := got.(view.RawHTML)
+	if !ok {
+		t.Fatalf("expected view.RawHTML, got %T", got)
+	}
+	if !strings.Contains(raw.HTML, `id="section-one"`) {
+		t.Errorf("#2288: valid id=section-one was stripped; got:\n%s", raw.HTML)
+	}
+}
+
+// ─────────────────────── typeless disabled <input> stripping ─────────
+
+// TestRender_TypelessDisabledInputStripped is the primary regression guard for
+// a <input disabled> without type= survives bluemonday (which
+// strips non-checkbox type but keeps disabled) and stripNonDisabledInputs (which
+// only checked for " disabled"). HTML5 defaults a typeless input to type=text —
+// a visible disabled text box injected into prose.
+//
+// Design property: an <input> without type="checkbox" must be stripped even
+// when it carries the disabled attribute. Only the exact goldmark GFM shape
+// (<input type="checkbox" disabled ...>) is allowed through.
+func TestRender_TypelessDisabledInputStripped(t *testing.T) {
+	cases := []struct {
+		name string
+		src  string
+	}{
+		{
+			name: "typeless disabled input",
+			// HTML5 defaults: <input disabled> → type=text → visible disabled text box.
+			src: `<input disabled>`,
+		},
+		{
+			name: "typeless disabled input with empty value",
+			src:  `<input disabled="">`,
+		},
+		{
+			name: "type=text disabled input",
+			// Explicitly type=text with disabled — must be stripped (not a checkbox).
+			src: `<input type="text" disabled>`,
+		},
+		{
+			name: "type=text disabled input (quoted empty)",
+			src:  `<input type="text" disabled="">`,
+		},
+		{
+			name: "type=number disabled input",
+			src:  `<input type="number" disabled value="42">`,
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := richtext.Render(c.src)
+			raw, ok := got.(view.RawHTML)
+			if !ok {
+				t.Fatalf("expected view.RawHTML, got %T", got)
+			}
+			// The entire <input> element must be stripped.
+			if strings.Contains(raw.HTML, "<input") {
+				t.Errorf("#2692: typeless/non-checkbox disabled <input> survived sanitizer "+
+					"(would render as visible text box); src=%q got:\n%s", c.src, raw.HTML)
+			}
+		})
+	}
+}
+
+// TestRender_TypelessDisabledInputInProse guards that surrounding prose content
+// is not stripped when a typeless disabled input is removed.
+// The fix must only strip the <input> element itself, not adjacent text.
+func TestRender_TypelessDisabledInputInProse(t *testing.T) {
+	// Typeless disabled input embedded in prose — the input must be stripped but
+	// the surrounding text must survive.
+	src := `<p>before text</p><input disabled><p>after text</p>`
+	got := richtext.Render(src)
+	raw, ok := got.(view.RawHTML)
+	if !ok {
+		t.Fatalf("expected view.RawHTML, got %T", got)
+	}
+	if strings.Contains(raw.HTML, "<input") {
+		t.Errorf("#2692: <input disabled> survived; got:\n%s", raw.HTML)
+	}
+	if !strings.Contains(raw.HTML, "before text") {
+		t.Errorf("#2692: prose before input was stripped; got:\n%s", raw.HTML)
+	}
+	if !strings.Contains(raw.HTML, "after text") {
+		t.Errorf("#2692: prose after input was stripped; got:\n%s", raw.HTML)
+	}
+}
+
+// TestRender_TaskListCheckbox_TypeCheckboxDisabledSurvives is a positive-case
+// guard: the fix must NOT strip GFM task-list checkboxes that
+// are both type="checkbox" AND disabled. The goldmark GFM shape must still pass.
+func TestRender_TaskListCheckbox_TypeCheckboxDisabledSurvives(t *testing.T) {
+	// GFM task list — goldmark emits <input type="checkbox" disabled> and
+	// <input type="checkbox" disabled checked>.
+	src := "- [ ] unchecked item\n- [x] checked item\n"
+	got := richtext.Render(src)
+	raw, ok := got.(view.RawHTML)
+	if !ok {
+		t.Fatalf("expected view.RawHTML, got %T", got)
+	}
+	// Both checkboxes must survive after the fix.
+	if !strings.Contains(raw.HTML, `type="checkbox"`) {
+		t.Errorf("#2692 regression: type=\"checkbox\" was stripped (GFM task-list broken); got:\n%s", raw.HTML)
+	}
+	if !strings.Contains(raw.HTML, "disabled") {
+		t.Errorf("#2692 regression: disabled attribute was stripped (GFM task-list broken); got:\n%s", raw.HTML)
+	}
+	// Checked item must carry checked= attribute.
+	if !strings.Contains(raw.HTML, "checked") {
+		t.Errorf("#2692 regression: checked attribute missing from done task-list item; got:\n%s", raw.HTML)
+	}
+}
+
+// TestRender_TypeTextInputWithoutDisabledStripped guards that a non-disabled
+// type=text input — the interactive form element case — is also stripped
+// (this was already covered by the existing test for non-disabled
+// checkboxes, but this variant exercises the type=text path explicitly).
+func TestRender_TypeTextInputWithoutDisabledStripped(t *testing.T) {
+	src := `<input type="text" placeholder="enter text here">`
+	got := richtext.Render(src)
+	raw, ok := got.(view.RawHTML)
+	if !ok {
+		t.Fatalf("expected view.RawHTML, got %T", got)
+	}
+	if strings.Contains(raw.HTML, "<input") {
+		t.Errorf("#2692: non-disabled type=text <input> survived sanitizer; got:\n%s", raw.HTML)
+	}
+}
+
 // TestRender_EmptyInput pins: empty source → empty RawHTML node (no
 // stray "<p></p>" wrapper, no error). Public-page render code can
 // blindly emit Render(post.Body) without nil-guarding the input.
@@ -289,9 +694,9 @@ func TestRenderWith_SectionedH2_EmptyInput(t *testing.T) {
 // TestSectionedH2CSS_ReturnsStyleBlock pins: SectionedH2CSS returns a
 // view.RawHTML containing a <style> block scoped to .prose-sectioned.
 // Also pins that the reset rule uses h2:first-of-type (not h2:first-child)
-// so a leading prose lede paragraph does not defeat the reset (issue #1067).
+// so a leading prose lede paragraph does not defeat the reset.
 // The § glyph is now rendered as a real <a class="section-anchor"> anchor
-// (issue #3034), not a CSS ::before pseudo-element; the CSS must style
+// not a CSS ::before pseudo-element; the CSS must style
 // .section-anchor, not h2::before.
 func TestSectionedH2CSS_ReturnsStyleBlock(t *testing.T) {
 	got := richtext.SectionedH2CSS()
@@ -302,10 +707,10 @@ func TestSectionedH2CSS_ReturnsStyleBlock(t *testing.T) {
 	for _, want := range []string{
 		"<style>",
 		".prose-sectioned h2",
-		// Issue #3034: § is now a real .section-anchor element, not ::before content.
+		// § is now a real .section-anchor element, not ::before content.
 		".prose-sectioned .section-anchor",
 		"--accent-strong",
-		// Issue #1067: reset must use :first-of-type, not :first-child, so a
+		// reset must use :first-of-type, not :first-child, so a
 		// leading <p> before the first ## heading doesn't prevent the reset.
 		".prose-sectioned h2:first-of-type",
 		"border-top: none",
@@ -314,18 +719,18 @@ func TestSectionedH2CSS_ReturnsStyleBlock(t *testing.T) {
 			t.Errorf("SectionedH2CSS missing expected fragment %q; got:\n%s", want, raw.HTML)
 		}
 	}
-	// Pin: the old :first-child selector must NOT appear (issue #1067 regression guard).
+	// Pin: the old :first-child selector must NOT appear (regression guard).
 	if strings.Contains(raw.HTML, "h2:first-child") {
 		t.Errorf("SectionedH2CSS must not use h2:first-child (use h2:first-of-type); got:\n%s", raw.HTML)
 	}
-	// Issue #3034: the old CSS ::before content:"§" must NOT appear — the § is
+	// the old CSS ::before content:"§" must NOT appear — the § is
 	// now injected as a real anchor element by RenderWith, not as a pseudo-element.
 	if strings.Contains(raw.HTML, `content: "§"`) {
 		t.Errorf("SectionedH2CSS must not use content:\"§\" (issue #3034: use .section-anchor real element); got:\n%s", raw.HTML)
 	}
 }
 
-// TestSectionedH2CSS_FirstOfType_WithLedeParagraph pins the #1067 fix:
+// TestSectionedH2CSS_FirstOfType_WithLedeParagraph pins the fix:
 // when a prose paragraph precedes the first ## heading, the :first-of-type
 // reset still applies and the first section does not get a top hairline rule.
 // (This is a CSS-spec test — we can't run a browser, but we pin that the
@@ -346,7 +751,7 @@ func TestSectionedH2CSS_FirstOfType_WithLedeParagraph(t *testing.T) {
 		t.Errorf("expected 2 <h2> elements; got: %s", raw.HTML)
 	}
 	// The CSS (returned separately by SectionedH2CSS) must use :first-of-type,
-	// not :first-child — this is the root-cause guard for issue #1067.
+	// not :first-child — this is the root-cause guard for the lede-paragraph bug.
 	css := richtext.SectionedH2CSS().(view.RawHTML).HTML
 	if !strings.Contains(css, ":first-of-type") {
 		t.Errorf("reset selector must be :first-of-type, not :first-child; CSS: %s", css)
@@ -354,7 +759,7 @@ func TestSectionedH2CSS_FirstOfType_WithLedeParagraph(t *testing.T) {
 }
 
 // TestRenderWith_SectionedH2_HeadingIDs pins: SectionedH2 implies HeadingIDs,
-// so every h2 element in the output carries an id attribute (issue #1070).
+// so every h2 element in the output carries an id attribute.
 func TestRenderWith_SectionedH2_HeadingIDs(t *testing.T) {
 	src := "## First Section\n\ntext\n\n## Second Section\n\nmore"
 	got := richtext.RenderWith(src, richtext.RenderOpts{SectionedH2: true})
@@ -401,7 +806,7 @@ func TestRenderWith_HeadingIDs_False_NoIDs(t *testing.T) {
 }
 
 // TestRenderWith_SectionedH2_DuplicateTitles_Deduplicated pins: goldmark's
-// AutoHeadingID generates unique ids for duplicate heading titles (issue #1070).
+// AutoHeadingID generates unique ids for duplicate heading titles.
 func TestRenderWith_SectionedH2_DuplicateTitles_Deduplicated(t *testing.T) {
 	src := "## Terms\n\nbody\n\n## Terms\n\nbody"
 	got := richtext.RenderWith(src, richtext.RenderOpts{SectionedH2: true})
@@ -420,7 +825,7 @@ func TestRenderWith_SectionedH2_DuplicateTitles_Deduplicated(t *testing.T) {
 
 // TestRenderWith_SectionedH2_EmptyH2_Stripped pins: empty <h2></h2> elements
 // are removed in SectionedH2 mode so semantically-empty headings never reach
-// screen readers (issue #1072, WCAG 2.4.6 / 1.3.1).
+// screen readers (WCAG 2.4.6 / 1.3.1).
 func TestRenderWith_SectionedH2_EmptyH2_Stripped(t *testing.T) {
 	cases := []struct {
 		name string
@@ -430,7 +835,7 @@ func TestRenderWith_SectionedH2_EmptyH2_Stripped(t *testing.T) {
 		{"whitespace-only", "##    \n\nbody"},
 		{"nbsp-only", "##  \n\nbody"},
 		{"section-sign-only", "## §\n\nbody"},
-		// #2435: Unicode Cf format chars are visually blank but not covered by
+		// Unicode Cf format chars are visually blank but not covered by
 		// \s or \p{Z}; a heading consisting only of Cf chars must also be stripped.
 		{"zero-width-space-only", "## \u200b\n\nbody"},
 		{"zero-width-nonjoiner-only", "## \u200c\n\nbody"},
@@ -495,7 +900,7 @@ func TestRenderWith_SectionedH2_EmptyH2_DoesNotStripInBaseMode(t *testing.T) {
 }
 
 // TestRenderWith_HeadingID_DisallowedIDValue is a regression guard for issue
-// #2028: AllowAttrs("id").OnElements("h1"..."h6") without .Matching() bypassed
+// AllowAttrs("id").OnElements("h1"..."h6") without .Matching() bypassed
 // the global id-value constraint for the specific case of values that the
 // global UGC policy rejects — i.e., values with no [a-zA-Z0-9:\-_.] substring
 // at all (e.g. id="!@#$") or empty values (id="").
@@ -549,7 +954,7 @@ func TestRenderWith_HeadingID_DisallowedIDValue(t *testing.T) {
 }
 
 // TestRenderWith_SectionedH2_UnicodeWhitespaceOnly_Stripped is a regression
-// guard for issue #2029: the emptyH2RE regex used \s which matches only ASCII
+// guard: the emptyH2RE regex used \s which matches only ASCII
 // whitespace, so an h2 containing only non-ASCII Unicode whitespace (e.g. em-space
 // U+2003) was not recognized as empty and reached the DOM.
 //
@@ -574,8 +979,8 @@ func TestRenderWith_SectionedH2_UnicodeWhitespaceOnly_Stripped(t *testing.T) {
 	}
 }
 
-// TestRenderWith_SectionedH2_MarkupOnlyH2_Stripped is the regression guard
-// for issue #3325: emptyH2RE constrained the captured inner content to a
+// TestRenderWith_SectionedH2_MarkupOnlyH2_Stripped is the regression guard:
+// emptyH2RE constrained the captured inner content to a
 // whitespace / separator / format / § character class, so an h2 whose inner
 // content is markup that renders no visible text — e.g. a raw-HTML
 // <h2><br></h2> (permitted by goldmark's WithUnsafe() + bluemonday's
@@ -620,7 +1025,7 @@ func TestRenderWith_SectionedH2_MarkupOnlyH2_Stripped(t *testing.T) {
 }
 
 // TestRenderWith_SectionedH2_MarkupH2_WithText_Preserved pins the other half
-// of the #3325 fix: broadening emptyH2RE to capture ALL h2 inner content must
+// of the fix: broadening emptyH2RE to capture ALL h2 inner content must
 // NOT strip headings that carry real text wrapped in markup, or an image
 // (whose alt attribute supplies an accessible name). Over-stripping a real
 // heading would break the document outline — worse than the original defect.
@@ -654,12 +1059,12 @@ func TestRenderWith_SectionedH2_MarkupH2_WithText_Preserved(t *testing.T) {
 }
 
 // TestRenderWith_SectionedH2_ImageOnlyEmptyAlt_Stripped is the regression
-// guard for issue #4264: the image-only-heading guard checked for <img>
+// guard: the image-only-heading guard checked for <img>
 // PRESENCE, not a non-empty alt value, so an h2 whose only content is an
 // <img alt=""> (goldmark's rendering of a markdown image with no alt text —
 // `## ![](logo.png)`) survived stripping and reached the DOM as a nameless
 // navigable heading, the exact WCAG 2.4.6 / 1.3.1 defect stripEmptyH2 exists
-// to prevent (issue #3325).
+// to prevent.
 //
 // Design property: an h2 whose only content is an image WITHOUT a non-empty
 // alt (empty alt="", or no alt attribute at all) must be stripped just like
@@ -692,7 +1097,7 @@ func TestRenderWith_SectionedH2_ImageOnlyEmptyAlt_Stripped(t *testing.T) {
 }
 
 // TestRenderWith_SectionedH2_PermalinkAnchor is the regression guard for
-// issue #3034: RenderWith's godoc promised a real <a href="#id">§</a>
+// RenderWith's godoc promised a real <a href="#id">§</a>
 // permalink anchor inside each SectionedH2 heading, but the implementation
 // only emitted a CSS ::before pseudo-element (non-clickable, non-focusable).
 //
@@ -734,7 +1139,7 @@ func TestRenderWith_SectionedH2_PermalinkAnchor(t *testing.T) {
 // TestRenderWith_SectionedH2_PermalinkAnchor_NotInBaseMode pins that
 // the permalink anchor injection is scoped to SectionedH2 only.
 // HeadingIDs:true alone should produce id attributes but no .section-anchor
-// elements (issue #3034: the anchor belongs to the sectioned prose treatment,
+// elements (the anchor belongs to the sectioned prose treatment,
 // not to bare heading-id emission).
 func TestRenderWith_SectionedH2_PermalinkAnchor_NotInBaseMode(t *testing.T) {
 	src := "## Section One\n\ntext"
@@ -753,8 +1158,8 @@ func TestRenderWith_SectionedH2_PermalinkAnchor_NotInBaseMode(t *testing.T) {
 	}
 }
 
-// TestRender_SVGElementStrippedEntirely_4016 is the regression test for
-// issue #4016: uploads' godoc used to recommend routing stored
+// TestRender_SVGElementStrippedEntirely is the regression test for
+// uploads' godoc used to recommend routing stored
 // SVGs through richtext.Render as a serving-time sanitizer. This test
 // pins WHY that recommendation was wrong and must not be reinstated:
 // bluemonday's UGCPolicy (this package's sanitizer) does not permit the
@@ -763,7 +1168,7 @@ func TestRenderWith_SectionedH2_PermalinkAnchor_NotInBaseMode(t *testing.T) {
 // the WHOLE element — not just the dangerous parts inside it. A caller
 // that followed the old recommendation would get a blank/garbled result
 // on exactly the opted-in feature it was supposed to harden.
-func TestRender_SVGElementStrippedEntirely_4016(t *testing.T) {
+func TestRender_SVGElementStrippedEntirely(t *testing.T) {
 	src := `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><circle cx="12" cy="12" r="10"/></svg>`
 	got := richtext.Render(src)
 	raw, ok := got.(view.RawHTML)

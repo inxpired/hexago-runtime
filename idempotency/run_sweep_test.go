@@ -1,6 +1,6 @@
 package idempotency
 
-// run_sweep_test.go — #5549 part 2: StartSweep / StartSweepDefault launch
+// run_sweep_test.go — part 2: StartSweep / StartSweepDefault launch
 // a goroutine the caller cannot wait for, so a composition root cancelled
 // its ctx and returned while a sweep could still be running.
 // RunSweep / RunSweepDefault are the blocking forms: the caller runs them

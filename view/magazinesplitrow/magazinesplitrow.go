@@ -21,7 +21,7 @@
 // [MagazineSplitRow] self-emits the `@media (max-width: 767.98px)` rule in
 // its inline `<style>` block — consumers do NOT need to add it manually.
 // This follows the bentogrid / iconcard / stickyscroll self-emitter precedent
-// and closes the #829-class consistency gap (issue #1075):
+// and closes the consistency gap:
 //
 //	@media (max-width: 767.98px) {
 //	    .magazinesplitrow { flex-direction: column; }
@@ -74,8 +74,6 @@
 //
 // The package builds its output from [view.Section], [view.Heading], [view.Image],
 // and [view.RawHTML] nodes exclusively — no raw HTML string concatenation.
-//
-// See: issue #740, issue #1027.
 package magazinesplitrow
 
 import (
@@ -88,7 +86,7 @@ import (
 // emits as its first child. It is a function (not a const) so the mobile-
 // collapse breakpoint is sourced from [view.MobileCollapseMaxWidth] rather
 // than a hand-typed literal — keeps the single canonical definition in sync
-// (issue #827 gate: TestNoHandTyped767_98InEmissionCode).
+// (gate: TestNoHandTyped767_98InEmissionCode).
 func buildScopedStyle() string {
 	return "<style>\n" +
 		"/* Mobile collapse at ≤" + view.MobileCollapseMaxWidth + ": stack columns vertically, media on top.\n" +
@@ -147,7 +145,7 @@ const (
 
 // scopedStyleNote: the scoped <style> block is built by [buildScopedStyle] so
 // the mobile-collapse breakpoint is sourced from [view.MobileCollapseMaxWidth]
-// rather than a hand-typed literal (issue #827 gate). See [MagazineSplitRow] for
+// rather than a hand-typed literal (the gate). See [MagazineSplitRow] for
 // the full contract of the emitted CSS:
 //
 //   - @media (max-width: MobileCollapseMaxWidth): stacks columns vertically on mobile.
@@ -217,7 +215,7 @@ type MagazineSplitRowOpts struct {
 	// suppressing any consumer-layered entry animation without JavaScript.
 	// Equivalent to passing Class: "magazinesplitrow--no-anim" but is the
 	// typed, idiomatic form — consistent with peer packages (bentogrid,
-	// balancedcardgrid, sectionhero, stickyscroll). Closes issue #1027.
+	// balancedcardgrid, sectionhero, stickyscroll).
 	NoAnim bool
 }
 
@@ -324,7 +322,7 @@ func buildProseColumn(heading string, headingLevel int, body view.Node) view.Nod
 //
 // Consumer CSS is responsible for the 50/50 column layout and the image
 // crop geometry. The ≤767.98px mobile-collapse rule is self-emitted by this
-// package (closes issue #1075). The scoped class names (all prefixed with
+// package. The scoped class names (all prefixed with
 // "magazinesplitrow") are the stable contract between this builder and the
 // CSS layer.
 //
@@ -409,7 +407,7 @@ const ReducedMotionQuery = "(prefers-reduced-motion: reduce)"
 // The CSS covers:
 //   - An @media (max-width: view.MobileCollapseMaxWidth) mobile-collapse rule
 //     that stacks the two columns vertically (media on top) on narrow viewports
-//     (closes issue #1075).
+//     (see the mobile-collapse note).
 //   - A @media (prefers-reduced-motion: reduce) rule that zeroes animation and
 //     transition on .magazinesplitrow elements.
 //   - A .no-anim / .magazinesplitrow--no-anim programmatic suppression rule that

@@ -42,7 +42,7 @@ func asHeading(t *testing.T, n view.Node) view.Heading {
 
 // columnNodes returns the two column children of the outer section, skipping
 // the leading RawHTML <style> child that MagazineSplitRow now self-emits as
-// its first child (issue #1027).
+// its first child.
 func columnNodes(t *testing.T, outer view.Section) []view.Node {
 	t.Helper()
 	// Skip leading RawHTML nodes (the scoped <style> block).
@@ -193,7 +193,7 @@ func TestMagazineSplitRow_TwoChildren(t *testing.T) {
 		MediaAlt: "Alice",
 	})
 	s := asSection(t, n)
-	// After #1027: 3 children = style block + media column + prose column.
+	// Three children: style block + media column + prose column.
 	if len(s.Children) != 3 {
 		t.Errorf("outer children = %d, want 3 (style + media + prose)", len(s.Children))
 	}
@@ -397,7 +397,7 @@ func TestMagazineSplitRow_EmptyMediaSrc_ColumnStillPresent(t *testing.T) {
 		MediaAlt: "",
 	})
 	s := asSection(t, n)
-	// After #1027: style block + 2 columns = 3 children.
+	// Style block + 2 columns = 3 children.
 	if len(s.Children) != 3 {
 		t.Errorf("empty MediaSrc: outer children = %d, want 3 (style + media + prose)", len(s.Children))
 	}
@@ -630,7 +630,7 @@ func TestMagazineSplitRow_MobileCollapse_ClassNames(t *testing.T) {
 // TestMagazineSplitRow_MobileCollapseMaxWidth_ConstantValue verifies the
 // breakpoint constant has the expected "767.98px" value. The constant is
 // sourced from view.MobileCollapseMaxWidth to ensure a single definition
-// across all substrate view primitives (issue #827).
+// across all substrate view primitives.
 func TestMagazineSplitRow_MobileCollapseMaxWidth_ConstantValue(t *testing.T) {
 	if magazinesplitrow.MobileCollapseMaxWidth != "767.98px" {
 		t.Errorf("MobileCollapseMaxWidth = %v, want 767.98px", magazinesplitrow.MobileCollapseMaxWidth)
@@ -839,10 +839,10 @@ func TestMagazineSplitRow_FullRow(t *testing.T) {
 	}
 }
 
-// ─────────────────────────── #1027 self-emitted CSS regressions ───────────────────────────
+// ─────────────────────────── self-emitted CSS regressions ───────────────────────────
 
 // TestMagazineSplitRow_ScopedCSS_Emitted verifies that MagazineSplitRow emits
-// a scoped <style> block as its first child (issue #1027).
+// a scoped <style> block as its first child.
 func TestMagazineSplitRow_ScopedCSS_Emitted(t *testing.T) {
 	n := magazinesplitrow.MagazineSplitRow(magazinesplitrow.MagazineSplitRowOpts{
 		MediaSrc: "/img/alice.webp",
@@ -863,7 +863,7 @@ func TestMagazineSplitRow_ScopedCSS_Emitted(t *testing.T) {
 
 // TestMagazineSplitRow_ScopedCSS_ReducedMotion verifies that the self-emitted
 // <style> block contains the @media (prefers-reduced-motion: reduce) guard that
-// zeroes BOTH animation AND transition (issue #1027).
+// zeroes BOTH animation AND transition.
 func TestMagazineSplitRow_ScopedCSS_ReducedMotion(t *testing.T) {
 	n := magazinesplitrow.MagazineSplitRow(magazinesplitrow.MagazineSplitRowOpts{
 		MediaSrc: "/img/alice.webp",
@@ -885,7 +885,7 @@ func TestMagazineSplitRow_ScopedCSS_ReducedMotion(t *testing.T) {
 
 // TestMagazineSplitRow_ScopedCSS_NoAnimRule verifies that the self-emitted
 // <style> block contains a .no-anim / .magazinesplitrow--no-anim rule that
-// provides headless programmatic suppression (issue #1027).
+// provides headless programmatic suppression.
 func TestMagazineSplitRow_ScopedCSS_NoAnimRule(t *testing.T) {
 	n := magazinesplitrow.MagazineSplitRow(magazinesplitrow.MagazineSplitRowOpts{
 		MediaSrc: "/img/alice.webp",
@@ -904,7 +904,7 @@ func TestMagazineSplitRow_ScopedCSS_NoAnimRule(t *testing.T) {
 
 // TestMagazineSplitRow_NoAnim_TypedField verifies that setting NoAnim: true
 // emits the "magazinesplitrow--no-anim" modifier on the outer wrapper. This is
-// the typed-field form added in issue #1027 for parity with peer packages
+// the typed-field form added for parity with peer packages
 // (bentogrid, balancedcardgrid, sectionhero, stickyscroll).
 func TestMagazineSplitRow_NoAnim_TypedField(t *testing.T) {
 	n := magazinesplitrow.MagazineSplitRow(magazinesplitrow.MagazineSplitRowOpts{
@@ -947,11 +947,11 @@ func TestMagazineSplitRow_ScopedCSS_Constant(t *testing.T) {
 	}
 }
 
-// ─────────────────────────── #1075 mobile-collapse self-emit ───────────────────────────
+// ─────────────────────────── mobile-collapse self-emit ───────────────────────────
 
 // TestMagazineSplitRow_ScopedCSS_MobileCollapse verifies that the self-emitted
 // <style> block contains the @media (max-width: 767.98px) mobile-collapse rule
-// (issue #1075 — #829-class consistency gap vs bentogrid/iconcard/stickyscroll).
+// (consistency gap vs bentogrid/iconcard/stickyscroll).
 func TestMagazineSplitRow_ScopedCSS_MobileCollapse(t *testing.T) {
 	n := magazinesplitrow.MagazineSplitRow(magazinesplitrow.MagazineSplitRowOpts{
 		MediaSrc: "/img/alice.webp",
@@ -989,7 +989,7 @@ func TestMagazineSplitRow_ScopedCSS_MobileCollapse_BreakpointValue(t *testing.T)
 }
 
 // TestMagazineSplitRow_ScopedCSS_Constant_MobileCollapse verifies the exported
-// ScopedCSS function also returns CSS containing the mobile-collapse rule (issue #1075).
+// ScopedCSS function also returns CSS containing the mobile-collapse rule.
 func TestMagazineSplitRow_ScopedCSS_Constant_MobileCollapse(t *testing.T) {
 	css := magazinesplitrow.ScopedCSS()
 	if !strings.Contains(css, magazinesplitrow.MobileCollapseMaxWidth) {

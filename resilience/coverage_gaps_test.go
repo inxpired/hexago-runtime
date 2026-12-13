@@ -585,10 +585,10 @@ func TestRecvMsg_NonEOFError(t *testing.T) {
 }
 
 // TestStreamClientInterceptor_SyncStreamCreationFailure covers
-// StreamClientInterceptor's ctx pre-check (issue #4205): a pre-expired
+// StreamClientInterceptor's ctx pre-check: a pre-expired
 // ctx now returns ctx.Err() BEFORE breaker.Allow() / streamer() are
 // ever reached — the breaker must be completely untouched (still
-// Closed, zero recorded failures), unlike the pre-#4205 behavior where
+// Closed, zero recorded failures), unlike the earlier behavior where
 // this same pre-expired-ctx stimulus reached streamer()'s synchronous
 // failure path and recorded on the breaker via classifyGRPC.
 //
@@ -601,7 +601,7 @@ func TestStreamClientInterceptor_SyncStreamCreationFailure(t *testing.T) {
 	breaker := newGRPCTestBreaker(t)
 	conn := ts.dial(t, grpc.WithChainStreamInterceptor(StreamClientInterceptor(breaker, nil)))
 
-	// Pre-expired ctx — the ctx pre-check (#4205) short-circuits before
+	// Pre-expired ctx — the ctx pre-check short-circuits before
 	// touching the breaker at all.
 	ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
 	defer cancel()
@@ -624,10 +624,9 @@ func TestStreamClientInterceptor_SyncStreamCreationFailure(t *testing.T) {
 // TestStreamClientInterceptor_StreamerSyncFailure_LiveCtx covers
 // StreamClientInterceptor's synchronous stream-creation failure branch
 // (streamer() itself returns a non-nil error) with a LIVE ctx, so the
-// #4205 pre-check does not intercept it — this exercises the same
-// grpc.go branch the pre-#4205 test relied on pre-expired ctx timing
-// for. Calls the interceptor directly with a fake streamer (mirrors
-// the direct-call pattern in grpc_2591_test.go), independent of
+// pre-check does not intercept it — this exercises the same
+// grpc.go branch the earlier test relied on pre-expired ctx timing for. Calls the interceptor directly with a fake streamer (mirrors
+// the direct-call pattern in grpc_unary_client_interceptor_panic_test.go), independent of
 // bufconn / dial-level timing.
 func TestStreamClientInterceptor_StreamerSyncFailure_LiveCtx(t *testing.T) {
 	breaker := newGRPCTestBreaker(t)

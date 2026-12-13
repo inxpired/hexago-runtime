@@ -153,7 +153,7 @@ func TestRow_ScopedClassNames(t *testing.T) {
 
 // TestRow_TwoColumns verifies that a Row has the self-emitted <style> block
 // plus two child sections: one media column and one text column.
-// After #1115: Children[0]=style, Children[1]=media, Children[2]=text.
+// Children[0]=style, Children[1]=media, Children[2]=text.
 func TestRow_TwoColumns(t *testing.T) {
 	n := alternatingrows.Row(alternatingrows.RowOpts{
 		Title: "Two Columns",
@@ -161,7 +161,7 @@ func TestRow_TwoColumns(t *testing.T) {
 	})
 	s := asSection(t, n)
 
-	// After #1115: 3 children = style block + media column + text column.
+	// Three children: style block + media column + text column.
 	if len(s.Children) != 3 {
 		t.Fatalf("expected 3 children (style+media+text), got %d", len(s.Children))
 	}
@@ -183,7 +183,7 @@ func TestRow_TwoColumns(t *testing.T) {
 
 // TestRow_NilMediaEmitsEmptyMediaColumn verifies that a nil Media
 // produces a media column wrapper with no children.
-// After #1115: Row has style + media + text children (findSection still works).
+// Row has style + media + text children (findSection still works).
 func TestRow_NilMediaEmitsEmptyMediaColumn(t *testing.T) {
 	n := alternatingrows.Row(alternatingrows.RowOpts{
 		Title: "No Media",
@@ -382,7 +382,7 @@ func TestRows_AutoAlternatesFlip(t *testing.T) {
 }
 
 // TestRows_ExplicitFlipOverridesAutoRhythm is the regression test for issue
-// #2948: Rows() must honor a non-nil RowOpts.Flip in BOTH directions.
+// Rows() must honor a non-nil RowOpts.Flip in BOTH directions.
 // Previously an explicit Flip=false on an odd row was silently overridden to
 // true by the automatic L-R-L-R rhythm, making the override one-directional.
 func TestRows_ExplicitFlipOverridesAutoRhythm(t *testing.T) {
@@ -470,13 +470,13 @@ func TestRows_RowCount(t *testing.T) {
 
 // TestRow_MobileCollapseClass verifies that the row wrapper carries the
 // "alternatingrows-row" class, which the self-emitted CSS targets for the
-// max-width:767.98px stack media-over-text rule (closes #1115).
+// max-width:767.98px stack media-over-text rule.
 func TestRow_MobileCollapseClass(t *testing.T) {
 	n := alternatingrows.Row(alternatingrows.RowOpts{Title: "Mobile"})
 	s := asSection(t, n)
 
 	// The mobile-collapse CSS rule targets "alternatingrows-row" at ≤767.98px;
-	// after #1115 the rule is self-emitted (no consumer CSS required).
+	// now the rule is self-emitted (no consumer CSS required).
 	if !strings.Contains(s.Class, "alternatingrows-row") {
 		t.Errorf("class %q: want alternatingrows-row (mobile-collapse CSS hook)", s.Class)
 	}
@@ -501,11 +501,10 @@ func TestRow_ReducedMotionVariant(t *testing.T) {
 	}
 }
 
-// ── self-emitter tests (closes #1115) ──────────────────────────────────
+// ── self-emitter tests ──────────────────────────────────
 
 // TestRow_ScopedCSS_Emitted verifies that Row emits a scoped <style> block as
-// the first child of the returned wrapper element (self-emitter contract,
-// closes #1115).
+// the first child of the returned wrapper element (self-emitter contract).
 func TestRow_ScopedCSS_Emitted(t *testing.T) {
 	n := alternatingrows.Row(alternatingrows.RowOpts{Title: "Style Test"})
 	s := asSection(t, n)
@@ -542,7 +541,6 @@ func TestRow_ScopedCSS_ReducedMotion(t *testing.T) {
 
 // TestRow_ScopedCSS_MobileCollapse verifies that the self-emitted <style>
 // block contains the @media (max-width: 767.98px) mobile-collapse rule
-// (closes #1115).
 func TestRow_ScopedCSS_MobileCollapse(t *testing.T) {
 	n := alternatingrows.Row(alternatingrows.RowOpts{Title: "MC Test"})
 	s := asSection(t, n)

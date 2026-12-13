@@ -7,7 +7,7 @@
 // An aggregate report's row payload is a slice of a bare value-object struct
 // (e.g. `rows []SalesByRegionRow`) declared in the ClassB, user-owned
 // value_objects.go. When the spec declares an `element:` block the generator
-// derives an explicit, per-column sub-table (see the #3494 path in
+// derives an explicit, per-column sub-table (see the element sub-table path in
 // aggregate/adapter_htmx_views.go.tmpl). When it does NOT, the generator has no
 // visibility into the element's fields — so before this package the report view
 // discarded the slice with a `_ = resp.Rows` stub and the rows silently
@@ -27,7 +27,7 @@
 //
 // The returned node is a [view.Section] tree (a `.table-wrapper overflow-x-auto`
 // wrapper around a `<table>` with `<thead>`/`<tbody>`) byte-shaped exactly like
-// the #3494 element sub-table so both paths carry the same chrome styling. An
+// the element sub-table so both paths carry the same chrome styling. An
 // empty or nil slice collapses to an [emptystate.EmptyState] card instead of an
 // empty grid.
 //
@@ -118,14 +118,14 @@ const (
 	// argument is non-empty but not a renderable slice/array of structs (a
 	// []map, []any, []int, a scalar, or a struct with no exported columns).
 	// It is deliberately distinct from [DefaultEmptyTitle] so a populated
-	// report is never mislabelled as having returned no rows (#5461).
+	// report is never mislabelled as having returned no rows.
 	DefaultUnsupportedTitle = "Unsupported row type"
 	// DefaultUnsupportedDescription is the empty-state description paired
 	// with [DefaultUnsupportedTitle].
 	DefaultUnsupportedDescription = "This report's rows have a shape the table cannot display; use a slice of structs."
 )
 
-// tableWrapperClass matches the #3494 element sub-table wrapper so both the
+// tableWrapperClass matches the element sub-table wrapper so both the
 // explicit-element and reflection-derived report tables carry identical chrome
 // styling.
 const tableWrapperClass = "table-wrapper overflow-x-auto"
@@ -168,7 +168,7 @@ func Render(rows any, opts Opts) view.Node {
 		return emptyNode()
 	}
 	// A slice or fixed-size array of rows is renderable; anything else that
-	// is non-nil is an unsupported shape, NOT an empty report (#5461).
+	// is non-nil is an unsupported shape, NOT an empty report.
 	if sv.Kind() != reflect.Slice && sv.Kind() != reflect.Array {
 		return unsupportedNode()
 	}
@@ -261,7 +261,7 @@ const maxEmbedDepth = 8
 // columnsOf derives the report columns from an element struct type: one column
 // per exported field that is not tagged `json:"-"`. An embedded struct (or
 // pointer to struct) WITHOUT a json name tag is flattened in declaration order,
-// matching encoding/json's promotion (#5461); an embedded non-struct or a
+// matching encoding/json's promotion; an embedded non-struct or a
 // json-named embedded field is treated like any other field / skipped.
 func columnsOf(t reflect.Type, prefix []int, depth int) []column {
 	cols := make([]column, 0, t.NumField())
@@ -356,7 +356,7 @@ func viewTag(f reflect.StructField) (renderer string, cur money.Currency) {
 func renderCell(fv reflect.Value, c column) string {
 	// Dereference pointer/interface cells: a nil one is MISSING data (the
 	// empty display), a non-nil one renders its pointee through the same
-	// renderer a plain value would, so *int64 money no longer shows "0" (#5462).
+	// renderer a plain value would, so *int64 money no longer shows "0".
 	for fv.Kind() == reflect.Pointer || fv.Kind() == reflect.Interface {
 		if fv.IsNil() {
 			return viewrender.EmptyDisplay
@@ -375,7 +375,7 @@ func renderCell(fv reflect.Value, c column) string {
 		t := toTimePtr(fv)
 		if t == nil {
 			// A date-tagged field that is not a time (a string date, an int
-			// epoch) shows its own text rather than an em dash (#5463).
+			// epoch) shows its own text rather than an em dash.
 			break
 		}
 		switch c.renderer {
@@ -391,7 +391,7 @@ func renderCell(fv reflect.Value, c column) string {
 		}
 	case "":
 		// Untagged bool: false is a value, not missing data, so default to
-		// Yes/No instead of RenderText's em dash for false (#5463).
+		// Yes/No instead of RenderText's em dash for false.
 		if fv.Kind() == reflect.Bool {
 			return viewrender.RenderBoolYesNo(fv.Bool())
 		}

@@ -6,7 +6,7 @@ import (
 )
 
 // TestPaginationActive_NoWhiteOnPrimary600 guards the white-on-green WCAG AA fix
-// (UX Fix-Wave-B, item 15). Since the Nocturne re-skin (#4943) the active page
+// (UX Fix-Wave-B, item 15). Since the Nocturne re-skin the active page
 // is a primary-800-on-tint treatment (a 55% primary-300 tint, dark primary-900),
 // not a white-on-primary fill; neither the flat nor the windowed active class
 // may reintroduce a bg-primary-600 fill — it is the 3.77:1 (WCAG 1.4.3 fail)

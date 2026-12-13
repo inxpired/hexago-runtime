@@ -22,7 +22,7 @@
 // alongside the widget in Page.Body) so the IntersectionObserver and
 // click-to-jump JS runs. Do NOT rely on Page.Head alone: htmx does not
 // execute <script> tags in a swapped <head>, so a boosted navigation to a
-// page with this widget would leave it inert (#5464). The script
+// page with this widget would leave it inert. The script
 // re-initialises on htmx:afterSwap, guarded by data-stickyscroll-init.
 // Without StickyScrollScript the markup renders but active-link sync and
 // smooth-scroll are inactive.
@@ -90,11 +90,9 @@
 // The companion JS is embedded in this package via embed.FS. Call
 // StickyScrollScript() to get a view.Node <script> tag; place it at the end
 // of Page.Body (or in the persistent layout shell), not only in Page.Head
-// (#5464). The script is safe to call once
+// The script is safe to call once
 // per page even when multiple StickyScroll widgets appear on the same
 // page — the initialiser finds every [data-stickyscroll] element.
-//
-// See: issues #736, #829, #820.
 package stickyscroll
 
 import (
@@ -350,7 +348,7 @@ func buildAnchor(item NavItem) view.Node {
 // StickyScrollScript returns a view.Node inline <script> element containing
 // the stickyscroll initialiser. Place this at the end of Page.Body (or in the
 // persistent layout shell), not only in Page.Head: htmx boosted swaps do not
-// execute head scripts (#5464).
+// execute head scripts.
 //
 // The script uses IntersectionObserver for active-link sync and
 // window.scrollTo for click-to-jump. It respects prefers-reduced-motion:

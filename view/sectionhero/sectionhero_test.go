@@ -67,7 +67,7 @@ func TestSectionHero_WrapperTag(t *testing.T) {
 // TestSectionHero_SectionHasAccessibleName verifies that the
 // self-emitted <section class="sectionhero"> carries an aria-label set
 // to the Title text so it is exposed as a named region landmark
-// (WCAG 1.3.1, issue #1111), and that an empty Title omits the label
+// (WCAG 1.3.1), and that an empty Title omits the label
 // entirely (an unnamed region beats a blank-named one).
 func TestSectionHero_SectionHasAccessibleName(t *testing.T) {
 	n := sectionhero.SectionHero(sectionhero.SectionHeroOpts{
@@ -164,7 +164,7 @@ func TestSectionHero_AnimClassPresentByDefault(t *testing.T) {
 
 // TestSectionHero_DefaultTitleAsH2 verifies that the zero value of
 // TitleAs produces heading level 2, not 1. The default changed from h1
-// to h2 (issue #1014) to make composition safe: embedding SectionHero
+// to h2 to make composition safe: embedding SectionHero
 // inside a page that already has an <h1> in its shell no longer produces
 // a duplicate-h1 violation (WCAG 1.3.1). Callers who want h1 must set
 // TitleAs: 1 explicitly.
@@ -206,7 +206,7 @@ func TestSectionHero_TitleAs2(t *testing.T) {
 // TitleAs values (0, -1, 7, 99) all fall back to heading level 2. The
 // fallback is 2 (not 1) because the composition-safe default must apply to
 // misconfigured call sites too — silently producing multiple <h1>s from
-// out-of-range inputs would be equally bad (issue #1014).
+// out-of-range inputs would be equally bad.
 func TestSectionHero_InvalidTitleAsFallsBackTo2(t *testing.T) {
 	for _, level := range []int{0, -1, 7, 99} {
 		n := sectionhero.SectionHero(sectionhero.SectionHeroOpts{
@@ -515,13 +515,13 @@ func TestSectionHero_MinimalStack(t *testing.T) {
 	}
 }
 
-// ─────────────────────────── no-anim modifier wiring (#819) ───────────────────────────
+// ─────────────────────────── no-anim modifier wiring ───────────────────────────
 
 // TestSectionHero_NoAnimModifierWired asserts that the scoped CSS block
 // includes a .sectionhero--no-anim rule that zeroes motion on
 // .sectionhero-anim children — i.e. the modifier is actually wired to
 // disable transitions and animations, not just emit a label class.
-// This is the regression backstop for issue #819.
+// This is the regression backstop for the no-anim modifier.
 func TestSectionHero_NoAnimModifierWired(t *testing.T) {
 	n := sectionhero.SectionHero(sectionhero.SectionHeroOpts{
 		Title:  "No-Anim Hero",
@@ -555,7 +555,7 @@ func TestSectionHero_NoAnimModifierWired(t *testing.T) {
 // TestSectionHero_ScopedCSS_ReducedMotion_GuardsTransitionAndAnimation asserts
 // that the ScopedCSS constant contains the prefers-reduced-motion: reduce media
 // query that neutralises BOTH transition AND animation on .sectionhero-anim.
-// This is the regression backstop for issue #819.
+// This is the regression backstop for reduced motion.
 func TestSectionHero_ScopedCSS_ReducedMotion_GuardsTransitionAndAnimation(t *testing.T) {
 	css := sectionhero.ScopedCSS
 	if !strings.Contains(css, "prefers-reduced-motion: reduce") {
@@ -592,7 +592,7 @@ func findHeadingIn(t *testing.T, nodes []view.Node) view.Heading {
 	return view.Heading{}
 }
 
-// ─────────────────────────── #1014 composition safety regressions ───────────────────────────
+// ─────────────────────────── composition safety regressions ───────────────────────────
 
 // TestSectionHero_TitleAs1_ExplicitOpt verifies that TitleAs: 1 still
 // produces a heading level 1 when the caller explicitly opts in. The
@@ -615,7 +615,7 @@ func TestSectionHero_TitleAs1_ExplicitOpt(t *testing.T) {
 }
 
 // TestSectionHero_CompositionNoDuplicateH1 is the regression backstop for
-// issue #1014: composing two SectionHero calls with zero-value TitleAs must
+// composing two SectionHero calls with zero-value TitleAs must
 // not produce duplicate <h1> elements. With TitleAs=0 (default→2), both
 // heroes produce <h2>, which is a valid heading hierarchy.
 //

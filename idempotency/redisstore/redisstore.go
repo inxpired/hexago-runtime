@@ -211,7 +211,7 @@ end
 // runs the EVAL on a detached background context with a bounded timeout,
 // so a caller ctx cancelled by the same transient failure that triggers
 // the release (5xx defer, deadline, disconnect) never prevents it --
-// see [Store.Unmark]'s docs for the full rationale (#1984).
+// see [Store.Unmark]'s docs for the full rationale.
 func (s *Store) UnmarkFenced(_ context.Context, key, token string) error {
 	if token == "" {
 		return nil
@@ -241,7 +241,7 @@ const unmarkTimeout = 5 * time.Second
 //
 // Unmark is a BLIND delete -- it does not check ownership, so a stale or
 // late call can clobber an active recording written by a different
-// holder (issue #3989). Callers that hold a token from [Store.MarkFenced]
+// holder. Callers that hold a token from [Store.MarkFenced]
 // should call [Store.UnmarkFenced] instead, which only releases the key
 // when the token still matches the current holder. Unmark is retained
 // unchanged for callers using the plain (unfenced) [idempotency.Store] /
@@ -270,7 +270,7 @@ func (s *Store) Unmark(_ context.Context, key string) error {
 	return s.client.Del(delCtx, s.keyPrefix+key).Err()
 }
 
-// Two-phase value encoding (#5116). An in-flight lease is stored as
+// Two-phase value encoding. An in-flight lease is stored as
 // "L:"+token and a completed recording as "C:"+result. Any other value —
 // the legacy "1" written by [Store.Mark] or the raw 32-hex token written
 // by [Store.MarkFenced] — reads as completed with no payload, so old and
@@ -386,7 +386,7 @@ func (s *Store) Begin(ctx context.Context, key string, lease time.Duration) (ide
 // Complete satisfies [idempotency.TwoPhaseStore.Complete] with an atomic
 // compare-and-set ([completeScript]). Like [Store.UnmarkFenced] it runs
 // on a detached context bounded by the unmark timeout, so a cancelled
-// caller ctx never prevents recording a finished run (#1984). Returns
+// caller ctx never prevents recording a finished run. Returns
 // [idempotency.ErrLeaseLost] when the caller no longer owns the key.
 func (s *Store) Complete(_ context.Context, key, token string, result []byte, ttl time.Duration) error {
 	cctx, cancel := context.WithTimeout(context.Background(), unmarkTimeout)

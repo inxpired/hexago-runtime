@@ -134,7 +134,7 @@ func TestSpeculationRulesScript_DropsRulesWithEmptyEagerness(t *testing.T) {
 	}
 }
 
-// TestSpeculationRulesScript_AllInvalidRulesOmitsNamedAction guards against #3023:
+// TestSpeculationRulesScript_AllInvalidRulesOmitsNamedAction guards against an empty named action:
 // encodeRules skips every rule (empty Eagerness / empty HrefMatches), returning an
 // empty slice. The outer guard previously only checked len(doc)==0 (the outer map),
 // so it added doc["prerender"]=[] — an empty named action the spec rejects. The fix
@@ -151,7 +151,7 @@ func TestSpeculationRulesScript_AllInvalidRulesOmitsNamedAction(t *testing.T) {
 }
 
 // TestSpeculationRulesScript_AllInvalidPrerenderSiblingPrefetchUnharmed is the
-// sibling-poisoning scenario from #3023: a valid Prefetch rule paired with an
+// sibling-poisoning scenario: a valid Prefetch rule paired with an
 // all-invalid Prerender slice must still emit a clean document containing only
 // the "prefetch" key — without a "prerender":[] key that would make the whole
 // document malformed.

@@ -107,9 +107,9 @@ func TestRelay_DrivenByLocalRawBus_NativePathDeliversTypedEvent(t *testing.T) {
 	}
 }
 
-// TestRelay_LocalRawBus_SubscriberFailureIsDeliveredOnce is the #5308
+// TestRelay_LocalRawBus_SubscriberFailureIsDeliveredOnce is the
 // acceptance on the real relay: one subscriber failing deterministically
-// must not make the relay retry and requeue the record — before #5308
+// must not make the relay retry and requeue the record — before the fix
 // every attempt re-ran ALL subscribers (3 per drain here) and the record
 // was requeued forever (parkAfter defaults to 0), repeating the healthy
 // sibling's side effect on every drain cycle.

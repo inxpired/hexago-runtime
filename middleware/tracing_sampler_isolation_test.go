@@ -8,7 +8,7 @@ import (
 )
 
 // TestInMemoryTracing_IgnoresEnvSampler pins that the recording helper gives
-// recording spans whatever OTEL_TRACES_SAMPLER the environment holds (#5925).
+// recording spans whatever OTEL_TRACES_SAMPLER the environment holds.
 func TestInMemoryTracing_IgnoresEnvSampler(t *testing.T) {
 	t.Setenv("OTEL_TRACES_SAMPLER", "always_off")
 	withInMemoryTracing(t)

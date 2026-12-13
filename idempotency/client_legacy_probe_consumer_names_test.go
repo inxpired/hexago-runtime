@@ -1,8 +1,8 @@
 package idempotency
 
-// client_legacy_probe_consumer_names_test.go — #5588, revised ruling. The
-// scoped pre-#5586 probe dedupes a retry across the upgrade again (a
-// payload-less pre-#5430 mark or an in-flight lease under the old key is a
+// client_legacy_probe_consumer_names_test.go — a revised ruling on the legacy probe. The
+// scoped legacy probe dedupes a retry across the upgrade again (a
+// payload-less legacy mark or an in-flight lease under the old key is a
 // duplicate, as before the H3 screen), and the oracle that screen closed is
 // closed instead by skipping the probe whenever the principal is named like
 // a handler ConsumerWrapNamed was built with in this process.
@@ -38,9 +38,9 @@ func incomingAsCaller(caller string, kv ...string) context.Context {
 }
 
 // TestBeginClientKey_ScopedLegacyMarkDedupesAcrossTheUpgrade: every
-// runtime before #5430 recorded a client key with a payload-less mark, so
+// runtime before the change recorded a client key with a payload-less mark, so
 // that is what a user-scoped request recorded before the upgrade left under
-// its pre-#5586 key. Its retry must get the duplicate answer (409) without
+// its old key. Its retry must get the duplicate answer (409) without
 // running the handler, and so must a retry while a pre-upgrade replica
 // still holds the old key in flight.
 func TestBeginClientKey_ScopedLegacyMarkDedupesAcrossTheUpgrade(t *testing.T) {
@@ -105,7 +105,7 @@ func TestBeginClientKey_ScopedLegacyMarkDedupesAcrossTheUpgrade_GRPC(t *testing.
 
 // TestBeginClientKey_PrincipalNamedLikeARegisteredConsumerIsNotProbed: an
 // HTTP user whose ID equals a ConsumerWrapNamed handler name, sending the
-// event's dedup key, spells that consumer's record in the pre-#5586 shape
+// event's dedup key, spells that consumer's record in the old shape
 // (name\x00key). The probe must not run at all for it: no 409 for a
 // processed event (an existence oracle), no lease on the consumer's key,
 // and the consumer's own dedup holds afterwards. Begin is counted, so the

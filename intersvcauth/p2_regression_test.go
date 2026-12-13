@@ -2,10 +2,10 @@ package intersvcauth
 
 // p2_regression_test.go — failing-first regression tests for four P2 backend-discovery issues:
 //
-//   #2016 — auth-failure sentinels must be errcat.Unauthorized (not BadRequest).
-//   #2017 — gRPC transient verifier error must yield codes.Unavailable (not Unauthenticated).
-//   #2018 — array-form `aud` claim must be accepted (RFC 7519 §4.1.3).
-//   #2019 — ErrInsecureKey (operator misconfig) must be errcat.Internal (not BadRequest).
+//   auth-failure sentinels must be errcat.Unauthorized (not BadRequest).
+//   gRPC transient verifier error must yield codes.Unavailable (not Unauthenticated).
+//   array-form `aud` claim must be accepted (RFC 7519 §4.1.3).
+//   ErrInsecureKey (operator misconfig) must be errcat.Internal (not BadRequest).
 
 import (
 	"context"
@@ -20,7 +20,7 @@ import (
 	"github.com/inxpired/hexago-runtime/errcat"
 )
 
-// ── #2016: auth-failure sentinels are errcat.Unauthorized ────────────────────
+// ── auth-failure sentinels are errcat.Unauthorized ────────────────────
 
 // TestSentinels_AuthFailures_AreUnauthorized pins that the four token-validation
 // sentinels carry errcat.Unauthorized so httperr.Write / grpcerr.Status translate
@@ -45,7 +45,7 @@ func TestSentinels_AuthFailures_AreUnauthorized(t *testing.T) {
 	}
 }
 
-// ── #2019: ErrInsecureKey is errcat.Internal ──────────────────────────────────
+// ── ErrInsecureKey is errcat.Internal ──────────────────────────────────
 
 // TestErrInsecureKey_IsInternal pins that ErrInsecureKey carries errcat.Internal
 // so that if it ever escapes a constructor into a transport adapter it maps to
@@ -56,7 +56,7 @@ func TestErrInsecureKey_IsInternal(t *testing.T) {
 	}
 }
 
-// ── #2017: gRPC transient verifier error → codes.Unavailable ─────────────────
+// ── gRPC transient verifier error → codes.Unavailable ─────────────────
 
 // stubTransientVerifier is a plain Verifier (not claimsVerifier) that returns
 // a non-sentinel error simulating a transient network-backed-verifier blip.
@@ -142,7 +142,7 @@ func TestAuthenticateRPC_SentinelError_StillUnauthenticated(t *testing.T) {
 	}
 }
 
-// ── #2018: array-form `aud` claim is accepted ─────────────────────────────────
+// ── array-form `aud` claim is accepted ─────────────────────────────────
 
 // TestVerifyFull_ArrayAud_SingleElementMatch verifies that a JWT whose `aud`
 // claim is a single-element JSON array (e.g. ["billing"]) is accepted when the
@@ -229,7 +229,7 @@ func TestVerifyFull_ArrayAud_EmptyArray(t *testing.T) {
 // non-string element makes the aud array malformed REGARDLESS of its position
 // relative to the matching callee — the verifier scans all elements (no early
 // break on match), so ["billing", 42] and [42, "billing"] are BOTH rejected
-// with ErrInvalidToken (order-independent; #2018 review follow-up).
+// with ErrInvalidToken (order-independent; review follow-up).
 func TestVerifyFull_ArrayAud_MixedNonStringRejectedRegardlessOfOrder(t *testing.T) {
 	now := time.Now()
 	for name, aud := range map[string][]any{

@@ -16,7 +16,7 @@ import (
 // ErrForeignTx is returned (wrapped) by the Enqueue of the database/sql
 // stores ([SQLiteStore], [MySQLStore]) when ctx carries a database/sql
 // transaction scoped by txmanager but none of it belongs to the store's own
-// *sql.DB (#5916). Nothing is written: a row on the other database's tx is
+// *sql.DB. Nothing is written: a row on the other database's tx is
 // one this store's relay never sees, and a row on the bare pool would
 // survive a rollback of the caller's change. Ownership is pointer identity,
 // so build the store and the transaction manager over the SAME *sql.DB
@@ -40,18 +40,18 @@ var ErrForeignTx = errors.New("outbox: ctx carries a transaction of another data
 //     database server clock, so a skewed DB host cannot corrupt leases.
 //   - headers is the JSON encoding of Record.Headers; a nil map is
 //     stored as NULL and round-trips back to nil.
-//   - a pending row is immutable (#5930): the dialect's INSERT leaves an
+//   - a pending row is immutable: the dialect's INSERT leaves an
 //     existing row's values alone, and Enqueue reads them back to compare.
 //   - payload is stored verbatim (nullable, so a nil payload round-trips
 //     to nil like the MemStore reference behavior).
 //   - leased_until = 0 means "never leased / lease cleared". A requeued
-//     row's leased_until is its next-attempt time (#5440): Claim skips it
+//     row's leased_until is its next-attempt time: Claim skips it
 //     until then, exactly like a live lease, and its lease_token is empty.
 //   - lease_token holds the token of the Claim that leased the row
-//     (#5439); the empty string means "never claimed / lease cleared".
+//     the empty string means "never claimed / lease cleared".
 //     MarkDelivered and Requeue match on it, so they act only on rows
 //     the caller still owns. The column is added in place to an outbox table created
-//     before #5439 by EnsureSchema (see [sqlCore.ensureColumn]).
+//     before this column existed, by EnsureSchema (see [sqlCore.ensureColumn]).
 //   - origin (only on a table an origin-SCOPED store has upgraded; see
 //     [WithStoreOrigin]) holds the writing binary's identity, "" for a
 //     record an unscoped store wrote. An UNSCOPED store never names the
@@ -115,7 +115,7 @@ func (c *sqlCore) insertArgs(rec Record) ([]any, []byte, error) {
 // the bare pool, when ctx carries no database/sql transaction at all. When
 // ctx carries only another database's transaction it returns [ErrForeignTx]:
 // neither that tx (another database) nor the pool (not atomic with the
-// caller's change) is a correct place for the record (#5916). Writing on the
+// caller's change) is a correct place for the record. Writing on the
 // own ambient tx is what makes the enqueue atomic with the business change: a
 // rolled-back business transaction erases the record, a committed one leaves
 // exactly one row.
@@ -206,7 +206,7 @@ func (c *sqlCore) MarkDelivered(ctx context.Context, leaseToken string, ids []st
 // Requeue releases the ids still leased under leaseToken (clearing the
 // token), bumps their Attempts, and sets leased_until to their
 // next-attempt time — now+retryAfter, or 0 for a non-positive retryAfter
-// (#5440). Unknown, already delivered (deleted) or no-longer-owned ids
+// Unknown, already delivered (deleted) or no-longer-owned ids
 // are ignored; an empty token or no ids skips the round trip. Runs on the
 // bare pool.
 func (c *sqlCore) Requeue(ctx context.Context, leaseToken string, ids []string, retryAfter time.Duration) error {
@@ -224,7 +224,7 @@ func (c *sqlCore) Requeue(ctx context.Context, leaseToken string, ids []string, 
 
 // Release clears the lease and its token on the ids still leased under
 // leaseToken without bumping Attempts, so they are claimable on the next
-// drain (#5442: records of a batch the relay did not try to publish).
+// drain (records of a batch the relay did not try to publish).
 // Unknown, delivered or no-longer-owned ids are ignored; an empty token
 // or no ids skips the round trip. Runs on the bare pool.
 func (c *sqlCore) Release(ctx context.Context, leaseToken string, ids []string) error {
@@ -241,7 +241,7 @@ func (c *sqlCore) Release(ctx context.Context, leaseToken string, ids []string) 
 
 // ensureColumn adds a column to an existing outbox table when it is
 // missing — the boot-time, in-place upgrade of a table created by an
-// older hexago runtime (#5439: lease_token). probeSQL must return one
+// older hexago runtime (lease_token). probeSQL must return one
 // COUNT(*) row that is 0 when the column is absent; alterSQL adds it
 // (nullable or NOT NULL with a literal DEFAULT, so existing rows stay
 // valid). Probing first keeps the steady-state boot free of ALTER (and

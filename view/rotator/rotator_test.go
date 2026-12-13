@@ -306,13 +306,13 @@ func TestRotator_SlideContent_RawHTMLPassThrough(t *testing.T) {
 	}
 }
 
-// ─────────────────────────── reduced-motion CSS guard (#815) ───────────────────────────
+// ─────────────────────────── reduced-motion CSS guard ───────────────────────────
 
 // TestRotator_CSS_ReducedMotion_GuardsTransitionAndAnimation asserts that
 // the scoped <style> block emitted by Rotator contains a
 // prefers-reduced-motion: reduce media query that neutralises BOTH
 // transition AND animation on .rotator-slide and .rotator-ring-fill.
-// This is the regression backstop for issue #815.
+// This is the regression backstop for the reduced-motion CSS.
 func TestRotator_CSS_ReducedMotion_GuardsTransitionAndAnimation(t *testing.T) {
 	slides := []rotator.SlideOpts{{Content: view.Text{Value: "x"}}}
 	html := htmlOf(rotator.Rotator(rotator.RotatorOpts{Slides: slides}))
@@ -398,10 +398,10 @@ func TestRotator_RotatorScopedCSS_ContainsReducedMotion(t *testing.T) {
 	}
 }
 
-// ─────────────────────────── #948: reduced-motion all-slides-visible ───────────────────────────
+// ─────────────────────────── reduced-motion all-slides-visible ───────────────────────────
 
 // TestRotator_CSS_ReducedMotion_OpacityOneImportant is the WCAG 2.3.3 regression
-// guard for issue #948. Under prefers-reduced-motion: reduce the scoped CSS must
+// guard for the all-slides-visible rule. Under prefers-reduced-motion: reduce the scoped CSS must
 // force opacity:1 !important on .rotator-slide so all slides are visible as a
 // static stacked list — not hidden behind opacity:0.
 func TestRotator_CSS_ReducedMotion_OpacityOneImportant(t *testing.T) {
@@ -430,7 +430,7 @@ func TestRotator_CSS_ReducedMotion_OpacityOneImportant(t *testing.T) {
 }
 
 // TestRotator_CSS_NoAnim_OpacityOneImportant asserts that the .no-anim rule
-// also carries opacity:1 !important on .rotator-slide (programmatic path, #948).
+// also carries opacity:1 !important on .rotator-slide (programmatic path).
 func TestRotator_CSS_NoAnim_OpacityOneImportant(t *testing.T) {
 	css := rotator.RotatorScopedCSS
 
@@ -444,9 +444,9 @@ func TestRotator_CSS_NoAnim_OpacityOneImportant(t *testing.T) {
 	}
 }
 
-// ─────────────────────────── #952: 1-slide rotator — no dot group ───────────────────────────
+// ─────────────────────────── 1-slide rotator — no dot group ───────────────────────────
 
-// TestRotator_SingleSlide_NoDotGroup is the regression guard for issue #952.
+// TestRotator_SingleSlide_NoDotGroup is the regression guard for the single-slide dot group.
 // A 1-slide rotator must not emit a dot-pagination group: the single dot's
 // goTo(0) is a no-op and the role="group" container is a pointless control for
 // screen-reader users.
@@ -458,7 +458,7 @@ func TestRotator_SingleSlide_NoDotGroup(t *testing.T) {
 
 	// The dot-pagination group (class="rotator-dots") must not be emitted for a
 	// single-slide rotator. Note: slide divs themselves carry role="group" for
-	// carousel semantics (#1930) — we check for the *dots container* absence only.
+	// carousel semantics — we check for the *dots container* absence only.
 	if strings.Contains(html, "rotator-dots") {
 		t.Errorf("1-slide rotator must not emit .rotator-dots dot container; html=%s", html)
 	}
@@ -474,7 +474,7 @@ func TestRotator_SingleSlide_NoDotGroup(t *testing.T) {
 }
 
 // TestRotator_MultiSlide_HasDotGroup asserts the positive case: 2+ slides still
-// get the dot group (regression guard that the #952 gate doesn't suppress too much).
+// get the dot group (regression guard that the single-slide gate doesn't suppress too much).
 func TestRotator_MultiSlide_HasDotGroup(t *testing.T) {
 	slides := []rotator.SlideOpts{
 		{Content: view.Text{Value: "A"}},
@@ -491,10 +491,10 @@ func TestRotator_MultiSlide_HasDotGroup(t *testing.T) {
 	}
 }
 
-// ─────────────────────────── #954: matchMedia change listener ───────────────────────────
+// ─────────────────────────── matchMedia change listener ───────────────────────────
 
-// TestRotatorScript_MatchMediaChangeListener is the regression guard for issue
-// #954. The emitted JS must contain an mql.addEventListener('change', …) handler
+// TestRotatorScript_MatchMediaChangeListener is the regression guard for the
+// matchMedia change listener. The emitted JS must contain an mql.addEventListener('change', …) handler
 // so runtime OS-preference changes are handled (not just the one-shot .matches
 // snapshot at init).
 func TestRotatorScript_MatchMediaChangeListener(t *testing.T) {
@@ -510,19 +510,19 @@ func TestRotatorScript_MatchMediaChangeListener(t *testing.T) {
 	}
 }
 
-// ─────────────────────────── #1165: class="rotator-slide" selector-to-element match ───────────────────────────
+// ─────────────────────────── class="rotator-slide" selector-to-element match ───────────────────────────
 
 // TestRotator_Slide_CarriesRotatorSlideClass is the selector-to-element regression
-// guard for issue #1165. The @media (prefers-reduced-motion: reduce) and .no-anim
+// guard for the slide class. The @media (prefers-reduced-motion: reduce) and .no-anim
 // CSS selectors in the self-emitted <style> block target .rotator-slide (class
 // selector), NOT [data-rotator-slide] (attribute selector). Each slide element
 // MUST carry class="rotator-slide" so those CSS rules actually match — without the
 // class the two-layer reduced-motion contract is a dead-selector no-op for no-JS /
-// SSR clients, which is the exact hole #815 was reported to close but didn't.
+// SSR clients, which is the exact hole the earlier reduced-motion fix was reported to close but didn't.
 //
 // This is a selector-to-element assertion (class attribute present on the element),
 // NOT a string-containment assertion — string-containment is the gate-gap that let
-// #815 be a no-op for years.
+// the reduced-motion fix be a no-op for years.
 func TestRotator_Slide_CarriesRotatorSlideClass(t *testing.T) {
 	slides := []rotator.SlideOpts{
 		{Content: view.Text{Value: "A"}},
@@ -616,7 +616,7 @@ func TestRotator_IDAttr_EmittedOnContainer(t *testing.T) {
 // is set the aria-label is emitted on that individual slide wrapper element,
 // combined with the positional "Slide N of M" context so screen readers get
 // both the caller's semantic name and the carousel position in a single
-// attribute (no duplicate aria-label attributes; closes #2639).
+// attribute (no duplicate aria-label attributes).
 // Property protected: screen readers must be able to differentiate slides when
 // slide content doesn't carry its own accessible name.
 func TestRotator_SlideAriaLabel_Emitted(t *testing.T) {
@@ -632,7 +632,7 @@ func TestRotator_SlideAriaLabel_Emitted(t *testing.T) {
 	}
 }
 
-// TestRotator_SlideAriaLabel_NoDuplicate is the regression guard for issue #2639.
+// TestRotator_SlideAriaLabel_NoDuplicate is the regression guard for the duplicate aria-label.
 // A slide with a custom AriaLabel must emit exactly ONE aria-label attribute on
 // the slide element, not two (custom first, positional second). HTML5 forbids
 // duplicate attributes; parsers keep the first, browsers often keep the last,
@@ -675,7 +675,7 @@ func TestRotator_SlideAriaLabel_NoDuplicate(t *testing.T) {
 
 // TestRotator_SlideAriaLabel_EmptyUsesPositional asserts that when no custom
 // AriaLabel is set the slide label is the positional "Slide N of M" string.
-// This ensures the empty-AriaLabel branch is unchanged by the #2639 fix.
+// This ensures the empty-AriaLabel branch is unchanged by the duplicate-label fix.
 func TestRotator_SlideAriaLabel_EmptyUsesPositional(t *testing.T) {
 	slides := []rotator.SlideOpts{
 		{Content: view.Text{Value: "X"}},
@@ -960,7 +960,7 @@ func TestRotator_NegativeDurationMs_NormalisedToDefault(t *testing.T) {
 // TestRotator_CSS_ReducedMotion_SelectorMatchesClass asserts that the self-emitted
 // <style> block's @media (prefers-reduced-motion: reduce) rule targets .rotator-slide
 // (class selector) AND that each slide element carries that exact class — proving
-// the CSS selector actually has matching elements in the emitted DOM (closes #1165).
+// the CSS selector actually has matching elements in the emitted DOM.
 func TestRotator_CSS_ReducedMotion_SelectorMatchesClass(t *testing.T) {
 	slides := []rotator.SlideOpts{
 		{Content: view.Text{Value: "X"}},
@@ -986,11 +986,11 @@ func TestRotator_CSS_ReducedMotion_SelectorMatchesClass(t *testing.T) {
 	}
 }
 
-// ─────────────────────────── #1930: ARIA carousel semantics ───────────────────────────
+// ─────────────────────────── ARIA carousel semantics ───────────────────────────
 
 // TestRotator_AriaRegionRole verifies that a rotator with a non-empty AriaLabel
 // emits role="region" and aria-roledescription="carousel" on the outer container
-// (#1930 carousel ARIA pattern).
+// (carousel ARIA pattern).
 func TestRotator_AriaRegionRole(t *testing.T) {
 	slides := []rotator.SlideOpts{{Content: view.Text{Value: "x"}}}
 	html := htmlOf(rotator.Rotator(rotator.RotatorOpts{
@@ -1020,7 +1020,7 @@ func TestRotator_NoAriaRoleWithoutLabel(t *testing.T) {
 }
 
 // TestRotator_SlideGroupRole verifies that each slide div carries role="group",
-// aria-roledescription="slide", and aria-label="Slide N of M" (#1930).
+// aria-roledescription="slide", and aria-label="Slide N of M".
 func TestRotator_SlideGroupRole(t *testing.T) {
 	slides := []rotator.SlideOpts{
 		{Content: view.Text{Value: "First"}},
@@ -1039,9 +1039,9 @@ func TestRotator_SlideGroupRole(t *testing.T) {
 	}
 }
 
-// ─────────────────────────── #2655: WCAG 2.5.5 dot tap target ───────────────────────────
+// ─────────────────────────── WCAG 2.5.5 dot tap target ───────────────────────────
 
-// TestRotator_CSS_DotTapTarget is the regression guard for issue #2655.
+// TestRotator_CSS_DotTapTarget is the regression guard for the dot tap target.
 // Each rotator dot button wraps a 24x24 SVG with no padding, producing a
 // ~24x24px tap target that fails WCAG 2.5.5 (min 44x44px). The self-emitted
 // <style> block must include a [data-rotator-dot] rule with min-width and
@@ -1087,9 +1087,9 @@ func TestRotator_CSS_DotTapTarget_ExportedConst(t *testing.T) {
 	}
 }
 
-// ─────────────────────────── #2661: Heading Level range guard ───────────────────────────
+// ─────────────────────────── Heading Level range guard ───────────────────────────
 
-// TestRenderNode_Heading_ZeroLevel_EmitsNothing is the regression guard for issue #2661.
+// TestRenderNode_Heading_ZeroLevel_EmitsNothing is the regression guard for the zero-level heading.
 // A zero-value view.Heading (Level==0 — the Go zero value, easy to hit with
 // view.Heading{Text:"x"} which omits Level) must NOT emit <h0>. <h0> is not a
 // valid HTML element; browsers parse it as an unknown inline element with no
@@ -1152,9 +1152,9 @@ func TestRenderNode_Heading_ValidRange_AllLevels(t *testing.T) {
 	}
 }
 
-// ─────────────────────────── #2650: htmx:afterSwap + double-init guard ───────────────────────────
+// ─────────────────────────── htmx:afterSwap + double-init guard ───────────────────────────
 
-// TestRotatorJS_HTMXAfterSwapListener is the regression guard for issue #2650.
+// TestRotatorJS_HTMXAfterSwapListener is the regression guard for the htmx:afterSwap listener.
 // rotator.js init() was wired only to DOMContentLoaded — any [data-rotator]
 // element injected by an htmx swap rendered markup but never wired JS behavior
 // (auto-advance, ring animation, dot controls). The binder must also listen on
@@ -1173,7 +1173,7 @@ func TestRotatorJS_HTMXAfterSwapListener(t *testing.T) {
 }
 
 // TestRotatorJS_DoubleInitGuard is the regression guard for the double-init risk
-// described in issue #2650. Without a per-element init guard, a rotator that is
+// described above. Without a per-element init guard, a rotator that is
 // already wired would be re-initialised when htmx:afterSwap fires on a parent
 // swap, doubling the auto-advance rate and adding duplicate listeners. The JS
 // must check a data attribute (data-rotator-init) before wiring a rotator.
@@ -1190,9 +1190,9 @@ func TestRotatorJS_DoubleInitGuard(t *testing.T) {
 	}
 }
 
-// ─────────────────────────── issue #2882: Link/Button/Alert/List support ───────────────────────────
+// ─────────────────────────── Link/Button/Alert/List support ───────────────────────────
 
-// TestRenderNode_Link_EmitsAnchor is the regression guard for issue #2882.
+// TestRenderNode_Link_EmitsAnchor is the regression guard for Link slides.
 // Property: a view.Link in SlideOpts.Content must produce a visible <a> element,
 // not a blank slide wrapper.
 func TestRenderNode_Link_EmitsAnchor(t *testing.T) {
@@ -1261,7 +1261,7 @@ func TestRenderNode_Link_AriaLabel(t *testing.T) {
 	}
 }
 
-// TestRenderNode_Button_EmitsButton is the regression guard for issue #2882.
+// TestRenderNode_Button_EmitsButton is the regression guard for Button slides.
 // Property: a view.Button in SlideOpts.Content must produce a visible <button>,
 // not a blank slide wrapper.
 func TestRenderNode_Button_EmitsButton(t *testing.T) {
@@ -1327,7 +1327,7 @@ func TestRenderNode_Button_Children(t *testing.T) {
 	}
 }
 
-// TestRenderNode_Alert_EmitsAlert is the regression guard for issue #2882.
+// TestRenderNode_Alert_EmitsAlert is the regression guard for Alert slides.
 // Property: a view.Alert in SlideOpts.Content must produce a visible <div role="alert">.
 func TestRenderNode_Alert_EmitsAlert(t *testing.T) {
 	slides := []rotator.SlideOpts{
@@ -1379,7 +1379,7 @@ func TestRenderNode_Alert_UnknownLevel_EmitsNothing(t *testing.T) {
 	}
 }
 
-// TestRenderNode_List_EmitsList is the regression guard for issue #2882.
+// TestRenderNode_List_EmitsList is the regression guard for List slides.
 // Property: a view.List in SlideOpts.Content must produce a visible <ul> or <ol>.
 func TestRenderNode_List_EmitsList(t *testing.T) {
 	slides := []rotator.SlideOpts{
@@ -1433,10 +1433,10 @@ func TestRenderNode_List_Class(t *testing.T) {
 	}
 }
 
-// ─────────────────────────── issue #2918: Section tag whitelist ───────────────────────────
+// ─────────────────────────── Section tag whitelist ───────────────────────────
 
 // TestRenderNode_Section_OutOfVocabTag_EmitsNothing is the regression guard for
-// issue #2918. Property: a view.Section with an out-of-vocabulary SectionTag
+// the Section tag whitelist. Property: a view.Section with an out-of-vocabulary SectionTag
 // must produce an empty string — NOT emit the unknown tag verbatim. This mirrors
 // the main htmltmpl renderer's ErrUnsupportedNode behaviour.
 func TestRenderNode_Section_OutOfVocabTag_EmitsNothing(t *testing.T) {
@@ -1485,7 +1485,7 @@ func TestRenderNode_Section_OutOfVocabTag_EmitsNothing(t *testing.T) {
 
 // TestRenderNode_Section_AllAllowedTags asserts that every tag in the closed
 // vocabulary is emitted correctly — the whitelist and the render path are in
-// lockstep (issue #2918).
+// lockstep.
 func TestRenderNode_Section_AllAllowedTags(t *testing.T) {
 	allowed := []view.SectionTag{
 		view.SectionDiv, view.SectionSection, view.SectionArticle,
@@ -1519,7 +1519,7 @@ func TestRenderNode_Section_AllAllowedTags(t *testing.T) {
 
 // TestRenderNode_Section_ZeroTag_DefaultsToDiv asserts that a Section with the
 // zero-value Tag (empty string) still renders as a <div> — this is the backward-
-// compatible default behaviour preserved by the whitelist fix (issue #2918).
+// compatible default behaviour preserved by the whitelist fix.
 func TestRenderNode_Section_ZeroTag_DefaultsToDiv(t *testing.T) {
 	slides := []rotator.SlideOpts{
 		{Content: view.Section{Children: []view.Node{view.Text{Value: "hello"}}}},

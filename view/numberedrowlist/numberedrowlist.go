@@ -19,7 +19,7 @@
 //   - Arrow column: a right-aligned decorative arrow that shifts on
 //     hover to reinforce the interactive affordance.
 //
-// # self-emitter contract (closes #1115, #1150)
+// # self-emitter contract
 //
 // [List] self-emits an inline <style> block as the first child of the
 // returned outer [view.SectionDiv] wrapper (NOT as a direct child of the
@@ -59,8 +59,8 @@ import (
 // buildScopedStyle returns the inline <style> block that List self-emits
 // as the first child of the returned [view.SectionOl] wrapper.
 // The mobile-collapse breakpoint is sourced from [view.MobileCollapseMaxWidth]
-// rather than a hand-typed literal (issue #827 gate:
-// TestNoHandTyped767_98InEmissionCode). Closes issue #1115.
+// rather than a hand-typed literal (gate:
+// TestNoHandTyped767_98InEmissionCode).
 func buildScopedStyle() string {
 	return "<style>\n" +
 		"/* Mobile collapse at ≤" + view.MobileCollapseMaxWidth + ": stack columns vertically.\n" +
@@ -98,7 +98,7 @@ func buildScopedStyle() string {
 //
 // The CSS covers:
 //   - An @media (max-width: view.MobileCollapseMaxWidth) mobile-collapse rule
-//     that stacks the three columns vertically on narrow viewports (closes #1115).
+//     that stacks the three columns vertically on narrow viewports.
 //   - An @media (prefers-reduced-motion: reduce) rule that zeroes animation and
 //     transition on .numberedrowlist-row per the self-emitter contract.
 //   - A .numberedrowlist-no-anim programmatic suppression rule that mirrors the
@@ -272,13 +272,13 @@ func buildRow(idx int, row RowOpts) view.Node {
 // The returned node is a [view.Section] with tag div (the outer wrapper),
 // whose children are:
 //
-//  1. The self-emitted scoped <style> block (self-emitter contract,
-//     closes #1115) containing the @media (max-width: 767.98px)
+//  1. The self-emitted scoped <style> block (self-emitter contract)
+//     containing the @media (max-width: 767.98px)
 //     mobile-collapse rule and the @media (prefers-reduced-motion: reduce)
 //     guard (zeroes animation+transition on .numberedrowlist-row). Emitting
 //     the <style> as the first child of a <div> — not of the <ol> — satisfies
 //     the HTML5 content-model constraint: <ol> permits only <li>, <script>,
-//     and <template> as children (WCAG 4.1.2; closes #1150).
+//     and <template> as children (WCAG 4.1.2).
 //  2. The <ol> element with class "numberedrowlist" (plus
 //     "numberedrowlist-no-anim" when [ListOpts.NoAnim] is true, plus
 //     [ListOpts.Class] when non-empty). Numbered rows carry inherent
@@ -317,7 +317,7 @@ func List(rows []RowOpts, opts ListOpts) view.Node {
 		Children: olChildren,
 	}
 
-	// self-emitter contract (closes #1115, #1150): the scoped <style> block
+	// self-emitter contract: the scoped <style> block
 	// is emitted as the first child of the outer <div> wrapper, NOT as a direct
 	// child of the <ol>. HTML5's <ol> content model permits only <li>, <script>,
 	// and <template>; placing <style> directly inside <ol> is invalid markup

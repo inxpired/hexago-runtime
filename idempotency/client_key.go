@@ -11,7 +11,7 @@ import (
 // clientKeyNamespace prefixes every store key built from a key a CLIENT
 // chose — the HTTP Idempotency-Key header and the gRPC idempotency-key
 // metadata, after their principal scoping — so client keys and event
-// consumer keys never share a store entry (#5586).
+// consumer keys never share a store entry.
 //
 // Before the partition one flat namespace held both. An unauthenticated
 // client sending `Idempotency-Key: payment.settled:p-123` and getting any
@@ -21,7 +21,7 @@ import (
 // the key in flight and deferred every delivery until JetStream gave up.
 //
 // Within the namespace the parts are tagged and length-framed
-// ([clientKey.storeKey], #5561), so no two client keys share an entry.
+// ([clientKey.storeKey]), so no two client keys share an entry.
 //
 // The namespace starts with a NUL byte. A client key cannot contain one
 // ([isValidKey]), and neither consumer key builder can start with one:
@@ -49,13 +49,13 @@ type clientKey struct {
 	// key is the raw key the client sent (screened by [isValidKey]).
 	key string
 	// scope is the gRPC end-user scope token folded into the key
-	// ([GRPCUserScopeMetadataKey], #4202); "" when none.
+	// ([GRPCUserScopeMetadataKey]); "" when none.
 	scope string
 }
 
 // storeKey returns the store key for k: the client namespace followed by
 // every non-empty part, each tagged with its role and framed by its byte
-// length (#5561).
+// length.
 //
 // The encoding is injective: two keys that differ in any part never share
 // a store entry. The NUL-joined shape it replaces was not — a caller-less
@@ -92,7 +92,7 @@ func (k clientKey) storeKey() string {
 	return b.String()
 }
 
-// legacy returns k in its pre-#5586 shape: the parts joined with NUL, in
+// legacy returns k in its pre-partition shape: the parts joined with NUL, in
 // the order user | caller, key, scope. It is what a request recorded
 // before the partition was stored under, and [beginClientKey] probes it
 // for principal-scoped keys once per fresh key. The shape is not
@@ -100,7 +100,7 @@ func (k clientKey) storeKey() string {
 // [ConsumerWrapNamed] record is name\x00eventKey, so a principal named
 // like a handler, sending the event's dedup key, spells a consumer record
 // for as long as consumers run. [beginClientKey] therefore does not probe
-// it for a principal named like a handler built in this process (#5588).
+// it for a principal named like a handler built in this process.
 func (k clientKey) legacy() string {
 	parts := make([]string, 0, 3)
 	if k.user != "" {
@@ -118,8 +118,8 @@ func (k clientKey) legacy() string {
 
 // beginClientKey is [TwoPhaseStore.Begin] for a client key: it begins on
 // k's partitioned store key and, when that lease is acquired, checks k's
-// pre-#5586 shape ([clientKey.legacy]) once, so a request recorded before
-// the upgrade still dedupes (#5586, #5588):
+// pre-partition shape ([clientKey.legacy]) once, so a request recorded before
+// the upgrade still dedupes:
 //
 //   - nothing live under the legacy key: the probe's own lease is aborted
 //     and the partitioned lease is returned (StateAcquired, its Token);
@@ -128,13 +128,13 @@ func (k clientKey) legacy() string {
 //     returned, so the caller answers the duplicate exactly as before the
 //     upgrade: 409 / AlreadyExists, or the replay of a principal-bound
 //     client replay record to its principal only. A completed record with
-//     no payload is what every build before #5430 recorded a client key
+//     no payload is what every build before the change recorded a client key
 //     as (a Mark), so it counts too; an in-flight lease is a pre-upgrade
 //     replica's request during a rolling deploy.
 //
 // The check runs once per fresh client key and only for a key scoped to
 // an authenticated principal (a user or an intersvc caller). It is skipped
-// for an unauthenticated key (#5588): that key's legacy shape is the raw
+// for an unauthenticated key: that key's legacy shape is the raw
 // client-chosen string (plus, for gRPC, a client-chosen scope token),
 // which is exactly what an EventNamePlusFn consumer key looks like, so the
 // probe was an event-existence oracle for any anonymous client and its
@@ -144,7 +144,7 @@ func (k clientKey) legacy() string {
 //
 // It is also skipped for a principal named like a handler
 // [ConsumerWrapNamed] has built in this process
-// ([principalShadowsConsumer], #5588). A ConsumerWrapNamed record is
+// ([principalShadowsConsumer]). A ConsumerWrapNamed record is
 // name\x00eventKey, and consumers keep writing that shape, so a user or
 // calling service called name, sending the event's dedup key, would be
 // answered 409 / AlreadyExists from the consumer's completed record or
@@ -181,7 +181,7 @@ func beginClientKey(ctx context.Context, tp TwoPhaseStore, k clientKey, ttl time
 		principal = k.caller
 	}
 	// A legacy shape inside the live client namespace (a principal ID that
-	// begins with NUL) can never be a pre-#5586 record of a sane principal;
+	// begins with NUL) can never be a pre-partition record of a sane principal;
 	// probing it would read or lease another principal's current client key.
 	if principal == "" || principalShadowsConsumer(principal) || strings.HasPrefix(legacyKey, clientKeyNamespace) {
 		return res, nil

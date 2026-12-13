@@ -168,7 +168,7 @@ var (
 	// installed the propagator and left the global tracer noop (ExporterNone).
 	// A same-service-name Init that arrives while initWired is false and asks
 	// for a real exporter UPGRADES the noop to the real provider instead of
-	// being swallowed by the idempotency branch (issue #3270).
+	// being swallowed by the idempotency branch.
 	initWired bool
 
 	// initExporterKind records the [ExporterKind] that was actually wired
@@ -179,7 +179,7 @@ var (
 	// ignored — no error, no log — even though an analogous
 	// service-name mismatch is surfaced as [ErrAlreadyInitialized]. Init
 	// compares the incoming cfg.Exporter against this field to Warn on
-	// that mismatch instead (issue #4006).
+	// that mismatch instead.
 	initExporterKind ExporterKind
 )
 
@@ -194,13 +194,13 @@ var (
 //     [ExporterNone] (which installs only the propagator and leaves the
 //     global tracer noop), a later same-name Init requesting a real
 //     exporter ([ExporterStdout] / [ExporterOTLP]) wires the real provider
-//     now instead of silently returning the noop Shutdown (issue #3270).
+//     now instead of silently returning the noop Shutdown.
 //     A prior real exporter is never downgraded by a later ExporterNone,
 //     and never replaced by a later call requesting a DIFFERENT real
 //     exporter kind either — but the latter case now logs a
 //     [log/slog.Default] Warn naming both the wired and the ignored
 //     requested exporter kind, instead of silently discarding the
-//     mismatch (issue #4006).
+//     mismatch.
 //   - Different service name: returns a no-op Shutdown + [ErrAlreadyInitialized].
 //     The global tracer is already bound to the first service name; a
 //     second Init with a different name would silently produce spans
@@ -247,7 +247,7 @@ func Init(ctx context.Context, cfg Config) (Shutdown, error) {
 			// DIFFERENT real exporter kind (e.g. wired Stdout, this call asks
 			// for OTLP) was previously silently ignored: no error, no log,
 			// indistinguishable from the benign idempotent-retry case. Warn
-			// so the mismatch is at least surfaced at boot (issue #4006). A
+			// so the mismatch is at least surfaced at boot. A
 			// same-kind repeat, or a request for ExporterNone (the documented
 			// "never downgrade" case), stays silent — those are the
 			// legitimately idempotent shapes.
@@ -264,7 +264,7 @@ func Init(ctx context.Context, cfg Config) (Shutdown, error) {
 		// The latched Init used ExporterNone (noop, propagator only). Re-run
 		// doInit for the new config: if it asks for a real exporter this
 		// UPGRADES the global tracer to the real provider instead of silently
-		// returning the noop Shutdown (issue #3270). An ExporterNone re-run
+		// returning the noop Shutdown. An ExporterNone re-run
 		// stays noop (harmlessly re-installs the propagator); an unknown
 		// exporter surfaces ErrUnknownExporter without disturbing the latched
 		// noop state.
@@ -310,7 +310,6 @@ func Init(ctx context.Context, cfg Config) (Shutdown, error) {
 // was installed via otel.SetTracerProvider: true for Stdout/OTLP, false for
 // ExporterNone (which leaves the global tracer noop). [Init] uses that flag to
 // decide whether a later same-name Init may upgrade a noop to a real exporter
-// (issue #3270).
 func doInit(ctx context.Context, cfg Config) (Shutdown, bool, error) {
 	if cfg.ServiceName == "" {
 		return nil, false, ErrServiceNameRequired
@@ -439,7 +438,7 @@ func wireProvider(serviceName string, exp sdktrace.SpanExporter) Shutdown {
 // identify the emitting SDK, run language-specific analysis, and route to
 // SDK-aware plugins. Building the resource with resource.NewWithAttributes
 // alone (service.name only) omitted them from every emitted span
-// (issue #3308); merging Default() restores them.
+// merging Default() restores them.
 //
 // Our service.name is the `b` argument to resource.Merge, so it wins
 // (last-value-wins) over Default()'s "unknown_service" placeholder. The

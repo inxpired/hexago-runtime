@@ -1,6 +1,6 @@
 package outbox_test
 
-// store_origin_postgres_fake_test.go — origin scoping (#5734) on the
+// store_origin_postgres_fake_test.go — origin scoping on the
 // PostgreSQL store over its semantic fake seams: the in-place upgrade of a
 // table created before the origin column (idempotent, untouched by an
 // unscoped store) and the scoped statements' error paths. The live

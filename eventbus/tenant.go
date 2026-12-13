@@ -13,7 +13,7 @@ import (
 // [intersvcauth.Signer] is configured on [NATSConfig], the publisher
 // attaches this header INSTEAD OF the plaintext [TenantIDHeader] —
 // the plaintext header is stripped in signed mode to avoid leaking the
-// tenant ID in cleartext on the wire (sec-eventbus-01 / #2451).
+// tenant ID in cleartext on the wire.
 // The subscriber-side [NATSBus] verifies the JWT via
 // [NATSConfig.IntersvcVerifier] and extracts the tenant from the
 // verified claims.

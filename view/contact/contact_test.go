@@ -80,7 +80,7 @@ func TestDeepLink_UnknownChannel_ReturnsEmpty(t *testing.T) {
 }
 
 // TestDeepLink_Mailto_TargetWithQueryInjection is a regression test for
-// issue #2881: a mailto target containing '?' must not inject a second
+// a mailto target containing '?' must not inject a second
 // query-string delimiter, corrupting the 'body=' parameter.
 func TestDeepLink_Mailto_TargetWithQueryInjection(t *testing.T) {
 	link := contact.DeepLink(contact.ChannelMailto, "a@b.com?subject=x", "Hello")
@@ -99,7 +99,7 @@ func TestDeepLink_Mailto_TargetWithQueryInjection(t *testing.T) {
 }
 
 // TestDeepLink_Mailto_TargetWithAmpersandInjection is a regression test for
-// issue #2881: a mailto target containing '&' must be encoded so it cannot
+// a mailto target containing '&' must be encoded so it cannot
 // inject an additional query parameter.
 func TestDeepLink_Mailto_TargetWithAmpersandInjection(t *testing.T) {
 	link := contact.DeepLink(contact.ChannelMailto, "a@b.com&cc=c@d.com", "Hello")
@@ -113,7 +113,7 @@ func TestDeepLink_Mailto_TargetWithAmpersandInjection(t *testing.T) {
 }
 
 // TestDeepLink_Mailto_TargetWithHashInjection is a regression test for
-// issue #2881: a '#' in the mailto target must be encoded.
+// a '#' in the mailto target must be encoded.
 func TestDeepLink_Mailto_TargetWithHashInjection(t *testing.T) {
 	link := contact.DeepLink(contact.ChannelMailto, "a#fragment@example.com", "Hi")
 	if strings.Contains(link, "#") {
@@ -122,7 +122,7 @@ func TestDeepLink_Mailto_TargetWithHashInjection(t *testing.T) {
 }
 
 // TestDeepLink_Telegram_TargetWithQueryInjection is a regression test for
-// issue #2881: a Telegram target containing '?' must not inject an extra
+// a Telegram target containing '?' must not inject an extra
 // query parameter before 'text='.
 func TestDeepLink_Telegram_TargetWithQueryInjection(t *testing.T) {
 	link := contact.DeepLink(contact.ChannelTelegram, "hexago?start=foo", "Hello")
@@ -514,7 +514,7 @@ func TestContactScript_BodyDoesNotContainScriptClose(t *testing.T) {
 	}
 }
 
-// ─────────────────────────── #812 aria-required + visible indicator ───────────────────────────
+// ─────────────────────────── aria-required + visible indicator ───────────────────────────
 
 func TestHandoffForm_RequiredField_EmitsAriaRequired(t *testing.T) {
 	html := htmlOf(t, contact.HandoffForm(contact.HandoffOpts{
@@ -577,7 +577,7 @@ func TestHandoffForm_RequiredTextarea_EmitsAriaRequired(t *testing.T) {
 	}
 }
 
-// ─────────────────────────── #813 stable ids + error scaffolding ───────────────────────────
+// ─────────────────────────── stable ids + error scaffolding ───────────────────────────
 
 func TestHandoffForm_Fields_HaveStableIDs(t *testing.T) {
 	html := htmlOf(t, contact.HandoffForm(contact.HandoffOpts{
@@ -648,7 +648,7 @@ func TestHandoffForm_Fields_LabelForAssociation(t *testing.T) {
 	}
 }
 
-// ─────────────────────────── #814 FormField.Type + autocomplete ───────────────────────────
+// ─────────────────────────── FormField.Type + autocomplete ───────────────────────────
 
 func TestHandoffForm_TypeEmail_EmitsEmailInput(t *testing.T) {
 	html := htmlOf(t, contact.HandoffForm(contact.HandoffOpts{
@@ -737,7 +737,7 @@ func TestHandoffForm_TypeIgnoredForMultiline(t *testing.T) {
 	}
 }
 
-// ─────────────────────────── #816 AriaLabel / AriaLabelledBy ───────────────────────────
+// ─────────────────────────── AriaLabel / AriaLabelledBy ───────────────────────────
 
 func TestHandoffForm_AriaLabel_Emitted(t *testing.T) {
 	html := htmlOf(t, contact.HandoffForm(contact.HandoffOpts{
@@ -871,9 +871,9 @@ func TestChannelConstants(t *testing.T) {
 	}
 }
 
-// ─────────────────────────── #5464: htmx re-init + idempotence guard ───────────────────────────
+// ─────────────────────────── htmx re-init + idempotence guard ───────────────────────────
 
-// TestContactJS_HTMXAfterSwapReinitWithGuard pins #5464: the script must
+// TestContactJS_HTMXAfterSwapReinitWithGuard pins the htmx re-init: the script must
 // re-run init on htmx:afterSwap (a boosted navigation does not fire
 // DOMContentLoaded and does not execute head scripts) and guard each form
 // with data-contact-init so repeated runs do not double-bind the submit

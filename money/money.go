@@ -133,7 +133,7 @@ func FormatUSDCents(cents int64) string {
 	// negating math.MinInt64 via int64 arithmetic wraps back to math.MinInt64
 	// (two's-complement overflow). We instead compute the magnitude as
 	// uint64(-(cents+1))+1, which keeps the intermediate value in [0, MaxInt64]
-	// and avoids an integer-overflow conversion (issue #2027).
+	// and avoids an integer-overflow conversion.
 	var mag uint64
 	if neg {
 		// Avoid int64 overflow on negation: -(cents+1) is in [0, MaxInt64]

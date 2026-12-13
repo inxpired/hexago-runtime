@@ -114,7 +114,7 @@ func TestEditorialTOC_NoAnimFalse(t *testing.T) {
 
 // TestEditorialTOC_NoAnimTrue verifies that NoAnim:true adds the scoped
 // "editorialtoc-no-anim" class (not the unscoped "no-anim") to the outer
-// wrapper — fixing issue #881.
+// wrapper, which was the reported bug.
 func TestEditorialTOC_NoAnimTrue(t *testing.T) {
 	n := editorialtoc.EditorialTOC(editorialtoc.EditorialTOCOpts{
 		Items:  []editorialtoc.Item{{Number: 1, Label: "A", Href: "/a"}},
@@ -157,7 +157,7 @@ func TestEditorialTOC_ExtraClass(t *testing.T) {
 // TestEditorialTOC_ScopedClassPrefix verifies that all tokens in the outer
 // class string carry the "editorialtoc-" prefix (or are consumer-supplied
 // extra classes). The "no-anim" bare token is no longer accepted — it must
-// appear as "editorialtoc-no-anim" (issue #881).
+// appear as "editorialtoc-no-anim".
 func TestEditorialTOC_ScopedClassPrefix(t *testing.T) {
 	n := editorialtoc.EditorialTOC(editorialtoc.EditorialTOCOpts{
 		Items:  []editorialtoc.Item{{Number: 1, Label: "A", Href: "/a"}},
@@ -168,7 +168,7 @@ func TestEditorialTOC_ScopedClassPrefix(t *testing.T) {
 	for part := range strings.FieldsSeq(outer.Class) {
 		if part == "no-anim" {
 			// bare "no-anim" must never appear — it is now scoped as
-			// "editorialtoc-no-anim" (issue #881).
+			// "editorialtoc-no-anim".
 			t.Errorf("outer class token %q: bare 'no-anim' must not appear; use 'editorialtoc-no-anim'", part)
 			continue
 		}
@@ -177,7 +177,7 @@ func TestEditorialTOC_ScopedClassPrefix(t *testing.T) {
 		}
 	}
 
-	// After #1115: first child is the scoped <style> block, second is the <ol>.
+	// The first child is the scoped <style> block, second is the <ol>.
 	// findOL scans linearly so it still finds the list.
 	if len(outer.Children) < 2 {
 		t.Fatalf("outer has %d children, want at least 2 (style + ol)", len(outer.Children))
@@ -194,7 +194,7 @@ func TestEditorialTOC_ScopedClassPrefix(t *testing.T) {
 
 // TestEditorialTOC_ListIsOrderedList verifies that the inner list is emitted
 // as SectionOl (<ol>), not SectionUl (<ul>), satisfying ordered-list semantics
-// for screen readers (WCAG 1.3.1) — fixing issue #872.
+// for screen readers (WCAG 1.3.1), which fixed the reported bug.
 func TestEditorialTOC_ListIsOrderedList(t *testing.T) {
 	n := editorialtoc.EditorialTOC(editorialtoc.EditorialTOCOpts{
 		Items: []editorialtoc.Item{
@@ -203,7 +203,7 @@ func TestEditorialTOC_ListIsOrderedList(t *testing.T) {
 	})
 	outer := asSection(t, n)
 
-	// After #1115: Children[0] = scoped <style>, Children[1] = <ol>.
+	// Children[0] = scoped <style>, Children[1] = <ol>.
 	if len(outer.Children) < 2 {
 		t.Fatalf("outer has %d children, want at least 2 (style + ol)", len(outer.Children))
 	}
@@ -382,7 +382,7 @@ func TestEditorialTOC_ThumbnailImage(t *testing.T) {
 // scoped "editorialtoc-no-anim" class — this is the IR-level signal for the
 // reduced-motion / headless path. The CSS consumer uses
 // .editorialtoc.editorialtoc-no-anim to suppress all hover float/fade
-// transitions (issue #881).
+// transitions.
 func TestEditorialTOC_ReducedMotionPath_NoAnim(t *testing.T) {
 	n := editorialtoc.EditorialTOC(editorialtoc.EditorialTOCOpts{
 		Items: []editorialtoc.Item{
@@ -503,8 +503,8 @@ func TestEditorialTOC_MobileCollapseClass(t *testing.T) {
 
 // TestEditorialTOC_DataItemAttribute verifies that each <li> carries a
 // data-item attribute whose value matches the item's Number string — fixing
-// issue #877 (anatomy comment documented data-item="N" but buildItem never
-// emitted it).
+// the reported bug (the anatomy comment documented data-item="N" but buildItem
+// never emitted it).
 func TestEditorialTOC_DataItemAttribute(t *testing.T) {
 	items := []editorialtoc.Item{
 		{Number: 1, Label: "First", Href: "/first"},
@@ -528,7 +528,7 @@ func TestEditorialTOC_DataItemAttribute(t *testing.T) {
 // TestEditorialTOC_KeyboardFocusPath verifies that each <li> contains a
 // view.Link — the naturally focusable element whose focus triggers the parent's
 // :focus-within pseudo-class, making the hover thumbnail reachable by keyboard
-// (WCAG 2.1 SC 1.4.13 — issue #874). No tabindex injection is needed: <a>
+// (WCAG 2.1 SC 1.4.13). No tabindex injection is needed: <a>
 // elements are focusable by default, and :focus-within on .editorialtoc-item
 // fires when the user tabs to the inner <a>.
 func TestEditorialTOC_KeyboardFocusPath(t *testing.T) {
@@ -561,11 +561,11 @@ func TestEditorialTOC_KeyboardFocusPath(t *testing.T) {
 	}
 }
 
-// ── self-emitter tests (closes #1115) ──────────────────────────────────
+// ── self-emitter tests ──────────────────────────────────
 
 // TestEditorialTOC_ScopedCSS_Emitted verifies that EditorialTOC emits a
 // scoped <style> block as the first child of the outer <nav> (self-emitter
-// contract, closes #1115).
+// contract).
 func TestEditorialTOC_ScopedCSS_Emitted(t *testing.T) {
 	n := editorialtoc.EditorialTOC(editorialtoc.EditorialTOCOpts{
 		Items: []editorialtoc.Item{{Number: 1, Label: "A", Href: "/a"}},
@@ -607,7 +607,7 @@ func TestEditorialTOC_ScopedCSS_ReducedMotion(t *testing.T) {
 
 // TestEditorialTOC_ScopedCSS_MobileCollapse verifies that the self-emitted
 // <style> block contains the @media (max-width: 767.98px) mobile-collapse
-// rule that hides .editorialtoc-thumb on narrow viewports (closes #1115).
+// rule that hides .editorialtoc-thumb on narrow viewports.
 func TestEditorialTOC_ScopedCSS_MobileCollapse(t *testing.T) {
 	n := editorialtoc.EditorialTOC(editorialtoc.EditorialTOCOpts{
 		Items: []editorialtoc.Item{{Number: 1, Label: "A", Href: "/a"}},

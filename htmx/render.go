@@ -42,11 +42,11 @@ import (
 // The renderer writes to an in-memory buffer; on success the buffer is
 // flushed to w. On error, the buffer is discarded and onErr is called
 // with the original w so onErr can still set the HTTP status code and
-// write its own body (#2003: without buffering, the renderer's first
+// write its own body (without buffering, the renderer's first
 // write commits an implicit 200 before onErr is invoked, silently
 // dropping any error status the handler tries to set).
 //
-// Cache-Control: private, no-store is always set (#2983): both fragment
+// Cache-Control: private, no-store is always set: both fragment
 // and full-page paths render per-owner authenticated data, so
 // intermediaries (htmx-ext-preload, Service Workers, shared CDN caches)
 // must never store the response. This mirrors the "Cache-Control:
@@ -63,7 +63,7 @@ func RenderListResponse(
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	// Cache-Control: private, no-store prevents stale per-owner data from
 	// being served by htmx-ext-preload, Service Workers, or shared caches
-	// (#2983). The generated inline handlers always set this header; the
+	// The generated inline handlers always set this header; the
 	// helper must match so that refactoring from inline to helper is safe.
 	w.Header().Set("Cache-Control", "private, no-store")
 	// Vary: HX-Request tells caches (browser, Service Worker, Cloudflare,

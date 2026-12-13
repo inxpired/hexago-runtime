@@ -1,6 +1,6 @@
 package idempotency
 
-// client_namespace_test.go — #5586: a key a CLIENT chooses (an HTTP
+// client_namespace_test.go — a key a CLIENT chooses (an HTTP
 // Idempotency-Key header, gRPC idempotency-key metadata) must never land
 // on a key an event consumer dedupes by. Before the fix the store had one
 // flat namespace: an unauthenticated client that sent
@@ -157,12 +157,12 @@ func TestStreamServerInterceptor_CallerlessKeyCannotCompleteAConsumerKey(t *test
 // --- Legacy records still dedupe across the upgrade ---------------------
 
 // TestHTTPMiddleware_LegacyRecordsStillDedupe: under the old, untagged key
-// of a user-scoped request, whatever a pre-#5586 build left still answers
+// of a user-scoped request, whatever a build from before the partition left still answers
 // the duplicate and the handler does not run: a bound client replay record
 // is replayed to its user, an unbound one gets the 409, and so do a
-// payload-less record (every pre-#5430 build recorded client keys with a
+// payload-less record (every build before the change recorded client keys with a
 // Mark) and an in-flight lease (a pre-upgrade replica mid-request). An
-// UNAUTHENTICATED legacy key is not probed at all (#5588).
+// UNAUTHENTICATED legacy key is not probed at all.
 // TestBeginClientKey_PrincipalNamedLikeARegisteredConsumerIsNotProbed pins
 // the one principal class that is not probed either.
 func TestHTTPMiddleware_LegacyRecordsStillDedupe(t *testing.T) {
@@ -202,7 +202,7 @@ func TestHTTPMiddleware_LegacyRecordsStillDedupe(t *testing.T) {
 		return
 	}
 
-	// An anonymous legacy record is not probed (#5588).
+	// An anonymous legacy record is not probed.
 	seedCompleted(t, store, "legacy-done", nil)
 	if rec := postWithKey(h, "legacy-done"); rec.Code != http.StatusCreated || calls.Load() != 1 {
 		t.Errorf("anonymous legacy key: status %d calls %d; want it to run once", rec.Code, calls.Load())
@@ -222,7 +222,7 @@ func TestHTTPMiddleware_LegacyRecordsStillDedupe(t *testing.T) {
 // caller-scoped legacy record still answers the duplicate (a bound gRPC
 // record is replayed to its token; an HTTP record, a payload-less record,
 // an in-flight lease, and any record on a stream get AlreadyExists); a
-// caller-less key is not probed (#5588).
+// caller-less key is not probed.
 func TestUnaryServerInterceptor_LegacyRecordsStillDedupe(t *testing.T) {
 	t.Parallel()
 	store := NewMemoryStore()
@@ -267,7 +267,7 @@ func TestUnaryServerInterceptor_LegacyRecordsStillDedupe(t *testing.T) {
 		t.Fatalf("handler ran %d time(s) for keys recorded before the partition", got)
 		return
 	}
-	// Caller-less: no probe (#5588).
+	// Caller-less: no probe.
 	seedCompleted(t, store, "legacy-anon", nil)
 	if err := callerlessUnary(server, h, GRPCMetadataKey, "legacy-anon"); err != nil || calls.Load() != 1 {
 		t.Errorf("caller-less legacy key = %v calls %d; want it to run once", err, calls.Load())

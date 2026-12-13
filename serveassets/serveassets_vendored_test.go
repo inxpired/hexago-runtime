@@ -97,7 +97,7 @@ func TestVendoredJS_ServesSameOriginBytes(t *testing.T) {
 			if ct := resp.Header.Get("Content-Type"); ct != "text/javascript; charset=utf-8" {
 				t.Errorf("GET %s Content-Type = %q, want text/javascript; charset=utf-8", lib, ct)
 			}
-			// #5449: fixed unversioned URLs must not be immutable.
+			// fixed unversioned URLs must not be immutable.
 			cc := resp.Header.Get("Cache-Control")
 			if cc != "public, max-age=3600" || strings.Contains(cc, "immutable") {
 				t.Errorf("GET %s Cache-Control = %q, want short max-age without immutable", lib, cc)

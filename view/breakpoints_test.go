@@ -40,7 +40,7 @@ func TestMobileCollapseMaxWidth_ContainsBreakpointValue(t *testing.T) {
 // view sub-package hand-types the magic literal "767.98" in its Go
 // emission code (non-comment lines). All occurrences must reference
 // view.MobileCollapseMaxWidth so a future breakpoint change propagates
-// everywhere from a single edit. (Closes #827.)
+// everywhere from a single edit.
 //
 // The check scans *.go files under view/ (excluding _test.go files and
 // breakpoints.go itself) and fails if any non-comment line contains the literal

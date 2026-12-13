@@ -7,7 +7,7 @@ import (
 
 // TestListWindow_RoundTrip pins the request-context carry the generated list
 // handler / <Entity>ListPage use to render the offset-pagination strip INSIDE
-// the swapped #<entities> region (#3460): the caller stashes the offset /
+// the swapped #<entities> region: the caller stashes the offset /
 // cursor-peek count / page-size window with WithListWindow, and
 // <Entity>ListFragment reads it back with ListWindowFromContext to build the
 // prev/next strip as a child of the fragment.

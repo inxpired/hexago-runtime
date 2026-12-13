@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"runtime"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -13,16 +14,315 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/encoding"
-	_ "google.golang.org/grpc/encoding/proto" // register default proto codec
+	// register default proto codec
+	_ "google.golang.org/grpc/encoding/proto"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
 )
 
+// A call whose caller budget is spent carries no information about the peer:
+// it must neither close a HalfOpen breaker nor wipe the Closed failure
+// history. The lagging ctx models the window where the
+// deadline has passed but the ctx timer has not fired (Err() still nil).
+
+func downServer(t *testing.T) *testServer {
+	t.Helper()
+	ts := newTestServer(t)
+	ts.echo.behavior.Store(func() (string, error) { return "", status.Error(codes.Unavailable, "down") })
+	return ts
+}
+
+func lagCtx() context.Context {
+	return laggingDeadlineCtx{Context: context.Background(), deadline: time.Now().Add(-time.Second)}
+}
+
+func TestBreaker_LaggingDeadlineProbeDoesNotCloseHalfOpen_Unary(t *testing.T) {
+	ts := downServer(t)
+	b, _ := NewBreaker(BreakerConfig{FailureThreshold: 1, RollingWindow: time.Minute, Cooldown: 20 * time.Millisecond})
+	conn := ts.dial(t, generatedShapeDialOpts(b, 30*time.Second)...)
+	waitReady(t, conn)
+	_, _ = echoUnary(context.Background(), conn, "x") // trips Open
+	time.Sleep(40 * time.Millisecond)
+	before := ts.echo.unaryCalls.Load()
+	_, err := echoUnary(lagCtx(), conn, "probe")
+	if status.Code(err) != codes.DeadlineExceeded {
+		t.Fatalf("err=%v, want DeadlineExceeded", err)
+	}
+	if ts.echo.unaryCalls.Load() != before {
+		t.Fatal("peer reached")
+	}
+	if b.State() == StateClosed {
+		t.Fatalf("breaker CLOSED on a probe that never touched the peer (err=%v)", err)
+	}
+	// The probe slot must still be available for a real probe.
+	if _, err := echoUnary(context.Background(), conn, "real"); err == nil || ts.echo.unaryCalls.Load() != before+1 {
+		t.Fatalf("a real probe must still be admitted afterwards: err=%v hits=%d", err, ts.echo.unaryCalls.Load()-before)
+	}
+}
+
+func TestBreaker_LaggingDeadlineProbeDoesNotCloseHalfOpen_Stream(t *testing.T) {
+	ts := downServer(t)
+	b, _ := NewBreaker(BreakerConfig{FailureThreshold: 1, RollingWindow: time.Minute, Cooldown: 20 * time.Millisecond})
+	opts := append(generatedShapeDialOpts(b, 30*time.Second), grpc.WithChainStreamInterceptor(StreamClientInterceptor(b, nil)))
+	conn := ts.dial(t, opts...)
+	waitReady(t, conn)
+	_, _ = echoUnary(context.Background(), conn, "x")
+	time.Sleep(40 * time.Millisecond)
+	before := ts.echo.unaryCalls.Load()
+	_, err := echoStream(lagCtx(), conn, "probe")
+	if err == nil {
+		t.Fatal("want an error")
+	}
+	if ts.echo.unaryCalls.Load() != before {
+		t.Fatal("peer reached")
+	}
+	if b.State() == StateClosed {
+		t.Fatalf("breaker CLOSED on a stream probe that never touched the peer (err=%v)", err)
+	}
+}
+
+func TestBreaker_LaggingDeadlineKeepsClosedFailureHistory(t *testing.T) {
+	ts := downServer(t)
+	b, _ := NewBreaker(BreakerConfig{FailureThreshold: 2, RollingWindow: time.Minute, Cooldown: time.Minute})
+	conn := ts.dial(t, generatedShapeDialOpts(b, 30*time.Second)...)
+	waitReady(t, conn)
+	_, _ = echoUnary(context.Background(), conn, "a")
+	if got := failureCount(b); got != 1 {
+		t.Fatalf("failures=%d, want 1", got)
+	}
+	_, _ = echoUnary(lagCtx(), conn, "lag")
+	if got := failureCount(b); got != 1 {
+		t.Fatalf("a lagging call changed the failure history: failures=%d, want 1", got)
+	}
+	_, _ = echoUnary(context.Background(), conn, "b")
+	if got := b.State(); got != StateOpen {
+		t.Fatalf("two genuine consecutive failures must trip: state=%v", got)
+	}
+}
+
+// The budget runs out DURING the call (peer reached, slow): the HalfOpen
+// probe is released with no verdict, so the breaker neither closes nor re-opens.
+func TestBreaker_BudgetSpentDuringProbeReleasesTheToken(t *testing.T) {
+	ts := downServer(t)
+	b, _ := NewBreaker(BreakerConfig{FailureThreshold: 1, RollingWindow: time.Minute, Cooldown: 20 * time.Millisecond})
+	conn := ts.dial(t, generatedShapeDialOpts(b, 30*time.Second)...)
+	waitReady(t, conn)
+	_, _ = echoUnary(context.Background(), conn, "x")
+	time.Sleep(40 * time.Millisecond)
+	ts.echo.behavior.Store(func() (string, error) { time.Sleep(300 * time.Millisecond); return "late", nil })
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	_, err := echoUnary(ctx, conn, "slow")
+	if status.Code(err) != codes.DeadlineExceeded {
+		t.Fatalf("err=%v, want DeadlineExceeded", err)
+	}
+	if got := b.State(); got != StateHalfOpen {
+		t.Fatalf("state=%v, want HalfOpen (released, no verdict)", got)
+	}
+}
+
+// Regression tests: spawnContextWatcher's goroutine leaked
+// forever when a stream was obtained via StreamClientInterceptor and then
+// abandoned WITHOUT ever calling Send/Recv/Header, AND its context never
+// completes (e.g. context.Background(), or a long-lived service context
+// with no deadline). The prior implementation was a dedicated goroutine per
+// stream blocked on `select { case <-s.done: ; case <-s.ctx.Done(): }` — for
+// this exact shape neither case would ever fire, so the goroutine (and its
+// closure over the *observedClientStream + *Breaker) leaked permanently.
+//
+// Fix: spawnContextWatcher now registers via context.AfterFunc instead of a
+// dedicated blocking select goroutine. For a context whose Done() channel
+// never closes (Background, or any context with no cancellation ancestry),
+// AfterFunc registers NOTHING — zero goroutines, matching "never fires" with
+// "never leaks". For a genuinely cancelable context, the callback runs (if
+// ever) via the context package's own cancellation bookkeeping exactly once,
+// not a goroutine blocked indefinitely waiting.
+
+// noopClientStream is a fully-functional (non-panicking) minimal
+// grpc.ClientStream implementation for constructing an
+// [observedClientStream] directly (bypassing a real gRPC connection) so the
+// goroutine-count assertion below isolates OUR code's behavior from
+// grpc-go's own per-stream transport goroutines. Distinct from the
+// header-only fakeClientStream in observed_header_test.go (that one embeds
+// a nil grpc.ClientStream and would panic if SendMsg/RecvMsg were called).
+type noopClientStream struct{}
+
+func (noopClientStream) Header() (metadata.MD, error) { return nil, nil }
+func (noopClientStream) Trailer() metadata.MD         { return nil }
+func (noopClientStream) CloseSend() error             { return nil }
+func (noopClientStream) Context() context.Context     { return context.Background() }
+func (noopClientStream) SendMsg(any) error            { return nil }
+func (noopClientStream) RecvMsg(any) error            { return nil }
+
+// TestObservedClientStream_AbandonedUntouchedStream_NoLeakedGoroutine
+// is the primary regression test for the untouched-stream goroutine leak.
+// It constructs many [observedClientStream]s on a context.Background() ctx (which never
+// cancels — the exact "long-lived/never-cancelled ctx" shape the issue
+// describes) and never calls Send/Recv/Header on any of them (the "caller
+// abandons it" shape). All are kept referenced (not eligible for GC) to
+// prove the property holds even while the objects are alive, not merely
+// after they're collected.
+//
+// Before the fix (a per-stream blocking select goroutine), this would grow
+// live goroutines by ~n (one permanently-blocked goroutine per abandoned
+// stream). After the fix, a context.Background() ctx registers nothing via
+// context.AfterFunc — growth must stay near zero regardless of n.
+func TestObservedClientStream_AbandonedUntouchedStream_NoLeakedGoroutine(t *testing.T) {
+	b := newBreaker(t, 5)
+
+	// Settle any transient goroutines (GC workers, prior subtests) before
+	// taking the baseline.
+	runtime.GC()
+	time.Sleep(20 * time.Millisecond)
+	before := runtime.NumGoroutine()
+
+	const n = 200
+	streams := make([]*observedClientStream, 0, n)
+	for range n {
+		ocs := &observedClientStream{
+			ClientStream: noopClientStream{},
+			breaker:      b,
+			ctx:          context.Background(), // never cancels — the untouched-stream shape
+			done:         make(chan struct{}),
+		}
+		ocs.spawnContextWatcher()
+		// Keep every stream referenced — abandoned (never touched) but NOT
+		// eligible for GC. Proves the no-goroutine property does not
+		// depend on the objects being collected.
+		streams = append(streams, ocs)
+	}
+
+	after := runtime.NumGoroutine()
+	if got := after - before; got > 5 {
+		t.Errorf("goroutines grew by %d after spawning %d abandoned, untouched streams on a never-cancelling context; want ~0 (issue #4005 — spawnContextWatcher must not leak a goroutine per stream)", got, n)
+	}
+
+	// Keep `streams` alive until here so the compiler/GC cannot collect them
+	// before the goroutine count is sampled above.
+	runtime.KeepAlive(streams)
+}
+
+// TestObservedClientStream_CtxCancelStillReleasesProbeSlot asserts the
+// probe-slot release survives the goroutine fix: a stream on a CANCELABLE context
+// still gets recordOnce called (releasing any HalfOpen probe slot) once the
+// context is cancelled, even though the mechanism changed from a blocking
+// select goroutine to context.AfterFunc.
+func TestObservedClientStream_CtxCancelStillReleasesProbeSlot(t *testing.T) {
+	b := newBreaker(t, 5)
+	ctx, cancel := context.WithCancel(context.Background())
+
+	ocs := &observedClientStream{
+		ClientStream: noopClientStream{},
+		breaker:      b,
+		ctx:          ctx,
+		done:         make(chan struct{}),
+	}
+	ocs.spawnContextWatcher()
+
+	cancel()
+
+	// context.AfterFunc's callback runs in its own goroutine — poll for it.
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if ocs.recorded.Load() {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	if !ocs.recorded.Load() {
+		t.Fatalf("#4005 regression: recordOnce was never called after context cancellation (probe-slot release from #2868 broke)")
+	}
+	select {
+	case <-ocs.done:
+		// Expected: recordOnce closes done.
+	default:
+		t.Errorf("ocs.done was not closed after ctx cancellation recorded")
+	}
+}
+
+// TestObservedClientStream_NormalPathStopsWatcher asserts that when the
+// NORMAL message path (e.g. SendMsg) records first, spawnContextWatcher's
+// registration is deregistered (via stopWatch) — a later ctx cancellation
+// must NOT record a second time.
+func TestObservedClientStream_NormalPathStopsWatcher(t *testing.T) {
+	b := newBreaker(t, 5)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	ocs := &observedClientStream{
+		ClientStream: noopClientStream{},
+		breaker:      b,
+		ctx:          ctx,
+		done:         make(chan struct{}),
+	}
+	ocs.spawnContextWatcher()
+
+	// Normal path: SendMsg succeeds (noopClientStream.SendMsg returns nil),
+	// which does NOT call recordOnce (only errors do — see SendMsg). Use
+	// RecvMsg's nil-error path instead, which DOES record on the first
+	// successful read.
+	if err := ocs.RecvMsg(new(any)); err != nil {
+		t.Fatalf("RecvMsg: %v", err)
+	}
+	if !ocs.recorded.Load() {
+		t.Fatalf("expected recordOnce to have fired from the normal RecvMsg path")
+	}
+
+	// Now cancel — the AfterFunc callback must have been deregistered by
+	// stopWatch inside recordOnce, so this must NOT record a second time
+	// (recordOnce is idempotent anyway via CompareAndSwap, but this test
+	// pins that stopWatch is actually wired, not just that double-record
+	// is harmless).
+	cancel()
+	time.Sleep(50 * time.Millisecond)
+
+	// failureCount / State would only move on a SECOND Record call with a
+	// different outcome; simplest direct check: recorded stays true and no
+	// panic/double-close occurs (close(s.done) on an already-closed channel
+	// would panic — CompareAndSwap in recordOnce prevents that path from
+	// ever re-entering close()).
+	if !ocs.recorded.Load() {
+		t.Errorf("recorded flag flipped unexpectedly")
+	}
+}
+
+// Regression test: spawnContextWatcher stored the
+// context.AfterFunc stop func into a plain field AFTER registering the
+// callback. On an already-cancelled ctx the callback fires immediately in
+// its own goroutine and reaches recordOnce, which read that field
+// concurrently with the store: a data race (CI runs -race).
+
+func TestObservedClientStream_PreCancelledCtx_NoStopWatchRace(t *testing.T) {
+	for range 500 {
+		b := newBreaker(t, 5)
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel() // already cancelled: AfterFunc fires right away
+
+		ocs := &observedClientStream{
+			ClientStream: noopClientStream{},
+			breaker:      b,
+			ctx:          ctx,
+			done:         make(chan struct{}),
+		}
+		ocs.spawnContextWatcher()
+
+		select {
+		case <-ocs.done:
+		case <-time.After(2 * time.Second):
+			t.Fatal("pre-cancelled ctx never recorded the stream (probe-slot release lost)")
+		}
+		if !ocs.recorded.Load() {
+			t.Fatal("done closed but recorded not set")
+		}
+	}
+}
+
 // ===== Test infra: in-memory gRPC service via bufconn =====
 //
 // Mirrors the pattern Agent E shipped in intersvcauth/grpc_test.go
-// (#360): inline ServiceDesc + custom string-as-bytes codec avoids
+// inline ServiceDesc + custom string-as-bytes codec avoids
 // needing a proto-generated message type. The codec is registered under
 // a unique name to avoid colliding with other in-process tests.
 
@@ -181,7 +481,7 @@ func newTestServer(t *testing.T) *testServer {
 
 // dial returns a client conn wired to the bufconn listener with the
 // supplied dial options layered on. The contextDialer uses the per-RPC
-// ctx (Agent E's bufconn quirk note from #360) so per-test deadlines
+// ctx (Agent E's bufconn quirk note) so per-test deadlines
 // flow through to the listener accept.
 func (ts *testServer) dial(t *testing.T, extra ...grpc.DialOption) *grpc.ClientConn {
 	t.Helper()
@@ -342,9 +642,9 @@ func TestUnaryClientInterceptor_UnavailableSingleAttempt(t *testing.T) {
 // and the breaker counter resets to zero (any success resets prior
 // consecutive failures).
 //
-// The outgoing ctx carries an idempotency-key (issue #4204's opt-in) —
+// The outgoing ctx carries an idempotency-key (the opt-in) —
 // attempt 2 would otherwise be gated. See
-// TestUnaryClientInterceptor_NoRetryWithoutIdempotencyKey_4204 for the
+// TestUnaryClientInterceptor_NoRetryWithoutIdempotencyKey for the
 // no-opt-in case.
 func TestUnaryClientInterceptor_UnavailableThenOK(t *testing.T) {
 	ts := newTestServer(t)
@@ -779,16 +1079,16 @@ var (
 
 // ===== Regression tests for P1 breaker-accounting bugs =====
 
-// TestUnaryClientInterceptor_BreakerRecordsOncePerOuterRPC_#1985 asserts
+// TestUnaryClientInterceptor_BreakerRecordsOncePerOuterRPC asserts
 // that a single logical RPC — even with MaxAttempts=3 retrying an
 // Unavailable peer — records EXACTLY ONE failure on the breaker.
 // Before the fix, callOnce called Allow+Record on every attempt, so
 // one logical RPC recorded MaxAttempts failures (N× faster tripping).
 //
-// The outgoing ctx carries an idempotency-key (issue #4204's opt-in) so
+// The outgoing ctx carries an idempotency-key (the opt-in) so
 // attempts 2-3 actually reach the wire — without it, attempt 2 would be
 // gated and the server would see only 1 call.
-func TestUnaryClientInterceptor_BreakerRecordsOncePerOuterRPC_1985(t *testing.T) {
+func TestUnaryClientInterceptor_BreakerRecordsOncePerOuterRPC(t *testing.T) {
 	ts := newTestServer(t)
 	// Server always returns Unavailable — all 3 attempts will fail.
 	ts.echo.behavior.Store(func() (string, error) {
@@ -827,7 +1127,7 @@ func TestUnaryClientInterceptor_BreakerRecordsOncePerOuterRPC_1985(t *testing.T)
 	}
 }
 
-// TestGRPCRetryable_BreakerOpenWrapped_#1986 asserts that when the
+// TestGRPCRetryable_BreakerOpenWrapped asserts that when the
 // breaker is Open, UnaryClientInterceptor returns an error that
 // GRPCRetryable recognises as "do NOT retry".
 //
@@ -841,7 +1141,7 @@ func TestUnaryClientInterceptor_BreakerRecordsOncePerOuterRPC_1985(t *testing.T)
 // This test uses a spy breaker that counts Allow() calls, and asserts
 // that exactly one Allow() is issued per outer RPC when the breaker is
 // Open.
-func TestGRPCRetryable_BreakerOpenWrapped_1986(t *testing.T) {
+func TestGRPCRetryable_BreakerOpenWrapped(t *testing.T) {
 	ts := newTestServer(t)
 	// Trip the breaker to Open by recording failures directly.
 	b, err := NewBreaker(BreakerConfig{

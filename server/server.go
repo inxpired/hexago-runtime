@@ -87,7 +87,7 @@ type ServerConfig struct {
 // SSE / chunked responses and large uploads are not killed mid-stream —
 // the caller tunes those per-transport. Slow request BODIES are bounded one
 // layer up: [github.com/inxpired/hexago-runtime/middleware.Default] includes BodyReadDeadline, a
-// per-request read deadline that is cleared once the body is consumed (#5307).
+// per-request read deadline that is cleared once the body is consumed.
 //
 // New is equivalent to NewWithConfig(addr, h, ServerConfig{}).
 func New(addr string, h http.Handler) *http.Server {
@@ -146,7 +146,7 @@ func NewWithConfig(addr string, h http.Handler, cfg ServerConfig) *http.Server {
 // If the graceful shutdown exceeds [ShutdownTimeout], RunHTTP calls
 // srv.Close() to forcibly drop the remaining connections (cancelling the
 // in-flight requests' contexts) and returns the shutdown deadline error, so a
-// hung handler cannot outlive the process's teardown (#5450).
+// hung handler cannot outlive the process's teardown.
 //
 // If srv.Serve returns a genuine (non-ErrServerClosed) error at the same
 // time as ctx is cancelled, RunHTTP surfaces the Serve error — not the
@@ -174,9 +174,8 @@ func RunHTTP(ctx context.Context, srv *http.Server, logger *slog.Logger, label s
 // races the readiness check — the spawned goroutine may not have reached
 // net.Listen when the parent decides readiness, and /readyz briefly advertises
 // 200 while a sibling transport failed to bind (the partial-bind half-up state
-// #2994/#3306 exist to prevent). onBind closes that window: the failing
+// the readiness check exists to prevent). onBind closes that window: the failing
 // transport's bind result is observed by the parent before it can set ready
-// (#3991).
 func RunHTTPBarrier(ctx context.Context, srv *http.Server, logger *slog.Logger, label string, onBind func(error)) error {
 	listener, err := net.Listen("tcp", srv.Addr)
 	if err != nil {
@@ -210,7 +209,7 @@ func runHTTPOnListenerTimeout(ctx context.Context, listener net.Listener, srv *h
 	// normal ErrServerClosed shutdown. Sending unconditionally (rather than
 	// only on a real error) lets the ctx-cancel path below do a BLOCKING
 	// receive to deterministically JOIN the goroutine, instead of racing it
-	// with a non-blocking select. (#2034: Shutdown only waits for Serve to
+	// with a non-blocking select. (Shutdown only waits for Serve to
 	// RETURN, not for the goroutine to run its post-Serve statement, so a
 	// non-blocking drain could miss a genuine Serve error under load.)
 	errCh := make(chan error, 1)
@@ -238,7 +237,7 @@ func runHTTPOnListenerTimeout(ctx context.Context, listener net.Listener, srv *h
 		// connections (cancelling their request contexts) so a hung handler
 		// cannot outlive SIGTERM and run underneath the caller's deferred
 		// resource teardown (db.Close, ...) — symmetric with the gRPC
-		// server's Stop() after its graceful-stop timeout (#5450).
+		// server's Stop() after its graceful-stop timeout.
 		logger.Warn("graceful shutdown timed out, forcing close", "transport", label, "error", shutdownErr)
 		if closeErr := srv.Close(); closeErr != nil {
 			logger.Warn("forced close failed", "transport", label, "error", closeErr)

@@ -10,7 +10,7 @@ import (
 	"github.com/inxpired/hexago-runtime/htmx"
 )
 
-// TestCSRFMiddleware_PublishesValidatedTokenToContext pins #5275: once
+// TestCSRFMiddleware_PublishesValidatedTokenToContext pins the publish-to-context contract: once
 // CSRFMiddleware accepts a header or form-field token, the downstream handler
 // sees it via CSRFTokenFromContext, so a page answered to a native POST can
 // re-render its hidden csrf_token field with the live token.

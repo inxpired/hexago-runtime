@@ -41,17 +41,17 @@
 // A [Handler] returns nil when it processed the event, an error when it
 // failed, or [RetryLater] when it has not processed the event yet and
 // nothing failed (an in-flight duplicate deferred by
-// idempotency.ConsumerWrap, #5116). With [NATSConfig.JetStream] the
+// idempotency.ConsumerWrap). With [NATSConfig.JetStream] the
 // durable consumer maps these to Ack, Nak-with-delay (Term for the
 // permanent failures: undecodable bytes, an enqueue-time deadline
 // already expired on arrival), and a retry-later Nak whose delay is the
 // handler's hint, at least 1s and at most 1h — not clamped to AckWait, so
 // waiting out an in-flight lease costs one or two deliveries of
-// MaxDeliver (#5419). Core NATS has nothing to
+// MaxDeliver. Core NATS has nothing to
 // acknowledge, so outcomes are only logged; [LocalBus.Publish] returns
 // failures to the publisher but drops retry-later outcomes, while
 // [LocalRawBus.PublishRaw] reports them so the outbox relay requeues the
-// record (#5587). Retry-later outcomes are logged at Debug on every
+// record. Retry-later outcomes are logged at Debug on every
 // transport.
 //
 // # Operational contract
@@ -98,11 +98,11 @@
 // 30s by default) returns an error even though the connection still
 // reaches CLOSED — wrapping [nats.ErrDrainTimeout], or the flush error
 // that superseded it when the client's final flush also failed — so a
-// shutdown that dropped deliveries is never reported as clean (#4809). A Close
+// shutdown that dropped deliveries is never reported as clean. A Close
 // called while the connection is not CONNECTED (RECONNECTING after a
 // server drop, say) cannot drain at all and returns [ErrDrainSkipped],
 // naming the status, in place of the client's bare "connection
-// reconnecting" (#4812).
+// reconnecting".
 // Any error new since Drain was called counts, not only the timeout
 // sentinel; narrowing that check would reopen the flush case. An outer
 // bound slightly

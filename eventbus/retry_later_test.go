@@ -1,6 +1,6 @@
 package eventbus
 
-// retry_later_test.go — the retry-later outcome (#5116): the sentinel's
+// retry_later_test.go — the retry-later outcome: the sentinel's
 // error shape, how a joined dispatch error is classified, and the
 // JetStream nak-delay clamp. The transport behaviour (a JetStream
 // redelivery instead of an ack, Debug instead of Error logging, LocalBus
@@ -98,7 +98,7 @@ func TestRetryLaterNakDelay_HonoursTheHintBetweenFloorAndCeiling(t *testing.T) {
 		want time.Duration
 	}{
 		{"short hint", RetryLater(10 * time.Second), 10 * time.Second},
-		// #5419 follow-up: a hint longer than any AckWait is honoured in
+		// A hint longer than any AckWait is honoured in
 		// one nak instead of being clamped to AckWait.
 		{"default consumer lease", RetryLater(5 * time.Minute), 5 * time.Minute},
 		{"hint below the floor", RetryLater(100 * time.Millisecond), jsNakDelay},
@@ -117,7 +117,7 @@ func TestRetryLaterNakDelay_HonoursTheHintBetweenFloorAndCeiling(t *testing.T) {
 // TestRetryLaterNaks_FitInsideMaxDeliverForAnyLease: waiting out another
 // holder's in-flight lease must cost a small, fixed number of deliveries,
 // independent of the lease length (and, since the delay no longer depends
-// on it, of AckWait). Before the #5419 follow-up a 5m lease cost
+// on it, of AckWait). Before the follow-up, a 5m lease cost
 // 5m/AckWait naks: 300 at AckWait=1s against a MaxDeliver of 100.
 func TestRetryLaterNaks_FitInsideMaxDeliverForAnyLease(t *testing.T) {
 	t.Parallel()
@@ -155,7 +155,7 @@ func (l *lockedBuffer) String() string {
 }
 
 // TestNATSBus_JetStream_RetryLaterRedeliversWithoutErrorLog is the
-// transport half of #5116: a handler that answers RetryLater is NOT
+// transport half of the retry-later contract: a handler that answers RetryLater is NOT
 // acked as done — the durable consumer naks it with a delay and the
 // message comes back — and the deferral is not reported as a handler
 // failure at Error level.

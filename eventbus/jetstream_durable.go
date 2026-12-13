@@ -1,6 +1,6 @@
 package eventbus
 
-// jetstream_durable.go — who owns a durable consumer (#5928).
+// jetstream_durable.go — who owns a durable consumer.
 //
 // A durable's name (jsDurableName) writes every punctuation character as
 // '_', so different (queue group, event) pairs can derive one name and
@@ -94,8 +94,8 @@ func (b *NATSBus) jsConsumerConfig(eventName string) jetstream.ConsumerConfig {
 		// consumer ever existed (e.g. during a deploy that added the
 		// subscriber) are replayed rather than skipped. An existing
 		// durable resumes from its ack floor regardless. The beginning
-		// is bounded by the stream's retention (JetStreamConfig.MaxAge,
-		// #5418): a NEW durable — a new subscribing context, a renamed
+		// is bounded by the stream's retention (JetStreamConfig.MaxAge):
+		// a NEW durable — a new subscribing context, a renamed
 		// NATS_QUEUE_GROUP — replays up to MaxAge of history, which is
 		// why MaxAge should stay within the idempotency TTL.
 		DeliverPolicy: jetstream.DeliverAllPolicy,

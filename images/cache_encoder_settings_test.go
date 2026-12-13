@@ -16,7 +16,7 @@ import (
 
 // The disk-cache file name carries the encoder settings of a Format that
 // implements images.CacheKeyer, so pipelines sharing a CacheDir do not read
-// each other's variants (issue #5921).
+// each other's variants.
 
 // serveVariant returns the body of one successful request on a fresh Handler.
 func serveVariant(t *testing.T, p images.Pipeline, path string) []byte {

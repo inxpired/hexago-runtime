@@ -29,7 +29,7 @@ func dialAccept(t *testing.T, l net.Listener) (client, server net.Conn) {
 
 // The tracker hands gRPC the bare TCP connection, forgets finished ones and
 // closes the live ones.
-func TestConnTracker_5932(t *testing.T) {
+func TestConnTracker(t *testing.T) {
 	lis, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("Listen: %v", err)
@@ -70,7 +70,7 @@ func TestConnTracker_5932(t *testing.T) {
 }
 
 // A listener that is not a TCP listener is served as it is.
-func TestTrackConns_OtherListener_5932(t *testing.T) {
+func TestTrackConns_OtherListener(t *testing.T) {
 	lis := &addrListener{addr: &net.TCPAddr{}}
 	served, closeConns := trackConns(lis)
 	if served != net.Listener(lis) {

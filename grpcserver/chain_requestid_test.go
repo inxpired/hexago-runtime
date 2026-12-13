@@ -25,7 +25,7 @@ func composeChain(chain []grpc.UnaryServerInterceptor, leaf grpc.UnaryHandler) g
 }
 
 // TestDefaultInterceptors_ChainAccessLogIncludesRequestID is the regression
-// test for issue #1982: when DefaultInterceptors is composed as grpc would
+// test: when DefaultInterceptors is composed as grpc would
 // compose it (index 0 = outermost), the access log line must carry
 // request_id from an inbound x-request-id metadata header.
 //

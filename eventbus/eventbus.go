@@ -144,19 +144,19 @@ func SubscribeBroadcast(bus Bus, eventName string, h Handler) {
 // index for observability.
 //
 // A handler outcome matching [ErrRetryLater] (an in-flight duplicate
-// deferred by idempotency.ConsumerWrap, #5116) is not a failure: it is
+// deferred by idempotency.ConsumerWrap) is not a failure: it is
 // logged at Debug and dropped from the returned error, because a direct
 // publisher has no redelivery it could act on. The outbox relay does: it
 // publishes through [LocalRawBus.PublishRaw], which reports a deferral so
-// the record is requeued instead of marked delivered (#5587).
+// the record is requeued instead of marked delivered.
 //
 // If ctx is already Done (deadline passed / explicitly cancelled) when
 // Publish is called, dispatch is skipped entirely — no handler runs, a
 // Warn is logged, and Publish returns nil — matching
-// [NATSBus.makeMsgHandler]'s already-expired-deadline fail-fast (#1615,
-// #3889) so a caller sees the same behavior regardless of which Bus
+// [NATSBus.makeMsgHandler]'s already-expired-deadline fail-fast
+// so a caller sees the same behavior regardless of which Bus
 // implementation is wired. EXCEPT inside an ambient transaction (a
-// txmanager SQL, pgx or Mongo scope on ctx; #5416): there the skipped
+// txmanager SQL, pgx or Mongo scope on ctx): there the skipped
 // publish returns the ctx error, so the transaction rolls back. The
 // SQL/pgx managers commit on a detached context, so a nil here would
 // commit the business write without its event (an awaits row stuck
@@ -172,24 +172,24 @@ func SubscribeBroadcast(bus Bus, eventName string, h Handler) {
 // global tracer is OTEL's noop provider) — zero overhead on the
 // unconfigured path.
 func (b *LocalBus) Publish(ctx context.Context, event DomainEvent) error {
-	// #5116: a retry-later outcome (an in-flight duplicate deferred by
+	// a retry-later outcome (an in-flight duplicate deferred by
 	// idempotency.ConsumerWrap) is not a failure, and a direct in-process
 	// publisher has no redelivery to ask for — drop it so the publisher
 	// keeps today's nil for an in-flight duplicate. The outbox relay's
 	// LocalRawBus DOES redeliver (it requeues the record) and reads the
-	// unstripped outcome from dispatch (#5587).
+	// unstripped outcome from dispatch.
 	return withoutRetryLater(b.dispatch(ctx, event))
 }
 
 // dispatch is the body of [LocalBus.Publish]: it runs every handler and
 // returns the joined outcome WITH any retry-later leaves, which Publish
-// strips and [LocalRawBus.PublishRaw] acts on (#5587). A deferral alone
+// strips and [LocalRawBus.PublishRaw] acts on. A deferral alone
 // never marks the trace spans as failed.
 func (b *LocalBus) dispatch(ctx context.Context, event DomainEvent) error {
 	name := event.EventName()
 
-	// Issue #3889: already-expired-context fail-fast, matching
-	// NATSBus.makeMsgHandler's guard (#1615) for the analogous input —
+	// already-expired-context fail-fast, matching
+	// NATSBus.makeMsgHandler's guard for the analogous input —
 	// a ctx that is already Done (deadline passed / explicitly
 	// cancelled) BEFORE dispatch. Without this check LocalBus ran every
 	// handler regardless of ctx state while NATSBus skipped dispatch
@@ -240,7 +240,7 @@ func (b *LocalBus) dispatch(ctx context.Context, event DomainEvent) error {
 		}
 	}
 	joined := errors.Join(errs...)
-	// A retry-later outcome is not a failure (#5116): only real handler
+	// A retry-later outcome is not a failure: only real handler
 	// errors mark the spans.
 	if failed := withoutRetryLater(joined); failed != nil {
 		consumerSpan.SetStatus(codes.Error, failed.Error())
@@ -259,8 +259,8 @@ func (b *LocalBus) dispatch(ctx context.Context, event DomainEvent) error {
 // The recovered value's Go type is logged/returned (via %T), never the
 // value itself (%v) — a panic payload built from request data can carry
 // PII, and serializing it into logs/errors would reintroduce the leak
-// #1682 closed on the HTTP and gRPC recovery paths (middleware,
-// grpcserver). See issue #3853.
+// that was closed on the HTTP and gRPC recovery paths (middleware,
+// grpcserver).
 func (b *LocalBus) callHandler(ctx context.Context, h Handler, event DomainEvent, name string, index int) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -275,7 +275,7 @@ func (b *LocalBus) callHandler(ctx context.Context, h Handler, event DomainEvent
 	}()
 	err = h(ctx, event)
 	if onlyRetryLater(err) {
-		// #5116: deferred, not failed — see ErrRetryLater.
+		// deferred, not failed — see ErrRetryLater.
 		b.logger.DebugContext(ctx, "event handler deferred delivery (retry later)",
 			"event", name,
 			"handler_index", index,

@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-// The CSP build of Alpine (#5085, #5627, phased migration step 1) is vendored
+// The CSP build of Alpine (phased migration step 1) is vendored
 // ADDITIVELY beside the unchanged standard 3.14.9 build. These pins mirror
 // serveassets_vendored_test.go for the extra file:
 //
@@ -91,7 +91,7 @@ func TestVendoredAlpineCSP_PinnedBytesAndHeader(t *testing.T) {
 // TestVendoredAlpineCSP_IsTheCSPBuild is the behavioural half of the pin: the
 // file really is the CSP flavour. The standard build compiles every directive
 // expression through the AsyncFunction constructor, which a CSP without
-// 'unsafe-eval' blocks (#5085); the CSP build has its own parser and never
+// 'unsafe-eval' blocks; the CSP build has its own parser and never
 // does. The standard build is the positive control, so the absence assertion
 // cannot pass vacuously.
 func TestVendoredAlpineCSP_IsTheCSPBuild(t *testing.T) {

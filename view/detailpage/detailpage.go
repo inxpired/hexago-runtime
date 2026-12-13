@@ -14,7 +14,7 @@
 // where the detail title IS the document's sole primary heading must
 // opt in explicitly with TitleAs: 1. This mirrors the
 // [github.com/inxpired/hexago-runtime/view/sectionhero.SectionHeroOpts]
-// TitleAs precedent (issue #1014); the detailpage gap was issue #1110.
+// TitleAs precedent.
 //
 // # Section landmark labeling (WCAG 1.3.1)
 //
@@ -28,8 +28,7 @@
 // (aria-label rather than aria-labelledby because a detailpage may be
 // composed many times per document — a static heading id would produce
 // duplicate-id defects; an aria-label carrying the heading is an
-// equivalent, collision-free accessible name.) The sibling-sink gap
-// this closed was issue #1111.
+// equivalent, collision-free accessible name.)
 //
 // Anatomy:
 //
@@ -131,7 +130,7 @@ import (
 // not 1, to make composition safe: embedding a detailpage in a page
 // shell that already supplies an <h1> produces a valid heading outline
 // (at most one <h1>) without any configuration. Callers building a
-// standalone detail page set TitleAs: 1 explicitly. See issue #1110.
+// standalone detail page set TitleAs: 1 explicitly.
 func normalizedTitleAs(level int) int {
 	if level >= 1 && level <= 6 {
 		return level
@@ -233,7 +232,7 @@ type DetailPageOpts struct {
 	// TitleAs: 1 explicitly when this detail title IS the document's
 	// sole primary heading (a standalone detail page). Values outside
 	// [1,6] fall back to 2 silently so a misconfigured call site never
-	// produces invalid HTML. See the package doc and issue #1110.
+	// produces invalid HTML.
 	TitleAs int
 
 	// Lede is the sub-heading paragraph below the title.
@@ -387,7 +386,7 @@ func Page(opts DetailPageOpts) view.Node {
 // (when non-empty) or opts.Title as a backward-compatible fallback.
 // Callers should set HeroImageAlt to a description distinct from the
 // page heading; pass a space (" ") to mark a decorative hero as
-// presentational (WCAG 1.1.1, issue #2862).
+// presentational (WCAG 1.1.1).
 func buildHero(opts DetailPageOpts) view.Node {
 	var heroChildren []view.Node
 
@@ -439,7 +438,7 @@ func buildHeroText(opts DetailPageOpts) view.Node {
 	}
 
 	// Title heading. Level is TitleAs, normalized to [1,6] with a
-	// composition-safe default of 2 (issue #1110) so a detailpage
+	// composition-safe default of 2 so a detailpage
 	// embedded under a page-shell <h1> does not produce a second h1.
 	children = append(children, view.Heading{
 		Level: normalizedTitleAs(opts.TitleAs),
@@ -550,7 +549,7 @@ func buildFigure(f *FigureOpts) view.Node {
 // titled, hairline-bordered section with an optional lede paragraph and
 // arbitrary content. The self-emitted <section> carries aria-label set
 // to the heading text so it is exposed as a named region landmark
-// (WCAG 1.3.1, issue #1111).
+// (WCAG 1.3.1).
 func buildEngagement(s *SectionOpts) view.Node {
 	// Section head: heading + optional lede.
 	var headChildren []view.Node
@@ -578,7 +577,7 @@ func buildEngagement(s *SectionOpts) view.Node {
 	}
 
 	// aria-label gives the self-emitted <section> an accessible name so
-	// it is exposed as a navigable region landmark (WCAG 1.3.1, #1111).
+	// it is exposed as a navigable region landmark (WCAG 1.3.1).
 	// Use the Heading text; when empty, no label is emitted (an unnamed
 	// region beats a blank-named one).
 	var attrs map[string]string

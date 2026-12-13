@@ -13,11 +13,223 @@ import (
 	"testing"
 	"time"
 
+	"github.com/inxpired/hexago-runtime/intersvcauth"
 	natstest "github.com/nats-io/nats-server/v2/test"
 	"github.com/nats-io/nats.go"
-
-	"github.com/inxpired/hexago-runtime/intersvcauth"
 )
+
+// Regression tests: NATSBus.Subscribe must use QueueSubscribe
+// when NATSConfig.QueueGroup is set so that multi-replica deployments
+// process each message exactly once (not N times).
+
+// queueTestEvent is a minimal domain event used exclusively in the
+// queue-subscription regression tests.
+type queueTestEvent struct {
+	ID string `json:"id"`
+
+	occurredAt time.Time
+}
+
+func (e queueTestEvent) EventName() string     { return "queue.test.event" }
+func (e queueTestEvent) OccurredAt() time.Time { return e.occurredAt }
+
+// TestNATSBus_QueueSubscribe_OnlyOneReplicaHandlesEachMessage asserts the
+// core requirement: when two NATSBus instances share the
+// same QueueGroup, each published message is delivered to exactly one of
+// them (not both). The test confirms that across N publishes the combined
+// handler invocation count equals N (not 2N).
+//
+// Before the fix NATSBus used nc.Subscribe for ALL subscriptions,
+// regardless of QueueGroup. Both instances received every message, so
+// the total call count was 2N.
+func TestNATSBus_QueueSubscribe_OnlyOneReplicaHandlesEachMessage(t *testing.T) {
+	url, shutdown := startTestNATS(t)
+	defer shutdown()
+
+	registry := NewLocalRegistry()
+	registry.Register("queue.test.event", func() DomainEvent { return queueTestEvent{} })
+
+	const queueGroup = "test-service"
+	const numMessages = 5
+
+	// Two "replicas" — two independent NATSBus instances with the same
+	// QueueGroup simulating two running copies of the same service.
+	replica1, err := NewNATS(newSilentLogger(), NATSConfig{URL: url, QueueGroup: queueGroup, FailFast: true}, registry)
+	if err != nil {
+		t.Fatalf("NewNATS replica1: %v", err)
+	}
+	defer replica1.Close()
+
+	replica2, err := NewNATS(newSilentLogger(), NATSConfig{URL: url, QueueGroup: queueGroup, FailFast: true}, registry)
+	if err != nil {
+		t.Fatalf("NewNATS replica2: %v", err)
+	}
+	defer replica2.Close()
+
+	// Separate publisher — no queue group on publish side.
+	pub, err := NewNATS(newSilentLogger(), NATSConfig{URL: url, FailFast: true}, registry)
+	if err != nil {
+		t.Fatalf("NewNATS pub: %v", err)
+	}
+	defer pub.Close()
+
+	var totalCalls atomic.Int64
+	handler := func(_ context.Context, _ DomainEvent) error {
+		totalCalls.Add(1)
+		return nil
+	}
+	replica1.Subscribe("queue.test.event", handler)
+	replica2.Subscribe("queue.test.event", handler)
+
+	// Give NATS time to register both subscriptions on the server.
+	time.Sleep(100 * time.Millisecond)
+
+	ctx := context.Background()
+	for i := range numMessages {
+		ev := queueTestEvent{ID: "msg-" + string(rune('A'+i)), occurredAt: time.Now()}
+		if err := pub.Publish(ctx, ev); err != nil {
+			t.Fatalf("Publish %d: %v", i, err)
+		}
+	}
+
+	// Allow delivery time.
+	deadline := time.Now().Add(3 * time.Second)
+	for totalCalls.Load() < numMessages && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	got := totalCalls.Load()
+	// With QueueSubscribe exactly one replica handles each message → total == numMessages.
+	// Without the fix (plain Subscribe) both replicas fire → total == 2*numMessages.
+	if got != numMessages {
+		t.Errorf("total handler calls: got %d, want %d (queue semantics: exactly one replica per message)", got, numMessages)
+	}
+}
+
+// TestNATSBus_Subscribe_BothReplicasReceiveWithoutQueueGroup asserts the
+// backward-compatible behavior: when QueueGroup is empty, both subscribers
+// receive every message (fan-out / broadcast semantics). This documents
+// and pins the pre-existing single-replica / plain-Subscribe path.
+func TestNATSBus_Subscribe_BothReplicasReceiveWithoutQueueGroup(t *testing.T) {
+	url, shutdown := startTestNATS(t)
+	defer shutdown()
+
+	registry := NewLocalRegistry()
+	registry.Register("queue.test.event", func() DomainEvent { return queueTestEvent{} })
+
+	const numMessages = 3
+
+	// Two subscribers — no QueueGroup → fan-out.
+	sub1, err := NewNATS(newSilentLogger(), NATSConfig{URL: url, FailFast: true}, registry)
+	if err != nil {
+		t.Fatalf("NewNATS sub1: %v", err)
+	}
+	defer sub1.Close()
+
+	sub2, err := NewNATS(newSilentLogger(), NATSConfig{URL: url, FailFast: true}, registry)
+	if err != nil {
+		t.Fatalf("NewNATS sub2: %v", err)
+	}
+	defer sub2.Close()
+
+	pub, err := NewNATS(newSilentLogger(), NATSConfig{URL: url, FailFast: true}, registry)
+	if err != nil {
+		t.Fatalf("NewNATS pub: %v", err)
+	}
+	defer pub.Close()
+
+	var totalCalls atomic.Int64
+	handler := func(_ context.Context, _ DomainEvent) error {
+		totalCalls.Add(1)
+		return nil
+	}
+	sub1.Subscribe("queue.test.event", handler)
+	sub2.Subscribe("queue.test.event", handler)
+
+	time.Sleep(100 * time.Millisecond)
+
+	ctx := context.Background()
+	for i := range numMessages {
+		ev := queueTestEvent{ID: "bcast-" + string(rune('A'+i)), occurredAt: time.Now()}
+		if err := pub.Publish(ctx, ev); err != nil {
+			t.Fatalf("Publish %d: %v", i, err)
+		}
+	}
+
+	// Allow delivery.
+	deadline := time.Now().Add(3 * time.Second)
+	for totalCalls.Load() < int64(2*numMessages) && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	got := totalCalls.Load()
+	// Fan-out: both subscribers receive each message → total == 2*numMessages.
+	if got != int64(2*numMessages) {
+		t.Errorf("total handler calls (fan-out): got %d, want %d", got, 2*numMessages)
+	}
+}
+
+// TestNewNATS_WiresAsyncHandlersToLogger guards a logging gap: NewNATS previously
+// built its nats.Option slice with no ErrorHandler/DisconnectErrHandler/
+// ReconnectHandler, so connection-level async events fell to nats.go's
+// zero-value defaults — Disconnect/Reconnect handlers default to nil (zero
+// log output on flapping) and the async-error callback defaults to writing
+// straight to os.Stderr, bypassing the slog pipeline entirely. This asserts
+// the underlying nats.Conn actually has all three callbacks wired.
+func TestNewNATS_WiresAsyncHandlersToLogger(t *testing.T) {
+	url, shutdown := startTestNATS(t)
+	defer shutdown()
+
+	registry := NewLocalRegistry()
+	logger, _ := captureLogger()
+	bus, err := NewNATS(logger, NATSConfig{URL: url}, registry)
+	if err != nil {
+		t.Fatalf("NewNATS: %v", err)
+	}
+	defer bus.nc.Close()
+
+	opts := bus.nc.Opts
+	if opts.AsyncErrorCB == nil {
+		t.Error("nats.Conn.Opts.AsyncErrorCB is nil — async errors (e.g. slow-consumer drops) bypass the structured logger")
+	}
+	if opts.DisconnectedErrCB == nil {
+		t.Error("nats.Conn.Opts.DisconnectedErrCB is nil — disconnect events bypass the structured logger")
+	}
+	if opts.ReconnectedCB == nil {
+		t.Error("nats.Conn.Opts.ReconnectedCB is nil — reconnect events bypass the structured logger")
+	}
+}
+
+// TestNewNATS_DisconnectReachesStructuredLogger guards end-to-end: a
+// real disconnect (the broker going away underneath a live client) must
+// produce a structured log line through b.logger — not an unstructured
+// os.Stderr write nats.go's default AsyncErrorCB would otherwise produce,
+// and not silence (the pre-fix DisconnectedCB default).
+func TestNewNATS_DisconnectReachesStructuredLogger(t *testing.T) {
+	url, shutdown := startTestNATS(t)
+
+	registry := NewLocalRegistry()
+	logger, buf := captureLogger()
+	bus, err := NewNATS(logger, NATSConfig{URL: url}, registry)
+	if err != nil {
+		shutdown()
+		t.Fatalf("NewNATS: %v", err)
+	}
+	defer bus.nc.Close()
+
+	// Kill the broker out from under the live connection — triggers
+	// nats.go's DisconnectedErrCB asynchronously.
+	shutdown()
+
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if strings.Contains(buf.String(), "eventbus: NATS disconnected") {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Errorf("did not observe a structured disconnect log line within 3s; log = %s", buf.String())
+}
 
 // startTestNATS spins up an in-process NATS server bound to a random
 // loopback port and returns the dial URL plus a Shutdown closure. Used
@@ -232,10 +444,10 @@ func TestNewNATS_DialFailureSurfacesWhenFailFast(t *testing.T) {
 	}
 }
 
-// TestNewNATS_DownAtBoot_DegradesNotErrors is the #1173 regression
+// TestNewNATS_DownAtBoot_DegradesNotErrors is the regression
 // backstop. Pre-fix, NewNATS against an unreachable broker returned an
 // error and the generated cmd/<svc>/main.go did os.Exit(1) — so the
-// dependency-aware /readyz NATS check (#364) could never observe the
+// dependency-aware /readyz NATS check could never observe the
 // down-at-boot case (the HTTP server never started). Post-fix the
 // DEFAULT (FailFast unset) is degrade-and-report: NewNATS returns a
 // usable bus with NO error, and bus.HealthCheck("nats").Probe reports
@@ -439,12 +651,12 @@ func TestNATSBus_Publish_OnClosedConnection(t *testing.T) {
 	}
 }
 
-// TestNATSBus_Publish_ExpiredContextSkipsDispatch guards #4258 (survivor
-// of the dupe pair with #4259): before the fix, NATSBus.Publish had no
+// TestNATSBus_Publish_ExpiredContextSkipsDispatch guards the expired-context path:
+// before the fix, NATSBus.Publish had no
 // ctx.Err() fail-fast, so publishing on an already-cancelled context
 // still marshaled the event and called nc.PublishMsg — unlike
 // LocalBus.Publish, which has skipped dispatch on an already-Done ctx
-// since #3889. This pins the two repro shapes from both issues: an
+// since the LocalBus guard. This pins the two repro shapes from both issues: an
 // explicitly-cancelled context and an already-past deadline. Neither
 // should reach the wire; Publish must still return nil (matching
 // LocalBus's "skipped, not an error" contract) and log a Warn.
@@ -525,7 +737,7 @@ func TestNATSBus_Publish_ExpiredContextSkipsDispatch(t *testing.T) {
 }
 
 // TestNATSBus_Publish_LiveContextStillDispatches is the negative-space
-// guard for #4258: a live (not-yet-Done) ctx must still publish and
+// guard for that fix: a live (not-yet-Done) ctx must still publish and
 // deliver normally — the fix must not make Publish skip on every input.
 func TestNATSBus_Publish_LiveContextStillDispatches(t *testing.T) {
 	url, shutdown := startTestNATS(t)
@@ -563,7 +775,7 @@ func TestNATSBus_Publish_LiveContextStillDispatches(t *testing.T) {
 	}
 }
 
-// TestNATSBus_Subscribe_TypoGuardWarnsForUnregisteredEvent guards #4257:
+// TestNATSBus_Subscribe_TypoGuardWarnsForUnregisteredEvent guards the missing subscribe-side typo guard:
 // Subscribe previously had no registry-backed typo guard even though
 // Publish did, so a typo'd event name passed to
 // Subscribe silently installed a subscription that would never receive
@@ -594,7 +806,7 @@ func TestNATSBus_Subscribe_TypoGuardWarnsForUnregisteredEvent(t *testing.T) {
 }
 
 // TestNATSBus_Subscribe_NoTypoGuardWarnForRegisteredEvent is the
-// negative-space guard for #4257: a Subscribe call for an event name
+// negative-space guard for the subscribe typo guard: a Subscribe call for an event name
 // that IS registered must not log the typo-guard warning.
 func TestNATSBus_Subscribe_NoTypoGuardWarnForRegisteredEvent(t *testing.T) {
 	url, shutdown := startTestNATS(t)
@@ -660,8 +872,8 @@ func TestNATSBus_Close_HappyPathReturnsNil(t *testing.T) {
 	}
 }
 
-// TestNATSBus_Close_BlocksUntilConnectionGenuinelyCloses pins the #4201
-// fix. [nats.Conn.Drain] only flips connection status and launches its
+// TestNATSBus_Close_BlocksUntilConnectionGenuinelyCloses pins the fix.
+// [nats.Conn.Drain] only flips connection status and launches its
 // own drain-completion work in a background goroutine, returning nil
 // immediately (nats.go@v1.52.0 nats.go:6182-6202 — its own godoc says
 // "Use the ClosedCB option to know when the connection has moved from
@@ -736,7 +948,7 @@ func TestNATSBus_Close_BlocksUntilConnectionGenuinelyCloses(t *testing.T) {
 }
 
 // TestNATSBus_Close_TimesOutWhenDrainNeverCompletes pins the bounded-wait
-// half of the #4201 fix: Close must not block forever when the
+// half of the fix: Close must not block forever when the
 // connection's configured drain timeout elapses before the connection
 // reaches CLOSED — it returns a timeout error instead of hanging, so a
 // stuck server can't wedge a service's shutdown path.
@@ -785,7 +997,7 @@ func TestNATSBus_Close_TimesOutWhenDrainNeverCompletes(t *testing.T) {
 	if !strings.Contains(err.Error(), "timed out") {
 		t.Errorf("Close error = %q, want it to mention timing out", err.Error())
 	}
-	// #4809: the connection reaches CLOSED whether the drain completed or
+	// the connection reaches CLOSED whether the drain completed or
 	// timed out, and Close used to race an equal-length timer against that
 	// transition — returning nil on a coin flip after a drain that had
 	// already cut the handler off. The error must now carry the client's
@@ -899,7 +1111,7 @@ func (e badEvent) OccurredAt() time.Time { return e.occurredAt }
 // TestNATSBus_HealthCheck_ConnectedReturnsNil pins the happy-path
 // contract: a connected NATSBus's HealthCheck Probe returns nil, and
 // the returned Check's Name matches the argument passed to HealthCheck.
-// Issue #547 — NATSCheck must be auto-wired by WireEventBusNATS so
+// NATSCheck must be auto-wired by WireEventBusNATS so
 // /readyz reports NATS health out of the box.
 func TestNATSBus_HealthCheck_ConnectedReturnsNil(t *testing.T) {
 	url, shutdown := startTestNATS(t)
@@ -982,7 +1194,7 @@ func TestNATSBus_HealthCheck_CancelledContextReturnsError(t *testing.T) {
 }
 
 // TestNATSBus_PanicingHandler_GorgineSurvivesAndSiblingsRun is the
-// regression backstop for issue #1015. Before the fix, a panicking
+// regression backstop for a panicking handler. Before the fix, a panicking
 // handler in makeMsgHandler caused the NATS subscription goroutine to
 // crash (the panic propagated to the NATS library) and skipped all
 // sibling handlers registered for the same event. After the fix:
@@ -1074,19 +1286,19 @@ func TestNATSBus_PanicingHandler_GorgineSurvivesAndSiblingsRun(t *testing.T) {
 func requiresHealthzCheck(_ healthzCheck) {}
 
 // plainSignerStub satisfies intersvcauth.Signer but does NOT implement
-// SignWithTenantID. Used to exercise the #1996 fallback-warn path in Publish.
+// SignWithTenantID. Used to exercise the fallback-warn path in Publish.
 type plainSignerStub struct{}
 
 func (plainSignerStub) Sign(_ context.Context, _, _ string) (string, error) {
 	return "stub-token", nil
 }
 
-// TestNewNATS_ValidationErrors_Issue1995 is the failing-first regression
-// test for issue #1995. NewNATS must return a clear configuration error
+// TestNewNATS_ValidationErrors is the failing-first regression
+// test for the configuration checks. NewNATS must return a clear configuration error
 // when IntersvcCaller is empty with a Signer, or IntersvcCallee is empty
 // with a Verifier — rather than silently allowing construction and failing
 // later with a misleading verification error per message.
-func TestNewNATS_ValidationErrors_Issue1995(t *testing.T) {
+func TestNewNATS_ValidationErrors(t *testing.T) {
 	url, shutdown := startTestNATS(t)
 	defer shutdown()
 
@@ -1152,12 +1364,12 @@ func TestNewNATS_ValidationErrors_Issue1995(t *testing.T) {
 	}
 }
 
-// TestNATSBus_Publish_PlainSigner_WarnsFallback_Issue1996 is the
-// failing-first regression test for issue #1996. When the IntersvcSigner
+// TestNATSBus_Publish_PlainSigner_WarnsFallback is the
+// failing-first regression test for the fallback warning. When the IntersvcSigner
 // does not implement SignWithTenantID, Publish must emit a WarnContext log
 // so operators know the tenant ID is silently dropped from the JWT rather
 // than quietly degrading.
-func TestNATSBus_Publish_PlainSigner_WarnsFallback_Issue1996(t *testing.T) {
+func TestNATSBus_Publish_PlainSigner_WarnsFallback(t *testing.T) {
 	url, shutdown := startTestNATS(t)
 	defer shutdown()
 
@@ -1209,7 +1421,7 @@ func TestNATSBus_HealthCheck_ImplementsHealthzCheckInterface(t *testing.T) {
 	requiresHealthzCheck(bus.HealthCheck("nats"))
 }
 
-// TestNATSBus_Close_DuringReconnectReportsDrainSkipped pins #4812: with
+// TestNATSBus_Close_DuringReconnectReportsDrainSkipped pins the drain-skipped case: with
 // the server gone and the client RECONNECTING, nothing can be drained —
 // the client's Drain() refuses with its bare ErrConnectionReconnecting
 // after closing. Close must classify that as ErrDrainSkipped, name the

@@ -94,7 +94,7 @@ func (r *Renderer) reqContext() context.Context {
 // requiredMarkerHTML returns the required-field marker appended inside a
 // control's label: an aria-hidden red asterisk for sighted users plus a
 // visually-hidden text equivalent for assistive technology that does not
-// honour aria-required (WCAG 3.3.2 advisory — #2671 / #2742).
+// honour aria-required (WCAG 3.3.2 advisory).
 //
 // The sr-only text is the one string this renderer AUTHORS rather than
 // receives, so it is the one string that has to be keyed here; the
@@ -150,7 +150,7 @@ func (r *Renderer) renderPage(w io.Writer, p view.Page) error {
 		// headHasViewport: when true, renderPageMeta skips its own viewport
 		// emission because Page.Head already contains one. Without this guard,
 		// a caller who sets both Meta!=nil and a viewport in Page.Head gets
-		// two <meta name="viewport"> tags — invalid HTML (Closes #2743).
+		// two <meta name="viewport"> tags — invalid HTML.
 		if err := r.renderPageMeta(w, *p.Meta, p.Title, pageHeadHasViewport(p.Head)); err != nil {
 			return err
 		}
@@ -162,7 +162,7 @@ func (r *Renderer) renderPage(w io.Writer, p view.Page) error {
 		// Generated chrome shells always set PageMeta so they are safe;
 		// hand-authored view.Page{} values without Meta are the risk. The
 		// head-scan guards against double-emission when the caller already
-		// wired a viewport via Page.Head. Closes #2685.
+		// wired a viewport via Page.Head.
 		if _, err := io.WriteString(w, `<meta name="viewport" content="width=device-width, initial-scale=1">`); err != nil {
 			return err
 		}
@@ -180,7 +180,7 @@ func (r *Renderer) renderPage(w io.Writer, p view.Page) error {
 }
 
 // pageHeadHasViewport reports whether any entry in Page.Head is a
-// view.Meta with Name="viewport". Used to guard the #2685 viewport
+// view.Meta with Name="viewport". Used to guard the viewport
 // fallback — if the caller already hand-declared a viewport meta we
 // must not emit a second one (first-tag-wins semantics in HTML parsers
 // means the double-emit would be harmless in practice, but it is still
@@ -299,7 +299,7 @@ func (r *Renderer) renderFragment(w io.Writer, f view.Fragment) error {
 	// Dedup an id key in Attrs against the typed ID field already emitted
 	// above so the wrapper never carries two id attributes (mirrors
 	// renderSection's dedup). Attrs is the escape hatch for aria-live on the
-	// htmx list-swap target and other IR-unmodeled attributes. Closes #3331.
+	// htmx list-swap target and other IR-unmodeled attributes.
 	fragAttrs := f.Attrs
 	if f.ID != "" {
 		fragAttrs = attrsWithoutTyped(fragAttrs, "id")
@@ -344,7 +344,7 @@ func (r *Renderer) renderSection(w io.Writer, s view.Section) error {
 	}
 	// Dedup Attrs against the typed fields already emitted above to
 	// prevent double-emission of id= / role= when the caller sets both
-	// the typed field and the same Attrs key. Closes #2963.
+	// the typed field and the same Attrs key.
 	sectionAttrs := s.Attrs
 	if s.ID != "" {
 		sectionAttrs = attrsWithoutTyped(sectionAttrs, "id")
@@ -386,7 +386,7 @@ func (r *Renderer) renderHeading(w io.Writer, h view.Heading) error {
 		return err
 	}
 	// Children wins when set; falls back to Text for backward-compat
-	// with pre-#427 callers that build plain-text headings.
+	// with older callers that build plain-text headings.
 	if len(h.Children) > 0 {
 		for _, c := range h.Children {
 			if err := r.render(w, c); err != nil {
@@ -453,7 +453,7 @@ func (r *Renderer) renderList(w io.Writer, l view.List) error {
 	if _, err := fmt.Fprintf(w, "<%s", tag); err != nil {
 		return err
 	}
-	// Co-emit the `entity-list` semantic hook (issue #1478) so the
+	// Co-emit the `entity-list` semantic hook so the
 	// no-build studio scaffold can style generated list markup. The
 	// hook leads; the caller's Class follows (List carries no Tier-2
 	// Tailwind default of its own — it is a structural <ul>/<ol>).
@@ -550,7 +550,6 @@ func (r *Renderer) renderTable(w io.Writer, t view.Table) error {
 	// Only emit <thead> when there are actual header columns. A zero-column
 	// table (degenerate input) must not emit <thead><tr></tr></thead> —
 	// an empty <tr> with no <th> cells is invalid per the HTML table model.
-	// Closes #2830.
 	if cols > 0 {
 		if _, err := io.WriteString(w, "<thead><tr>"); err != nil {
 			return err
@@ -619,7 +618,7 @@ func (r *Renderer) renderForm(w io.Writer, f view.Form) error {
 	if f.Action != "" {
 		// Route through safeHref: a javascript: form action executes
 		// when the user submits the form — same XSS vector as href
-		// (#824). The allow-list mirrors renderLink / renderImage.
+		// The allow-list mirrors renderLink / renderImage.
 		if err := writeAttr(w, "action", safeHref(f.Action)); err != nil {
 			return err
 		}
@@ -670,13 +669,13 @@ func (r *Renderer) renderForm(w io.Writer, f view.Form) error {
 	}
 	// Dedup Attrs against aria-label / aria-labelledby already emitted
 	// above to prevent double-emission when the caller sets both the
-	// typed field and the same Attrs key. Closes #2963.
+	// typed field and the same Attrs key.
 	// Also dedup hx-encoding when it was already emitted — either via
 	// the auto-inject path above (enctype=multipart + HTMXBehavior.Encoding=="")
 	// or via writeBehavior (HTMXBehavior.Encoding != "", emitted by
 	// writeHTMXAttrs). In both cases Attrs["hx-encoding"] must be dropped
 	// before writeExtraAttrs to prevent a duplicate attribute. Mirrors the
-	// attrsWithoutKey guard on Image.Srcset. Closes #2829.
+	// attrsWithoutKey guard on Image.Srcset.
 	formAttrs := f.Attrs
 	if f.AriaLabel != "" {
 		formAttrs = attrsWithoutTyped(formAttrs, "aria-label", "aria-labelledby")
@@ -785,7 +784,7 @@ func (r *Renderer) renderField(w io.Writer, f view.Field) error {
 		// FieldCheckbox emits checkbox-specific CSS (inline-block, fixed
 		// h-4 w-4 native widget, inline-flex row wrapper, non-block label
 		// span) — distinct from the text-input class string carried by the
-		// other Field kinds. Before #1485 this arm shared `defaultFieldInputClass`
+		// other Field kinds. Before that change this arm shared `defaultFieldInputClass`
 		// and `defaultFieldWrapperClass` with text inputs, which rendered
 		// the checkbox as a full-width bordered box stacked on top of the
 		// label.
@@ -798,7 +797,6 @@ func (r *Renderer) renderField(w io.Writer, f view.Field) error {
 		// Emit value="true" so the handler's `r.FormValue(field) == "true"` decode
 		// correctly reads a checked checkbox. Without this attribute the browser
 		// submits field=on (the HTML default), which the handler reads as false.
-		// Closes #1421.
 		if _, err := io.WriteString(w, ` value="true"`); err != nil {
 			return err
 		}
@@ -1088,7 +1086,7 @@ func (r *Renderer) renderField(w io.Writer, f view.Field) error {
 		// field arm. aria-required is intentionally omitted here because
 		// the HTML required attribute is already carried on each individual
 		// <input type="radio"> below (lines ~972-975), which is where
-		// assistive technology expects it for radio groups. Closes #2640.
+		// assistive technology expects it for radio groups.
 		if err := writeFieldRadioARIAAttrs(w, f); err != nil {
 			return err
 		}
@@ -1099,7 +1097,7 @@ func (r *Renderer) renderField(w io.Writer, f view.Field) error {
 			// requiredSuffix mirrors writeFieldLabelSpan: a red asterisk +
 			// sr-only text so sighted users see the required marker on
 			// FieldRadio the same way they do on every other field type.
-			// WCAG 3.3.2 advisory. Closes #2742.
+			// WCAG 3.3.2 advisory.
 			requiredSuffix := ""
 			if f.Required {
 				requiredSuffix = requiredMarkerHTML(r.reqContext())
@@ -1175,11 +1173,11 @@ func (r *Renderer) renderField(w io.Writer, f view.Field) error {
 		return err
 	}
 	// WCAG SC 1.3.5: emit autocomplete for semantic input types so browsers
-	// and assistive technology can pre-fill common contact data. Closes #1869.
+	// and assistive technology can pre-fill common contact data.
 	// FieldPassword defaults to "current-password" so password managers can
 	// distinguish a login form from a registration form (which should use
 	// "new-password"). Callers needing "new-password" can override via
-	// f.Attrs["autocomplete"]. Closes #2660.
+	// f.Attrs["autocomplete"].
 	switch f.Type {
 	case view.FieldEmail:
 		// Guard matches FieldPassword: skip the type-derived default when
@@ -1187,21 +1185,21 @@ func (r *Renderer) renderField(w io.Writer, f view.Field) error {
 		// Without the guard, writeExtraAttrs (below) emits Attrs["autocomplete"]
 		// AFTER this default, producing duplicate attributes; per the HTML5
 		// parser the FIRST duplicate wins, so the caller's override is silently
-		// dropped. Issue #2899.
+		// dropped.
 		if _, ok := f.Attrs["autocomplete"]; !ok {
 			if err := writeAttr(w, "autocomplete", "email"); err != nil {
 				return err
 			}
 		}
 	case view.FieldTel:
-		// Same guard as FieldEmail — see issue #2899.
+		// Same guard as FieldEmail.
 		if _, ok := f.Attrs["autocomplete"]; !ok {
 			if err := writeAttr(w, "autocomplete", "tel"); err != nil {
 				return err
 			}
 		}
 	case view.FieldUrl:
-		// Same guard as FieldEmail — see issue #2899.
+		// Same guard as FieldEmail.
 		if _, ok := f.Attrs["autocomplete"]; !ok {
 			if err := writeAttr(w, "autocomplete", "url"); err != nil {
 				return err
@@ -1273,7 +1271,7 @@ func (r *Renderer) renderField(w io.Writer, f view.Field) error {
 
 // writeFieldErrors emits the server-side validation feedback list
 // under the field input. Empty Errors is a no-op (back-compat with
-// pre-#447 callers). Each entry renders as `<li>{message}</li>` with
+// older callers). Each entry renders as `<li>{message}</li>` with
 // the message HTML-escaped; the wrapping `<ul>` carries the Tier-2
 // default class (red text + bullet list) plus the legacy
 // `field-errors` hook so existing consumer CSS selectors keep
@@ -1326,7 +1324,7 @@ func writeFieldErrors(w io.Writer, name string, errs []string) error {
 // individual <input type="radio"> inside the group, which is where
 // assistive technology (and the HTML5 constraint-validation API) expects
 // it. Emitting aria-required="true" on the <fieldset> is redundant and
-// could confuse AT that would announce "required" twice. Closes #2640.
+// could confuse AT that would announce "required" twice.
 func writeFieldRadioARIAAttrs(w io.Writer, f view.Field) error {
 	if len(f.Errors) > 0 {
 		if _, err := io.WriteString(w, ` aria-invalid="true"`); err != nil {
@@ -1384,7 +1382,7 @@ func writeFieldLabelSpan(ctx context.Context, w io.Writer, f view.Field) error {
 	// aloud (they already hear "required" via the aria-required attribute
 	// on the input). A sr-only sibling announces the semantic meaning
 	// in plain text for AT that do not honour aria-required on inputs.
-	// WCAG 3.3.2 advisory. Closes #2671. RequiredMarker requests the same
+	// WCAG 3.3.2 advisory. RequiredMarker requests the same
 	// visual marker WITHOUT the input carrying the `required` attribute (the
 	// marker-only half — see view.Field.RequiredMarker), so a control that is
 	// display:none without JS shows the asterisk without a "not focusable"
@@ -1423,7 +1421,7 @@ func writeFieldLabelSpan(ctx context.Context, w io.Writer, f view.Field) error {
 // instead of stacking under it. Honors LabelClass / LabelHidden the
 // same way the generic helper does. Appends the required marker when
 // f.Required is true, matching every other field type (WCAG 3.3.2
-// advisory). Closes #1485 and #2742.
+// advisory).
 func writeFieldCheckboxLabelSpan(ctx context.Context, w io.Writer, f view.Field) error {
 	// requiredSuffix mirrors writeFieldLabelSpan so that FieldCheckbox
 	// emits the same visual required marker as all other field types.
@@ -1487,7 +1485,7 @@ func writeFieldTextValidation(w io.Writer, f view.Field) error {
 // The helper text is HTML-escaped and wrapped in a <p> element with
 // the Tier-2 default class (muted small text, "mt-1 text-xs
 // text-zinc-500"). An empty HelperText is a no-op (back-compat with
-// all pre-#2137 callers that don't set it).
+// all older callers that don't set it).
 func writeFieldHelperText(w io.Writer, f view.Field) error {
 	if f.HelperText == "" {
 		return nil
@@ -1563,8 +1561,8 @@ func (r *Renderer) renderButton(w io.Writer, b view.Button) error {
 		return err
 	}
 	// Children wins when set; falls back to Label for backward-compat
-	// with pre-#427 callers that build plain-text buttons. Mirrors
-	// Link.Children precedence (#401).
+	// with older callers that build plain-text buttons. Mirrors
+	// Link.Children precedence.
 	if len(b.Children) > 0 {
 		for _, c := range b.Children {
 			if err := r.render(w, c); err != nil {
@@ -1585,7 +1583,7 @@ func (r *Renderer) renderLink(w io.Writer, l view.Link) error {
 		return err
 	}
 	if l.Href != "" {
-		// Issue #824: sanitise the href through the protocol allow-list before
+		// sanitise the href through the protocol allow-list before
 		// emitting it. safeHref neutralises javascript:/data:/vbscript: schemes
 		// to "#"; all other values (https, http, mailto, tel, relative paths,
 		// anchors, unknown deep-link schemes) pass through unchanged. writeAttr
@@ -1594,7 +1592,7 @@ func (r *Renderer) renderLink(w io.Writer, l view.Link) error {
 			return err
 		}
 	}
-	// Issue #625: no auto-injection of Tier-2 defaults for Link.
+	// no auto-injection of Tier-2 defaults for Link.
 	// Callers opt in via view.LinkClass() when they want the canonical
 	// inline-anchor styling. Bare <a> renders without a class attribute.
 	if l.Class != "" {
@@ -1610,7 +1608,7 @@ func (r *Renderer) renderLink(w io.Writer, l view.Link) error {
 			return err
 		}
 	}
-	// Dedup Attrs against aria-label already emitted above. Closes #2963.
+	// Dedup Attrs against aria-label already emitted above.
 	linkAttrs := l.Attrs
 	if l.AriaLabel != "" {
 		linkAttrs = attrsWithoutTyped(linkAttrs, "aria-label")
@@ -1622,7 +1620,7 @@ func (r *Renderer) renderLink(w io.Writer, l view.Link) error {
 		return err
 	}
 	// Children wins when set; falls back to Label for backward-compat
-	// with pre-#401 callers that build plain-text links.
+	// with older callers that build plain-text links.
 	if len(l.Children) > 0 {
 		for _, c := range l.Children {
 			if err := r.render(w, c); err != nil {
@@ -1643,8 +1641,8 @@ func (r *Renderer) renderStylesheet(w io.Writer, s view.Stylesheet) error {
 		return err
 	}
 	if s.Href != "" {
-		// #1083: route Stylesheet.Href through the same protocol allow-list
-		// as Link.Href (#824) / Image.Src (#940). javascript:/data:/vbscript:
+		// route Stylesheet.Href through the same protocol allow-list
+		// as Link.Href / Image.Src. javascript:/data:/vbscript:
 		// are neutralised to "#" — defence-in-depth (a data: stylesheet href
 		// is not fetched-as-resource by modern browsers, but the chokepoint
 		// policy must apply consistently to every URL-bearing attribute).
@@ -1681,7 +1679,7 @@ func (r *Renderer) renderStylesheet(w io.Writer, s view.Stylesheet) error {
 //   - U+002F SOLIDUS '/'
 //
 // A plain strings.Contains(body, "</script>") misses the whitespace and solidus
-// forms ("#2744"). The caller must pass a lowercased copy of the body so that
+// forms. The caller must pass a lowercased copy of the body so that
 // mixed-case end-tags (</SCRIPT >, </Script\t>, etc.) are also caught.
 func scriptEndTagOpen(lowered string) bool {
 	const needle = "</script"
@@ -1710,7 +1708,7 @@ func (r *Renderer) renderScript(w io.Writer, s view.Script) error {
 	if s.Src != "" && s.Body != "" {
 		return fmt.Errorf("%w: Script with both Src and Body — pick one", view.ErrUnsupportedNode)
 	}
-	// #2189 / #2744: the HTML5 RAWTEXT tokenizer closes a <script> element on
+	// the HTML5 RAWTEXT tokenizer closes a <script> element on
 	// ANY case variant of the end tag (</SCRIPT>, </Script>, etc.) AND on
 	// whitespace-separated forms like </script > or </script\t> — the HTML5
 	// end-tag-open rule matches </script followed by any ASCII whitespace, '/',
@@ -1726,10 +1724,10 @@ func (r *Renderer) renderScript(w io.Writer, s view.Script) error {
 		return err
 	}
 	if s.Src != "" {
-		// #1083: route Script.Src through the protocol allow-list. data:
+		// route Script.Src through the protocol allow-list. data:
 		// script-src *is* executed in some configurations / older engines,
 		// so neutralising javascript:/data:/vbscript: here is a genuine
-		// defence-in-depth XSS guard, consistent with #824/#940.
+		// defence-in-depth XSS guard, consistent with the href policy.
 		if err := writeAttr(w, "src", safeHref(s.Src)); err != nil {
 			return err
 		}
@@ -1821,12 +1819,12 @@ func (r *Renderer) renderAlert(w io.Writer, a view.Alert) error {
 		return fmt.Errorf("%w: alert level %q", view.ErrUnsupportedNode, a.Level)
 	}
 	// Class composition: the `alert alert-<level>` semantic hooks lead
-	// (issue #1478), followed by the Tier-2 default, which is structure
+	// followed by the Tier-2 default, which is structure
 	// only (radius, border width, padding, text size). The level's colour
 	// comes from the UI kit's stylesheet keyed on those hooks — the chrome
 	// fence's .alert-<level> rules on the --tone-* tokens, studio's
 	// admin.css — because an inline colour utility would beat either one
-	// (#4961). `role="alert"` is the load-bearing accessibility signal —
+	// `role="alert"` is the load-bearing accessibility signal —
 	// surface every level as an alert landmark.
 	cls := semanticClassAlert + " alert-" + string(a.Level) + " " + defaultAlertClass(a.Level)
 	_, err := fmt.Fprintf(w,
@@ -1906,7 +1904,7 @@ func (r *Renderer) renderSelect(w io.Writer, s view.Select) error {
 	// Multiple must be emitted before class/aria so the attribute order is
 	// stable and matches the view.Field FieldSelect path. Without `multiple`
 	// the browser enforces single-selection regardless of how many <option>s
-	// carry `selected` — SelectedValues is silently inoperative (#2282).
+	// carry `selected` — SelectedValues is silently inoperative.
 	if s.Multiple {
 		if _, err := io.WriteString(w, " multiple"); err != nil {
 			return err
@@ -1918,7 +1916,7 @@ func (r *Renderer) renderSelect(w io.Writer, s view.Select) error {
 		}
 	}
 	// AriaLabel wins over AriaLabelledBy when both are set — mirrors
-	// the precedence in Form / FilterBar (WCAG 4.1.2; closes #1166).
+	// the precedence in Form / FilterBar (WCAG 4.1.2).
 	if s.AriaLabel != "" {
 		if err := writeAttr(w, "aria-label", s.AriaLabel); err != nil {
 			return err
@@ -1963,13 +1961,13 @@ func (r *Renderer) renderModal(w io.Writer, m view.Modal) error {
 		// <script> below calls dialog.showModal() so the browser promotes
 		// the element to the top layer with native focus-trap, backdrop,
 		// and ESC dismiss. The data-open attribute is the selector the
-		// script uses; it also serves as a CSS hook. Closes #2664.
+		// script uses; it also serves as a CSS hook.
 		if _, err := io.WriteString(w, ` data-open="true"`); err != nil {
 			return err
 		}
 	}
 	// AriaLabel wins over AriaLabelledBy when both are set — mirrors
-	// the precedence in Form / Select / FilterBar (WCAG 4.1.2; closes #2669).
+	// the precedence in Form / Select / FilterBar (WCAG 4.1.2).
 	if m.AriaLabel != "" {
 		if err := writeAttr(w, "aria-label", m.AriaLabel); err != nil {
 			return err
@@ -1984,14 +1982,14 @@ func (r *Renderer) renderModal(w io.Writer, m view.Modal) error {
 	// modern AT relies on the native dialog role, but the attribute costs
 	// nothing and prevents background-content bleed on legacy screen
 	// readers. Always emitted, not gated on Open, since a closed dialog
-	// still carries its ARIA role. Closes #2800.
+	// still carries its ARIA role.
 	if _, err := io.WriteString(w, ` aria-modal="true"`); err != nil {
 		return err
 	}
 	// Attrs escape hatch: Alpine @click.outside, data-controller, etc.
 	// Keys collision-checked: aria-label, aria-labelledby, id, and class
 	// are already emitted as typed fields above; drop them from Attrs so
-	// they don't double-emit. Closes #2745.
+	// they don't double-emit.
 	modalAttrs := attrsWithoutKey(attrsWithoutKey(attrsWithoutKey(attrsWithoutKey(
 		m.Attrs, "aria-label"), "aria-labelledby"), "id"), "class")
 	if err := writeExtraAttrs(w, modalAttrs); err != nil {
@@ -2059,12 +2057,12 @@ func (r *Renderer) renderImage(w io.Writer, img view.Image) error {
 		return err
 	}
 	if img.Src != "" {
-		// Issue #940: sanitise the src through the same protocol allow-list
-		// used for Link.Href (#824). safeHref neutralises javascript:/data:/
+		// sanitise the src through the same protocol allow-list
+		// used for Link.Href. safeHref neutralises javascript:/data:/
 		// vbscript: schemes to "#"; all other values (https, http, relative
 		// paths, data:image/* are blocked by the shared policy — data: as a
 		// whole is blocked to prevent data:text/html or data:text/javascript
-		// payloads; the policy mirrors #824's decision for href) pass through
+		// payloads; the policy mirrors the href decision) pass through
 		// unchanged. writeAttr then HTML-escapes the value.
 		if err := writeAttr(w, "src", safeHref(img.Src)); err != nil {
 			return err
@@ -2099,12 +2097,12 @@ func (r *Renderer) renderImage(w io.Writer, img view.Image) error {
 	// Srcset: typed field wins. If Srcset is set, emit `srcset="..."`
 	// directly and drop any Attrs["srcset"] entry so the attribute
 	// isn't double-emitted. If Srcset is empty, fall through to the
-	// Attrs map (back-compat — pre-#451 callers wired srcset via
+	// Attrs map (back-compat — older callers wired srcset via
 	// Attrs["srcset"]).
 	srcsetAttrs := img.Attrs
 	if img.Srcset != "" {
 		// safeSrcset sanitises each comma-separated URL candidate through the
-		// same safeHref allow-list as Image.Src (#940) so that a
+		// same safeHref allow-list as Image.Src so that a
 		// javascript:/data:/vbscript: URL injected into any srcset candidate
 		// is neutralised to "#" before reaching the browser.
 		if err := writeAttr(w, "srcset", safeSrcset(img.Srcset)); err != nil {
@@ -2132,7 +2130,7 @@ func (r *Renderer) renderAvatar(w io.Writer, a view.Avatar) error {
 		if err := writeAttr(w, "class", class); err != nil {
 			return err
 		}
-		// #1084: Avatar.ImageURL is a sibling <img src> sink the #940 fix
+		// Avatar.ImageURL is a sibling <img src> sink the earlier fix
 		// missed. Route it through the same safeHref chokepoint as
 		// Image.Src — a user-profile-photo URL is a common stored,
 		// attacker-influenceable value.
@@ -2148,14 +2146,13 @@ func (r *Renderer) renderAvatar(w io.Writer, a view.Avatar) error {
 	// Initials variant: <div role="img" aria-label="..." class="rounded-full ...">{Initials}</div>
 	// role="img" + aria-label expose the avatar as a labelled image to
 	// AT — without it, screen readers announce the initials as plain
-	// text with no semantic context. Closes #1917.
+	// text with no semantic context.
 	//
 	// Empty-initials guard: Avatar{Initials:"",ImageURL:""} would emit
 	// role="img" aria-label="" — an explicitly empty accessible name that
 	// WCAG 1.1.1 prohibits on non-decorative role=img elements. When no
 	// initials are supplied, use aria-hidden="true" to mark the element
 	// as decorative (presentational fallback / anonymous user icon).
-	// Closes #2799.
 	class := "rounded-full inline-flex items-center justify-center w-10 h-10 bg-gray-300 text-gray-700 font-semibold"
 	if a.Class != "" {
 		class = class + " " + a.Class
@@ -2213,9 +2210,8 @@ func (r *Renderer) renderAccordion(w io.Writer, a view.Accordion) error {
 	// Attrs["id"] when the caller gave the outer <div> an id, otherwise
 	// fall back to Attrs["data-group"] (explicit opt-in), otherwise a
 	// deterministic per-instance content hash (accordionGroupName).
-	// Closes #2702, #5465.
 	//
-	// #2962: when 2+ items have OpenByDefault=true the shared name= attr
+	// when 2+ items have OpenByDefault=true the shared name= attr
 	// causes the browser to close all-but-last at parse time, silently
 	// breaking the per-item contract. Suppress name= when the caller has
 	// signalled independent multi-open by marking ≥2 items open. In that
@@ -2272,7 +2268,7 @@ func (r *Renderer) renderAccordion(w io.Writer, a view.Accordion) error {
 // The fallback MUST differ between accordions: <details> elements sharing a
 // name form ONE exclusive group page-wide, so a constant "accordion" (or a
 // shared class token such as "faq") made opening an item in one FAQ close
-// the open item in another (#5465). A content hash is byte-stable across
+// the open item in another. A content hash is byte-stable across
 // renders (a counter would not be) and differs for any two accordions whose
 // class or item titles differ. Two accordions with identical class AND
 // identical titles still collide; give those distinct Attrs["id"] values.
@@ -2303,7 +2299,7 @@ func accordionGroupName(a view.Accordion) string {
 // is used instead. This mirrors filterbar.writeSelectOptions (L438-447)
 // and prevents a non-multiple <select> from emitting multiple <option
 // selected> attributes — technically-invalid HTML that browsers resolve
-// by keeping only the last selected option. Closes #2883.
+// by keeping only the last selected option.
 func writeSelectOptions(w io.Writer, opts []view.SelectOption, selected string, selectedAll []string, multiple bool) error {
 	// Build a lookup set from selectedAll only when the select is
 	// configured as multi-select (multiple=true). When multiple=false,
@@ -2344,7 +2340,7 @@ func writeSelectOptions(w io.Writer, opts []view.SelectOption, selected string, 
 // composeClass merges a typed Class field with any "class" entry in an
 // Attrs escape-hatch map. Class wins the leading position; Attrs["class"]
 // follows after a single-space separator. Empty inputs short-circuit so
-// pre-#449 callers (Class == "" and no Attrs["class"]) get byte-stable
+// older callers (Class == "" and no Attrs["class"]) get byte-stable
 // output (no `class=""`). Used by renderButton to keep the typed field
 // composable with the existing escape hatch.
 func composeClass(class string, attrs map[string]string) string {
@@ -2401,7 +2397,7 @@ func attrsWithoutKey(attrs map[string]string, key string) map[string]string {
 // keys argument only lists keys that are ACTUALLY set on the typed
 // node — callers pass only the non-empty typed keys. This prevents
 // invalid HTML5 when a caller sets both a typed field (e.g. s.Role)
-// and the same Attrs key (e.g. Attrs["role"]). Closes #2963.
+// and the same Attrs key (e.g. Attrs["role"]).
 func attrsWithoutTyped(attrs map[string]string, keys ...string) map[string]string {
 	// Compute the subset of keys that are present in attrs.
 	for _, k := range keys {
@@ -2412,12 +2408,11 @@ func attrsWithoutTyped(attrs map[string]string, keys ...string) map[string]strin
 
 // writeExtraAttrs emits each map entry as ` key="value"` in
 // alphabetical key order. Values are HTML-escaped for the double-quoted
-// attribute context. Keys are validated through safeAttrName (issue
-// #1082): any key that is not a syntactically valid attribute name —
-// e.g. a hostile `onclick="alert(1)" data-x` that would break out of
-// name-position into a live event handler — is silently dropped rather
-// than emitted. Stable key order keeps fixture output byte-stable across
-// runs (Go map iteration is randomized).
+// attribute context. Keys are validated through safeAttrName: any key
+// that is not a syntactically valid attribute name — e.g. a hostile
+// `onclick="alert(1)" data-x` that would break out of name-position into a live
+// event handler — is silently dropped rather than emitted. Stable key order keeps
+// fixture output byte-stable across runs (Go map iteration is randomized).
 //
 // Used as the Alpine / data-attribute / aria-attribute escape hatch on
 // Button.Attrs, Section.Attrs, FilterBar.Attrs, Link.Attrs, etc. Empty /
@@ -2432,13 +2427,13 @@ func writeExtraAttrs(w io.Writer, attrs map[string]string) error {
 	}
 	sort.Strings(keys)
 	for _, k := range keys {
-		// #1082: reject attribute-name breakout. writeAttr escapes the
+		// reject attribute-name breakout. writeAttr escapes the
 		// value but writes the name verbatim; a key carrying a quote,
 		// `=`, or whitespace would inject a live attribute. Drop it.
 		if !safeAttrName(k) {
 			continue
 		}
-		// #3095: URL-bearing attribute names (href, src, action) must have
+		// URL-bearing attribute names (href, src, action) must have
 		// their values routed through safeHref to block javascript:/data:/
 		// vbscript: scheme injection, consistent with the chokepoint policy
 		// applied to Link.Href, Image.Src, Form.Action, Stylesheet.Href, etc.
@@ -2449,7 +2444,7 @@ func writeExtraAttrs(w io.Writer, attrs map[string]string) error {
 		// portion or miss the URL-per-candidate structure. The correct sanitiser
 		// is safeSrcset, which tokenises the list and runs each candidate's URL
 		// through safeHref. This closes the back-compat bypass described in issue
-		// #3182: when Image.Srcset is empty the renderer falls through to
+		// when Image.Srcset is empty the renderer falls through to
 		// writeExtraAttrs, leaving Attrs["srcset"] unsanitised; a tab-obfuscated
 		// candidate "java\tscript:alert(1) 1x" rendered verbatim.
 		val := attrs[k]
@@ -2459,18 +2454,18 @@ func writeExtraAttrs(w io.Writer, attrs map[string]string) error {
 		} else if isURLBearingAttrName(k) {
 			val = safeHref(val)
 		} else if isHTMXJSValSinkAttrName(k) {
-			// #3221: hx-vals / hx-headers with a "js:" prefix are evaluated
+			// hx-vals / hx-headers with a "js:" prefix are evaluated
 			// as JavaScript by htmx — neutralise to a safe empty object.
 			val = sanitiseHTMXJSValSinkValue(val)
 		} else if isHTMXRequestAttrName(k) {
-			// #3226: hx-request with a "js:" prefix is evaluated as JavaScript
+			// hx-request with a "js:" prefix is evaluated as JavaScript
 			// by htmx (the request-config object). Same "js:" convention as
 			// hx-vals — route through the same sanitiser (a plain JSON config
 			// value passes through unchanged). hx-vars needs no branch here: it
-			// has no safe value and is dropped by safeAttrName (#3226).
+			// has no safe value and is dropped by safeAttrName.
 			val = sanitiseHTMXJSValSinkValue(val)
 		} else if isHTMXTriggerAttrName(k) {
-			// #3221: hx-trigger "[jsFilter]" expressions are evaluated as
+			// hx-trigger "[jsFilter]" expressions are evaluated as
 			// JavaScript by htmx — strip the bracketed filter.
 			val = sanitiseHTMXTriggerValue(val)
 		}
@@ -2527,7 +2522,7 @@ func writeBehavior(w io.Writer, b view.Behavior) error {
 //
 // URL-bearing fields (Get/Post/Put/Delete/PushURL) are routed through
 // safeHref, consistent with the chokepoint policy applied to Form.Action,
-// Link.Href, Image.Src, etc. (#2836). hx-get/post/put/delete values are
+// Link.Href, Image.Src, etc.. hx-get/post/put/delete values are
 // used as XHR endpoints and hx-push-url feeds history.pushState — neither
 // executes javascript: natively, but applying the same allow-list keeps
 // the security posture consistent and defends against future browser
@@ -2560,7 +2555,7 @@ func writeHTMXAttrs(w io.Writer, a view.HTMXBehavior) error {
 	pairs := []struct{ name, value string }{
 		{"hx-target", a.Target},
 		{"hx-swap", a.Swap},
-		// #3251: Trigger is a JS-eval sink on the typed path too — htmx
+		// Trigger is a JS-eval sink on the typed path too — htmx
 		// evaluates a "[jsExpr]" bracket filter as JavaScript. The Attrs-map
 		// path already strips it (writeExtraAttrs); apply the same sanitiser
 		// here so the typed HTMXBehavior.Trigger field cannot bypass it. A
@@ -2581,7 +2576,7 @@ func writeHTMXAttrs(w io.Writer, a view.HTMXBehavior) error {
 	}
 	pairs2 := []struct{ name, value string }{
 		{"hx-confirm", a.Confirm},
-		// #3251: Vals is a JS-eval sink on the typed path too — htmx evaluates
+		// Vals is a JS-eval sink on the typed path too — htmx evaluates
 		// a "js:" / "javascript:"-prefixed value as JavaScript. The Attrs-map
 		// path already neutralises it; apply the same sanitiser here so the
 		// typed HTMXBehavior.Vals field cannot bypass it. A plain JSON value
@@ -2608,7 +2603,7 @@ func writeHTMXAttrs(w io.Writer, a view.HTMXBehavior) error {
 		}
 	}
 	// On emits hx-on:<event>="<value>" for each framework-authored event
-	// handler (issue #3197). Keys are sorted for byte-stable output.
+	// handler. Keys are sorted for byte-stable output.
 	// Values are HTML-escaped by writeAttr; the result is still
 	// evaluated as JavaScript by htmx so callers must only assign
 	// trusted author-controlled strings (see HTMXBehavior.On godoc).
@@ -2678,7 +2673,7 @@ func (r *Renderer) renderIcon(w io.Writer, i view.Icon) error {
 	// Icon SVGs are decorative glyphs — the surrounding button/link
 	// carries the accessible name. aria-hidden="true" hides the raw
 	// SVG markup from screen readers so AT does not announce "svg"
-	// or redundant path descriptions. Closes #1916.
+	// or redundant path descriptions.
 	if _, err := io.WriteString(w, ` aria-hidden="true"`); err != nil {
 		return err
 	}
@@ -2708,20 +2703,20 @@ func (r *Renderer) renderIcon(w io.Writer, i view.Icon) error {
 //
 // Canonical and og:url are held to the same absolute-URL-or-suppress
 // contract as [github.com/inxpired/hexago-runtime/seo.CanonicalLink]
-// and [github.com/inxpired/hexago-runtime/seo.OGMetaWithURL] (#3436,
-// #3338): a non-absolute value (relative path, protocol-relative URL, or
+// and [github.com/inxpired/hexago-runtime/seo.OGMetaWithURL].
+// A non-absolute value (relative path, protocol-relative URL, or
 // anything a browser would resolve against the fetched page) suppresses
 // the tag entirely, and a dangerous scheme (javascript:/data:/vbscript:)
 // also suppresses the tag rather than emitting the misleading "#"
 // placeholder href/content. This chokepoint previously diverged from
-// seo's hardened helpers (issue #3934).
+// seo's hardened helpers.
 //
 // pageTitle is the fallback for og:title when Meta.Title is empty.
 //
 // skipViewport suppresses the viewport meta when the caller has already
 // hand-declared one in Page.Head — without this guard a page with both
 // Meta!=nil and a Head viewport would emit two <meta name="viewport">
-// (invalid HTML; Closes #2743).
+// (invalid HTML).
 func (r *Renderer) renderPageMeta(w io.Writer, m view.PageMeta, pageTitle string, skipViewport bool) error {
 	if !skipViewport {
 		// viewport — emitted when PageMeta is set and Page.Head does NOT
@@ -2754,7 +2749,7 @@ func (r *Renderer) renderPageMeta(w io.Writer, m view.PageMeta, pageTitle string
 		// og:description — Facebook, LinkedIn, Discord and WhatsApp
 		// crawlers read property=og:description for social preview text.
 		// Emit it alongside name=description so both paths are covered.
-		// Mirrors the seo.OGMeta behaviour. Closes #2656.
+		// Mirrors the seo.OGMeta behaviour.
 		if _, err := io.WriteString(w, `<meta property="og:description"`); err != nil {
 			return err
 		}
@@ -2766,20 +2761,19 @@ func (r *Renderer) renderPageMeta(w io.Writer, m view.PageMeta, pageTitle string
 		}
 	}
 	// Canonical must be absolute (scheme + host) — mirrors
-	// seo.CanonicalLink's enforced contract (#3436): a relative canonical
+	// seo.CanonicalLink's enforced contract: a relative canonical
 	// ("/blog/post") is invalid per Google's canonical-URL spec and each
 	// crawler re-anchors it to whatever URL it happened to fetch, the
 	// exact ambiguity a canonical exists to remove. A non-absolute value
-	// suppresses the tag entirely rather than emitting invalid markup
-	// (issue #3934).
+	// suppresses the tag entirely rather than emitting invalid markup.
 	if m.Canonical != "" && isAbsoluteURL(m.Canonical) {
 		// Route through safeHref: a javascript: canonical href would
 		// execute in browsers that follow <link rel="canonical"> as a
-		// navigation target. Same allow-list as href (#824) / src (#940).
+		// navigation target. Same allow-list as href / src.
 		// When the scheme is dangerous, safeHref returns the "#"
 		// placeholder — suppress the whole tag rather than emit it, same
 		// as seo.CanonicalLink: a "#" canonical misleads crawlers more
-		// than no canonical at all (#3934).
+		// than no canonical at all.
 		if safe := safeHref(m.Canonical); safe != urlsafe.Placeholder {
 			if _, err := io.WriteString(w, `<link rel="canonical"`); err != nil {
 				return err
@@ -2809,12 +2803,12 @@ func (r *Renderer) renderPageMeta(w io.Writer, m view.PageMeta, pageTitle string
 		return err
 	}
 	// og:url must be absolute (scheme + host) — mirrors
-	// seo.OGMetaWithURL's enforced contract (#3338): a relative og:url is
+	// seo.OGMetaWithURL's enforced contract: a relative og:url is
 	// resolved by each social scraper against whatever URL it happened to
 	// fetch. A non-absolute value suppresses the tag entirely rather than
-	// emitting invalid markup (issue #3934).
+	// emitting invalid markup.
 	if m.OGURL != "" && isAbsoluteURL(m.OGURL) {
-		// Route through safeHref: same allow-list as Canonical (#2289). A
+		// Route through safeHref: same allow-list as Canonical. A
 		// javascript:/data: og:url does not execute in browsers today, but
 		// scrapers/bots reading og:url as a navigation target are an
 		// open-redirect/phishing surface. Consistent with the renderer's
@@ -2822,7 +2816,7 @@ func (r *Renderer) renderPageMeta(w io.Writer, m view.PageMeta, pageTitle string
 		// When the scheme is dangerous, safeHref returns the "#"
 		// placeholder — suppress the whole tag rather than emit it, same
 		// as seo.OGMetaWithURL: a "#" og:url misleads scrapers more than
-		// no og:url at all (#3934).
+		// no og:url at all.
 		if safe := safeHref(m.OGURL); safe != urlsafe.Placeholder {
 			if _, err := io.WriteString(w, `<meta property="og:url"`); err != nil {
 				return err
@@ -2839,7 +2833,7 @@ func (r *Renderer) renderPageMeta(w io.Writer, m view.PageMeta, pageTitle string
 		if _, err := io.WriteString(w, `<meta property="og:image"`); err != nil {
 			return err
 		}
-		// Route through safeHref (#2289): same reasoning as OGURL above.
+		// Route through safeHref: same reasoning as OGURL above.
 		// javascript:/data: image URLs are inert in browsers but violate
 		// the renderer's own sanitization policy and feed phishing for
 		// scrapers treating og:image as a fetch/display target.
@@ -2902,7 +2896,7 @@ func (r *Renderer) renderPageMeta(w io.Writer, m view.PageMeta, pageTitle string
 		if _, err := io.WriteString(w, `<meta name="twitter:image"`); err != nil {
 			return err
 		}
-		// Route through safeHref (#2289): twitter:image mirrors og:image and
+		// Route through safeHref: twitter:image mirrors og:image and
 		// must receive the same scheme-validation treatment.
 		if err := writeAttr(w, "content", safeHref(m.OGImage)); err != nil {
 			return err

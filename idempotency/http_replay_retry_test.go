@@ -1,6 +1,6 @@
 package idempotency_test
 
-// http_replay_retry_test.go — the exact #5430 failure scenario end to
+// http_replay_retry_test.go — the exact replay failure scenario end to
 // end, on HTTP and on gRPC: a POST carrying an Idempotency-Key commits on the server, the
 // response is lost on the wire, and resilience.HTTPTransport retries with
 // the same key (its documented opt-in for retrying a non-idempotent
@@ -40,7 +40,7 @@ func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { retu
 // authAsAlice stands in for the application's auth middleware wrapped
 // OUTSIDE HTTPMiddleware (around the whole mux): it stamps the
 // authenticated user, which scopes and binds the idempotency record
-// (#5559). Replay only ever answers the principal the record is bound to.
+// Replay only ever answers the principal the record is bound to.
 func authAsAlice(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		next.ServeHTTP(w, r.WithContext(authn.WithUserID(r.Context(), "alice")))
@@ -150,7 +150,7 @@ func TestGRPCUnaryClient_LostResponseRetryGetsReplayedReply(t *testing.T) {
 	}
 	// The documented client chain: the idempotency interceptor outermost,
 	// forwarding the key and — with WithUserScopeKey — the end-user scope
-	// token that binds the server's record to alice (#5559), then
+	// token that binds the server's record to alice, then
 	// resilience retrying the keyed call.
 	conn, err := grpc.NewClient("passthrough:///bufconn",
 		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return lis.DialContext(ctx) }),

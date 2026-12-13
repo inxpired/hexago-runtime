@@ -1,6 +1,6 @@
 package htmltmpl_test
 
-// Regression tests for the Option A primitives landed in #394:
+// Regression tests for the Option A primitives:
 //
 //   - Canvas, SVG, Select / SelectOption — new node types.
 //   - Field.Type expansion — FieldDate / FieldMonth / FieldFile / FieldSelect.
@@ -774,8 +774,8 @@ func TestTableHeaderNodes_OverridesColumns(t *testing.T) {
 		t.Fatalf("render: %v", err)
 	}
 	got := buf.String()
-	// Issue #625: bare Link renders without a class attribute.
-	// #1016: every <th> carries scope="col" for WCAG 1.3.1 header
+	// bare Link renders without a class attribute.
+	// every <th> carries scope="col" for WCAG 1.3.1 header
 	// association.
 	wantFirst := `<th scope="col"><a href="/x?sort=name">Name ↑</a></th>`
 	wantSecond := `<th scope="col"><a href="/x?sort=date">Date ↕</a></th>`
@@ -1288,7 +1288,7 @@ func TestDashboardPageEndToEnd(t *testing.T) {
 }
 
 // -----------------------------------------------------------------------------
-// Button.Class — typed class field with Attrs["class"] composition (#449)
+// Button.Class — typed class field with Attrs["class"] composition
 // -----------------------------------------------------------------------------
 
 func TestButtonClassEmitsClassAttribute(t *testing.T) {
@@ -1316,7 +1316,7 @@ func TestButtonClassConcatenatesWithAttrsClass(t *testing.T) {
 	// renderer emits a single `class="..."` attribute concatenating
 	// Class first, then Attrs["class"], with a single-space separator.
 	// Keeps the typed field composable with the escape hatch (per the
-	// Button godoc and issue #449).
+	// Button godoc).
 	var buf bytes.Buffer
 	if err := renderFragmentVia(t, &buf, view.Button{
 		Label: "Save",
@@ -1342,7 +1342,7 @@ func TestButtonClassConcatenatesWithAttrsClass(t *testing.T) {
 }
 
 func TestButtonAttrsClassOnlyStillEmits(t *testing.T) {
-	// Property: pre-#449 callers that style buttons via Attrs["class"]
+	// Property: older callers that style buttons via Attrs["class"]
 	// alone (with empty Class) keep working — the renderer absorbs the
 	// Attrs["class"] entry into the single `class="..."` attribute.
 	// Pins the back-compat path so existing escape-hatch call sites

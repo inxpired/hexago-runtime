@@ -9,7 +9,7 @@ import (
 )
 
 // TestInMemoryTracing_IgnoresEnvSampler pins that both recording helpers give
-// recording spans whatever OTEL_TRACES_SAMPLER the environment holds (#5925).
+// recording spans whatever OTEL_TRACES_SAMPLER the environment holds.
 func TestInMemoryTracing_IgnoresEnvSampler(t *testing.T) {
 	for name, install := range map[string]func(*testing.T) *tracetest.SpanRecorder{
 		"local bus": withInMemoryTracing,

@@ -39,7 +39,7 @@ func TestCode_FromCategory(t *testing.T) {
 	}
 }
 
-// TestCode_ContextSentinels guards the fix for #842: context.DeadlineExceeded
+// TestCode_ContextSentinels guards the context-sentinel mapping: context.DeadlineExceeded
 // and context.Canceled must map to their matching gRPC codes, not codes.Internal.
 // Callers rely on these codes to implement correct retry logic — codes.Internal
 // (a crash) and codes.DeadlineExceeded (a timeout) have opposite retry semantics.
@@ -110,7 +110,7 @@ func TestStatus_UncategorisedIsInternal(t *testing.T) {
 	}
 }
 
-// TestStatus_InternalMessageSanitized guards #1680: an uncategorised
+// TestStatus_InternalMessageSanitized guards the rule that an uncategorised
 // error mapped to codes.Internal must NOT carry its raw message — a
 // DB-driver string would otherwise reach the client and the otel span.
 // The code stays Internal; the message collapses to "internal server
@@ -146,7 +146,7 @@ func TestStatus_InternalMessageSanitized(t *testing.T) {
 	}
 }
 
-// TestStatus_UnavailableJoinedWithRawTransportDoesNotLeak guards #2870:
+// TestStatus_UnavailableJoinedWithRawTransportDoesNotLeak guards a leak:
 // errors.Join(port.ErrUnavailable, rawDialErr) carries errcat.Unavailable
 // so it previously fell through to err.Error() in the non-Internal path —
 // emitting the full joined string including host/IP/port detail verbatim.
@@ -189,10 +189,10 @@ func TestStatus_UnavailableJoinedWithRawTransportDoesNotLeak(t *testing.T) {
 	}
 }
 
-// TestStatus_NonInternalKeepsMessage guards the other half of #1680: a
+// TestStatus_NonInternalKeepsMessage guards the other half of the sanitising rule: a
 // categorised sentinel carries a non-Internal code, so its human message
 // survives verbatim. Context sentinels (DeadlineExceeded/Canceled) emit
-// fixed safe messages after the #3096 fix — tested separately below.
+// fixed safe messages after the fix — tested separately below.
 func TestStatus_NonInternalKeepsMessage(t *testing.T) {
 	cases := []struct {
 		name     string
@@ -222,7 +222,7 @@ func TestStatus_NonInternalKeepsMessage(t *testing.T) {
 	}
 }
 
-// TestStatus_ContextSentinelJoinedWithRawTransportDoesNotLeak guards #3096:
+// TestStatus_ContextSentinelJoinedWithRawTransportDoesNotLeak guards a leak:
 // errors.Join(ErrTimeout, rawTransportErr) where ErrTimeout wraps
 // context.DeadlineExceeded leaks the full joined string (including host/IP/port)
 // through grpcerr.Status when it falls through the errcat.Categorizer guard
@@ -306,14 +306,14 @@ func TestStatus_ContextSentinelJoinedWithRawTransportDoesNotLeak(t *testing.T) {
 	}
 }
 
-// TestStatus_RequiredFieldMissingNamesTheField_3861 guards #3861: gRPC's
+// TestStatus_RequiredFieldMissingNamesTheField guards a message gap: gRPC's
 // Status previously extracted the Categorizer and returned only its FIXED
 // sentinel message (cat.Error()), discarding a single-wrap ": <field>"
 // suffix a generated presence check appends via
 // fmt.Errorf("%w: <field>", ErrRequiredFieldMissing) — mirroring the exact
-// #3437 fix already applied to httperr.Write, so gRPC callers get the same
+// fix already applied to httperr.Write, so gRPC callers get the same
 // message detail REST callers do.
-func TestStatus_RequiredFieldMissingNamesTheField_3861(t *testing.T) {
+func TestStatus_RequiredFieldMissingNamesTheField(t *testing.T) {
 	sentinel := errcat.New("required field missing", errcat.BadRequest)
 
 	t.Run("single-wrap suffix surfaces the field name", func(t *testing.T) {
@@ -343,7 +343,7 @@ func TestStatus_RequiredFieldMissingNamesTheField_3861(t *testing.T) {
 	})
 
 	// A join of the SAME sentinel with a raw transport error must NOT
-	// surface the raw half — the #2870 guarantee must hold here too,
+	// surface the raw half — the earlier guarantee must hold here too,
 	// proving DetailedMessage's single-wrap gate excludes errors.Join.
 	t.Run("errors.Join does not leak the raw half", func(t *testing.T) {
 		raw := errors.New("dial tcp 10.0.0.9:5432: connection refused")
@@ -373,9 +373,9 @@ func TestStatus_RequiredFieldMissingNamesTheField_3861(t *testing.T) {
 
 // TestStatus_ContextSentinelCategorizer_Precedence guards that an errcat-categorised
 // error retains the Categorizer path and does not fall into the context-sentinel
-// guard — i.e. the #2870 regression still passes after the #3096 fix.
+// guard — i.e. the earlier regression still passes after the fix.
 func TestStatus_ContextSentinelCategorizer_Precedence(t *testing.T) {
-	// errcat.Unavailable sentinel with a raw dial error, same as #2870 regression.
+	// errcat.Unavailable sentinel with a raw dial error, same as the earlier regression.
 	errUnavail := errcat.New("widget lookup: remote service unavailable", errcat.Unavailable)
 	rawDial := errors.New(`rpc error: code = Unavailable desc = connection to widget-svc.internal:9090 refused`)
 	joined := errors.Join(errUnavail, rawDial)
@@ -399,7 +399,7 @@ func TestStatus_ContextSentinelCategorizer_Precedence(t *testing.T) {
 }
 
 // TestStatus_EveryNonInternalCategoryAvoidsUnreachableFallback is the
-// exhaustiveness regression test for issue #4388. Status's final line
+// exhaustiveness regression test for the unreachable fallback. Status's final line
 // (`return status.Error(code, err.Error())`) is unreachable by construction:
 // Code(err) != codes.Internal only happens when errcat.CategoryOf(err)
 // matches a non-Internal category — which requires errors.As(err,

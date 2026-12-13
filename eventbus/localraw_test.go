@@ -10,8 +10,107 @@ import (
 	"testing"
 	"time"
 
+	"github.com/inxpired/hexago-runtime/i18n"
 	"github.com/inxpired/hexago-runtime/intersvcauth"
 )
+
+// TestLocalRawBus_PublishRaw_RestoresLocale: the in-process raw path
+// restores the enqueue-time locale exactly as a NATS consumer does
+// — and, like extractLocale, ignores a value that is not a
+// BCP-47 tag rather than handing it to i18n.WithLocale.
+func TestLocalRawBus_PublishRaw_RestoresLocale(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		header string
+		want   i18n.Locale
+		wantOK bool
+	}{
+		{"valid tag", "id-ID", "id-ID", true},
+		{"malformed tag ignored", "en_US.UTF-8", "", false},
+		{"absent", "", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			local := New(newSilentLogger())
+			reg := NewLocalRegistry()
+			reg.Register("user.registered", func() DomainEvent { return natsRoundTripEvent{} })
+			var got i18n.Locale
+			var ok bool
+			local.Subscribe("user.registered", func(ctx context.Context, _ DomainEvent) error {
+				got, ok = i18n.FromContextOK(ctx)
+				return nil
+			})
+			headers := map[string]string{}
+			if tc.header != "" {
+				headers[LocaleHeader] = tc.header
+			}
+			if err := NewLocalRaw(local, reg).PublishRaw(context.Background(), "user.registered", []byte(`{"user_id":"u1"}`), headers); err != nil {
+				t.Fatalf("PublishRaw: %v", err)
+			}
+			if ok != tc.wantOK || (tc.wantOK && got != tc.want) {
+				t.Fatalf("handler locale = (%q, %v); want (%q, %v)", got, ok, tc.want, tc.wantOK)
+			}
+		})
+	}
+}
+
+// localraw_test.go: the outbox relay's in-process
+// transport must not report a deferred (retry-later) delivery as
+// delivered. LocalBus.Publish drops retry-later outcomes for direct
+// publishers, which have no redelivery to ask for; the outbox relay does
+// (it requeues), and LocalRawBus used to hand it that same nil, so the
+// relay marked the record delivered and the event was never processed.
+
+func newLocalRawForTest(t *testing.T, handlers ...Handler) *LocalRawBus {
+	t.Helper()
+	local := New(newSilentLogger())
+	reg := NewLocalRegistry()
+	reg.Register("localraw.test", func() DomainEvent { return localRawTestEvent{} })
+	for _, h := range handlers {
+		local.Subscribe("localraw.test", h)
+	}
+	return NewLocalRaw(local, reg)
+}
+
+func TestLocalRawBus_PublishRaw_RetryLaterIsNotDelivered(t *testing.T) {
+	t.Parallel()
+	raw := newLocalRawForTest(t, func(context.Context, DomainEvent) error { return RetryLater(time.Minute) })
+	err := raw.PublishRaw(context.Background(), "localraw.test", []byte(`{"id":"e-1"}`), nil)
+	if !errors.Is(err, ErrRetryLater) {
+		t.Fatalf("PublishRaw = %v; want a retry-later error, so the relay requeues instead of marking the record delivered", err)
+	}
+	var rl *RetryLaterError
+	if !errors.As(err, &rl) || rl.Delay != time.Minute {
+		t.Fatalf("retry-later hint = %+v; want the subscriber's 1m", rl)
+	}
+}
+
+// TestLocalRawBus_PublishRaw_DeferralWinsOverASiblingFailure: one
+// subscriber fails (that alone counts as delivered) while another
+// defers. The event must come back for the deferring one, carrying the
+// largest hint.
+func TestLocalRawBus_PublishRaw_DeferralWinsOverASiblingFailure(t *testing.T) {
+	t.Parallel()
+	raw := newLocalRawForTest(t,
+		func(context.Context, DomainEvent) error { return errors.New("sibling failed") },
+		func(context.Context, DomainEvent) error { return RetryLater(2 * time.Second) },
+		func(context.Context, DomainEvent) error { return RetryLater(30 * time.Second) },
+	)
+	err := raw.PublishRaw(context.Background(), "localraw.test", []byte(`{"id":"e-2"}`), nil)
+	var rl *RetryLaterError
+	if !errors.As(err, &rl) || rl.Delay != 30*time.Second {
+		t.Fatalf("PublishRaw = %v; want a retry-later carrying the largest hint (30s)", err)
+	}
+}
+
+// TestLocalBus_Publish_StillDropsRetryLater: a direct in-process publisher
+// keeps the retry-later contract (nil for a deferred duplicate).
+func TestLocalBus_Publish_StillDropsRetryLater(t *testing.T) {
+	t.Parallel()
+	raw := newLocalRawForTest(t, func(context.Context, DomainEvent) error { return RetryLater(time.Minute) })
+	if err := raw.Publish(context.Background(), localRawTestEvent{ID: "e-3"}); err != nil {
+		t.Fatalf("LocalBus.Publish = %v; want nil, a direct publisher has no redelivery to ask for", err)
+	}
+}
 
 type localRawTestEvent struct {
 	ID string    `json:"id"`
@@ -126,7 +225,7 @@ func TestLocalRawBus_PublishRaw_UnknownSubjectErrs(t *testing.T) {
 }
 
 // TestLocalRawBus_PublishRaw_SubscriberFailureCountsAsDelivered pins
-// #5308: a subscriber's own failure is not a publish failure. Returning
+// a subscriber's own failure is not a publish failure. Returning
 // it made the outbox relay retry and requeue the record, re-running every
 // sibling subscriber on each attempt.
 func TestLocalRawBus_PublishRaw_SubscriberFailureCountsAsDelivered(t *testing.T) {

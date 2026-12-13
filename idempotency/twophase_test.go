@@ -1,7 +1,7 @@
 package idempotency
 
 // twophase_test.go — the MemoryStore half of the TwoPhaseStore contract
-// (#5116): lease → in-flight → completed, compare-and-set Complete,
+// lease → in-flight → completed, compare-and-set Complete,
 // compare-and-delete Abort, lease expiry, and interop with legacy
 // Mark/MarkFenced recordings.
 
@@ -184,7 +184,7 @@ func TestMemoryStore_TwoPhase_ZeroLeaseNeverExpiresAndCancelledCtxFailsBegin(t *
 	if s.Len() != 1 {
 		t.Fatalf("a cancelled Begin recorded a key (Len=%d)", s.Len())
 	}
-	// Complete ignores caller cancellation (#1984 rule).
+	// Complete ignores caller cancellation (the cancellation rule).
 	other, _ := s.Begin(context.Background(), "other", time.Minute)
 	if err := s.Complete(ctx, "other", other.Token, nil, time.Hour); err != nil {
 		t.Fatalf("Complete on a cancelled ctx = %v; must still record", err)

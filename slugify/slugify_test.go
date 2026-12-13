@@ -43,7 +43,7 @@ func TestSlug_Cases(t *testing.T) {
 	}
 }
 
-// TestSlugMax pins the #4983 bounded variant: SlugMax(s, n) is Slug(s) cut to
+// TestSlugMax pins the bounded variant: SlugMax(s, n) is Slug(s) cut to
 // at most n runes with any hyphen the cut exposes trimmed, and n <= 0 means
 // unbounded (identical to Slug). The generated slug-from fill calls it with
 // the target column's width, so a long source can never produce a slug the

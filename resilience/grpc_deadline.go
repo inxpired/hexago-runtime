@@ -12,7 +12,7 @@ import (
 
 // DefaultRPCTimeout is the attempt budget generated clients pass on both
 // transports: to [UnaryClientDeadlineInterceptor] in the gRPC dial blocks
-// (#5096) and, through [WithAttemptTimeout], to [HTTPTransport]. Generated
+// and, through [WithAttemptTimeout], to [HTTPTransport]. Generated
 // HTTP clients set Client.Timeout to twice this value so the budget can arm.
 // 30s is generous headroom over a healthy unary call, but a bounded,
 // operator-visible ceiling for a peer that accepts the connection and never
@@ -21,7 +21,7 @@ const DefaultRPCTimeout = 30 * time.Second
 
 // UnaryClientDeadlineInterceptor returns a [grpc.UnaryClientInterceptor]
 // that gives every unary attempt a breaker-owned budget: the attempt runs
-// under min(d, the caller's remaining time) (#5096, #5631). When the caller
+// under min(d, the caller's remaining time). When the caller
 // has strictly more time left than d, including no deadline at all, the
 // attempt gets a real deadline d (it rides grpc-timeout, so the server stops
 // too), and its expiry surfaces as a codes.DeadlineExceeded status naming the
@@ -35,7 +35,7 @@ const DefaultRPCTimeout = 30 * time.Second
 // Without it, a peer that accepts the TCP connection but never responds
 // blocks the calling goroutine (and whatever it holds — a DB connection, a
 // request) forever: the RPC never returns, so [UnaryClientInterceptor]
-// never records an outcome and the breaker never trips. Before #5631 the
+// never records an outcome and the breaker never trips. Before the fix the
 // interceptor stood aside under ANY caller deadline, so a caller with a long
 // deadline waited it out on every attempt and the breaker read the expiry as
 // the caller's own budget (neutral): it never tripped for such callers. This
@@ -54,7 +54,7 @@ const DefaultRPCTimeout = 30 * time.Second
 // The placement is load-bearing. Inside, the budget is per attempt and its
 // expiry reaches the breaker as a codes.DeadlineExceeded while the CALLER's
 // context is still alive, with its deadline not reached — a peer failure the
-// breaker counts, and [GRPCRetryable] retries (subject to the #4204
+// breaker counts, and [GRPCRetryable] retries (subject to the
 // idempotency-key gate): the status deliberately does not satisfy
 // errors.Is(err, context.DeadlineExceeded), which would read as the caller's
 // budget. A peer answer that lands as the budget fires (any code other than
@@ -68,7 +68,7 @@ const DefaultRPCTimeout = 30 * time.Second
 // Because the budget is per attempt, a call that cannot be retried waits at
 // most min(d, the caller's remaining time) — the usual case, since
 // [UnaryClientInterceptor] replays a unary RPC only when the caller opted in
-// with an idempotency-key metadata entry (#4204). An opted-in RPC against a
+// with an idempotency-key metadata entry. An opted-in RPC against a
 // stalled peer waits up to MaxAttempts × d plus the retry backoff (with the
 // defaults, 3 × [DefaultRPCTimeout] + at most 2 × [DefaultBackoffCap]),
 // never past the caller's own deadline. Every unary attempt is now capped at
@@ -97,7 +97,7 @@ func UnaryClientDeadlineInterceptor(d time.Duration) grpc.UnaryClientInterceptor
 		// caller did not bind, so that deadline is the budget's, and
 		// grpc-go reports the server's reset of an expired grpc-timeout
 		// as DeadlineExceeded as soon as the deadline is not after
-		// time.Now() (#5616). The code guard keeps a peer answer
+		// time.Now(). The code guard keeps a peer answer
 		// (InvalidArgument, say) that lands at the same instant. The
 		// result is a status, NOT errors.Is(DeadlineExceeded), so
 		// GRPCRetryable keeps retrying it.

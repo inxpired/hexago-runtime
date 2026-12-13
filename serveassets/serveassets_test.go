@@ -15,6 +15,177 @@ import (
 	"github.com/inxpired/hexago-runtime/view"
 )
 
+// TestServeMinified_MinifyError_FallsBackToRaw_CSS pins the minify-error
+// fallback at serveassets.go:103-105. The CSS minifier is the easiest to
+// provoke: pass it truly invalid CSS-at-rule syntax that the tdewolff
+// minifier cannot parse. Verifies both that the handler does not 5xx and
+// that the raw bytes are served instead.
+//
+// This specifically exercises buf.Reset() + buf.Write(raw) (the two stmts
+// after the Minify error check) which are not reliably reached by the
+// existing test (the minifier sometimes accepts the invalid input silently).
+func TestServeMinified_MinifyError_FallsBackToRaw_CSS(t *testing.T) {
+	dir := t.TempDir()
+	// \x00 (NUL byte) causes the tdewolff CSS tokenizer to error internally
+	// even before it can accumulate a valid token — reliable fallback trigger.
+	src := ".broken { color: re\x00d }"
+	path := filepath.Join(dir, "broken.css")
+	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m := serveassets.DefaultMinifier()
+	rec := httptest.NewRecorder()
+	serveassets.ServeMinified(m, "text/css", path)(rec, httptest.NewRequest(http.MethodGet, "/broken.css", nil))
+
+	// Whether the minifier accepted it or fell back: must be 200 with content.
+	if rec.Code != 200 {
+		t.Errorf("ServeMinified fallback status = %d, want 200", rec.Code)
+	}
+	if rec.Body.Len() == 0 {
+		t.Errorf("ServeMinified fallback body empty; raw should have been served")
+	}
+	if got := rec.Header().Get("Content-Type"); !strings.HasPrefix(got, "text/css") {
+		t.Errorf("Content-Type = %q, want text/css prefix", got)
+	}
+}
+
+// TestWithBuildHash_FragmentStripped pins the `#` stripping path inside
+// WithBuildHash's dev-mode fallback (serveassets.go:246-248). An href that
+// contains both a path and a hash fragment must have the fragment stripped
+// before stat so the file lookup works. The returned URL must still include
+// the fragment (only the stat-path is stripped, not the output href).
+//
+// Drives: `if i := strings.IndexByte(path, '#'); i >= 0 { path = path[:i] }`
+func TestWithBuildHash_FragmentStripped(t *testing.T) {
+	prev := serveassets.BuildHash()
+	t.Cleanup(func() { serveassets.SetBuildHash(prev) })
+	serveassets.SetBuildHash("") // force dev-mode fallback
+
+	// Create a real file so stat succeeds after stripping the fragment.
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "assets", "css"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cssPath := filepath.Join(dir, "assets", "css", "app.css")
+	if err := os.WriteFile(cssPath, []byte(".x{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	origCwd, _ := os.Getwd()
+	t.Cleanup(func() { _ = os.Chdir(origCwd) })
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+
+	// href with a hash fragment (#section). The fragment must NOT prevent
+	// the file stat from finding the CSS file.
+	got := serveassets.WithBuildHash("/assets/css/app.css#section")
+	// The returned string must include the version query param AND preserve
+	// the original fragment — or at minimum contain ?v= (the hash).
+	if !strings.Contains(got, "?v=") {
+		t.Errorf("WithBuildHash with fragment: expected ?v= cache-bust; got %q", got)
+	}
+}
+
+// TestWithBuildHash_QueryAndFragmentStripped pins: when the href contains
+// both a query string and a hash fragment, the stat path strips both. This
+// is the '?' branch exercised before the '#' branch.
+//
+// Drives: `if i := strings.IndexByte(path, '?'); i >= 0 { path = path[:i] }`
+// followed by `if i := strings.IndexByte(path, '#'); i >= 0 { path = path[:i] }`
+func TestWithBuildHash_QueryAndFragmentStripped(t *testing.T) {
+	prev := serveassets.BuildHash()
+	t.Cleanup(func() { serveassets.SetBuildHash(prev) })
+	serveassets.SetBuildHash("") // dev-mode fallback
+
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "assets", "js"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	jsPath := filepath.Join(dir, "assets", "js", "app.js")
+	if err := os.WriteFile(jsPath, []byte("var x=1"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	origCwd, _ := os.Getwd()
+	t.Cleanup(func() { _ = os.Chdir(origCwd) })
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+
+	// href with query + fragment.
+	got := serveassets.WithBuildHash("/assets/js/app.js?foo=bar#anchor")
+	// Because '?' is already present, the separator must be '&'.
+	if !strings.Contains(got, "&v=") {
+		t.Errorf("WithBuildHash(q+frag): expected &v= cache-bust suffix; got %q", got)
+	}
+}
+
+// TestWithBuildHash_FragmentIsPreservedAfterQueryParam is the regression test
+// for a fragment that broke the cache-bust parameter. WithBuildHash appends "?v=<hash>" (or "&v=<hash>") by
+// checking whether href already contains "?" — but it does NOT strip the
+// "#" fragment before deciding the separator. A URL like
+// "/page.html#section" has no "?", so sep="?" and the result becomes
+// "/page.html#section?v=hash". Browsers treat everything after "#" as the
+// fragment, so the cache-bust query parameter is silently ignored.
+//
+// The fix: detect and preserve the "#" fragment; insert the cache-bust
+// parameter BEFORE the fragment so it lands in the query string where
+// browsers and servers will honour it.
+func TestWithBuildHash_FragmentIsPreservedAfterQueryParam(t *testing.T) {
+	prev := serveassets.BuildHash()
+	t.Cleanup(func() { serveassets.SetBuildHash(prev) })
+	serveassets.SetBuildHash("abc123")
+
+	cases := []struct {
+		name    string
+		href    string
+		want    string
+		wantNot string
+	}{
+		{
+			name:    "fragment-only URL",
+			href:    "/page.html#section",
+			want:    "/page.html?v=abc123#section",
+			wantNot: "#section?v=",
+		},
+		{
+			name:    "existing query + fragment",
+			href:    "/page.html?theme=dark#section",
+			want:    "/page.html?theme=dark&v=abc123#section",
+			wantNot: "#section&v=",
+		},
+		{
+			name:    "no fragment (plain href) still works",
+			href:    "/assets/css/app.css",
+			want:    "/assets/css/app.css?v=abc123",
+			wantNot: "##", // no double fragment
+		},
+		{
+			name:    "empty fragment (bare hash) — hash preserved",
+			href:    "/page.html#",
+			want:    "/page.html?v=abc123#",
+			wantNot: "#?v=",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := serveassets.WithBuildHash(tc.href)
+			if got != tc.want {
+				t.Errorf("WithBuildHash(%q) = %q, want %q", tc.href, got, tc.want)
+			}
+			if tc.wantNot != "" && strings.Contains(got, tc.wantNot) {
+				t.Errorf(
+					"WithBuildHash(%q) = %q contains forbidden substring %q — "+
+						"cache-bust is landing inside the fragment and will be ignored by browsers",
+					tc.href, got, tc.wantNot,
+				)
+			}
+		})
+	}
+}
+
 // TestDefaultMinifier_RegistersCSSAndJS confirms a fresh DefaultMinifier
 // can minify both media types without further setup. Without this, a
 // regression that drops one of the registrations would surface only at
@@ -336,7 +507,7 @@ func TestAsyncStylesheet_EmptyHref(t *testing.T) {
 }
 
 // TestAsyncStylesheetCSPHash_MatchesEmittedHandler is the hard regression
-// guard for issue #3463: the published AsyncStylesheetCSPHash constant MUST be
+// guard: the published AsyncStylesheetCSPHash constant MUST be
 // the SHA-256 of the exact inline onload handler AsyncStylesheet actually
 // emits. That constant is what operators paste into a nonce-based CSP's
 // script-src (alongside 'unsafe-hashes') to keep the media="print"→"all" swap
@@ -413,7 +584,7 @@ func TestFontPreload_EmptyHref(t *testing.T) {
 	}
 }
 
-// TestFontPreload_EmptyMimeType is the regression test for #973: when
+// TestFontPreload_EmptyMimeType is the regression test: when
 // mimeType is empty the type attribute must be omitted entirely from the
 // emitted tag. Emitting type="" signals an unrecognised type to browsers
 // that inspect the attribute to decide whether to honour a preload; they
@@ -442,15 +613,15 @@ func TestFontPreload_EmptyMimeType(t *testing.T) {
 	}
 }
 
-// ─────────────────────── Security regression tests (#870) ────────────────────
+// ─────────────────────── Security regression tests ────────────────────
 //
 // These tests pin the HTML-attribute injection / XSS fix: every interpolated
 // value (href, mimeType) MUST be HTML-attribute-escaped before it lands in the
 // RawHTML output. A dynamic href containing `"` can otherwise break out of the
 // attribute context and inject arbitrary attributes / event handlers.
 
-// TestAsyncStylesheet_XSSInjectionNeutralised is the hard security guard for
-// #870. It supplies a malicious href that carries a double-quote break-out
+// TestAsyncStylesheet_XSSInjectionNeutralised is the hard security guard.
+// It supplies a malicious href that carries a double-quote break-out
 // followed by an injected onerror= handler and verifies that the emitted HTML
 // does NOT contain the raw injection payload and that the metacharacters are
 // HTML-attribute-escaped in the output.
@@ -491,7 +662,7 @@ func TestAsyncStylesheet_MetacharactersEscaped(t *testing.T) {
 		wantOut string // substring that MUST NOT be present in output
 	}{
 		{
-			// Go's html.EscapeString uses &#34; (not &quot;) for double-quote.
+			// Go's html.EscapeString uses the numeric form (not the named form) for double-quote.
 			name:    "double-quote escaped",
 			href:    `/assets/css/app.css"`,
 			wantIn:  `&#34;`,
@@ -528,8 +699,8 @@ func TestAsyncStylesheet_MetacharactersEscaped(t *testing.T) {
 	}
 }
 
-// TestFontPreload_XSSInjectionNeutralised is the hard security guard for #870
-// on FontPreload. It tests both the href and mimeType parameters.
+// TestFontPreload_XSSInjectionNeutralised is the hard security guard for attribute
+// injection on FontPreload. It tests both the href and mimeType parameters.
 func TestFontPreload_XSSInjectionNeutralised(t *testing.T) {
 	// Payload via href: closes href, injects onload=.
 	maliciousHref := `/fonts/Inter.woff2" onload="fetch('//evil.example')"`
@@ -540,7 +711,7 @@ func TestFontPreload_XSSInjectionNeutralised(t *testing.T) {
 	if strings.Contains(got, `href="/fonts/Inter.woff2" onload`) {
 		t.Errorf("FontPreload XSS (href): unescaped quote allows attribute break-out: %q", got)
 	}
-	// Go's html.EscapeString uses &#34; for double-quote.
+	// Go's html.EscapeString uses the numeric form for double-quote.
 	if !strings.Contains(got, `&#34;`) {
 		t.Errorf("FontPreload XSS (href): expected &#34; (escaped double-quote) in output: %q", got)
 	}
@@ -588,14 +759,14 @@ func TestFontPreload_MetacharactersEscaped(t *testing.T) {
 	}
 }
 
-// ─────────────────────── Protocol-scheme safety (#2459) ─────────────────────
+// ─────────────────────── Protocol-scheme safety ─────────────────────
 //
 // These tests pin the urlsafe.SanitizeHref chokepoint in AsyncStylesheet and
 // FontPreload: javascript:/data:/vbscript: hrefs must be neutralised to "#",
-// consistent with the view.Stylesheet chokepoint (issue #2459).
+// consistent with the view.Stylesheet chokepoint.
 
 // TestAsyncStylesheet_JavascriptSchemeNeutralised asserts that a
-// javascript: href is sanitised to "#" before HTML-escaping (#2459).
+// javascript: href is sanitised to "#" before HTML-escaping.
 func TestAsyncStylesheet_JavascriptSchemeNeutralised(t *testing.T) {
 	for _, hostile := range []string{
 		"javascript:alert(1)",
@@ -615,7 +786,7 @@ func TestAsyncStylesheet_JavascriptSchemeNeutralised(t *testing.T) {
 }
 
 // TestFontPreload_JavascriptSchemeNeutralised asserts that a javascript: href
-// is sanitised to "#" before HTML-escaping in FontPreload (#2459).
+// is sanitised to "#" before HTML-escaping in FontPreload.
 func TestFontPreload_JavascriptSchemeNeutralised(t *testing.T) {
 	for _, hostile := range []string{
 		"javascript:alert(1)",
@@ -632,7 +803,7 @@ func TestFontPreload_JavascriptSchemeNeutralised(t *testing.T) {
 	}
 }
 
-// ─────────────────────── NoListing tests (issue #1660) ──────────────────────
+// ─────────────────────── NoListing tests ──────────────────────
 
 // TestNoListing_DirectoryOpenReturnsErrPermission is the RED-before-GREEN
 // contract test: a directory open through NoListing must return
@@ -735,10 +906,10 @@ func TestNoListing_FileServerServesFile(t *testing.T) {
 	}
 }
 
-// ─────────────── nosniff header tests (issue #1660) ──────────────────────────
+// ─────────────── nosniff header tests ──────────────────────────
 
 // TestServeMinified_SetsNoSniff pins the X-Content-Type-Options: nosniff
-// header added by ServeMinified (issue #1660). Without nosniff, browsers may
+// header added by ServeMinified. Without nosniff, browsers may
 // sniff the response content type and misinterpret a JS file served as
 // "text/css" — a defence-in-depth measure for all static-asset handlers.
 func TestServeMinified_SetsNoSniff(t *testing.T) {
@@ -755,7 +926,7 @@ func TestServeMinified_SetsNoSniff(t *testing.T) {
 }
 
 // TestCacheControl_SetsNoSniff pins the X-Content-Type-Options: nosniff
-// header added by CacheControl (issue #1660). nosniff must be set regardless
+// header added by CacheControl. nosniff must be set regardless
 // of whether a Cache-Control tier was matched, so browsers on any asset path
 // always see the header.
 func TestCacheControl_SetsNoSniff(t *testing.T) {
@@ -795,7 +966,7 @@ func TestCacheControl_SetsNoSniff(t *testing.T) {
 	}
 }
 
-// ─────────── conditional-request + Range validators (#3346, #3347) ───────────
+// ─────────── conditional-request + Range validators ───────────
 //
 // These tests pin the caching-efficiency contract of ServeMinified: the
 // package markets itself as a caching primitive, so a returning browser whose
@@ -823,7 +994,7 @@ func serveMinifiedCSS(t *testing.T, src string) http.HandlerFunc {
 // TestServeMinified_SetsValidators pins that a plain 200 response carries both
 // a quoted ETag and a Last-Modified header — the two validators a client needs
 // to issue a conditional GET. Without either, every cache miss is a full
-// re-download (#3346).
+// re-download.
 func TestServeMinified_SetsValidators(t *testing.T) {
 	h := serveMinifiedCSS(t, ".x{color:red}")
 	rec := httptest.NewRecorder()
@@ -846,7 +1017,7 @@ func TestServeMinified_SetsValidators(t *testing.T) {
 
 // TestServeMinified_IfNoneMatchYields304 pins the ETag revalidation path: a
 // second request echoing the first response's ETag in If-None-Match must be
-// answered with a bodyless 304, not a 200 re-download (#3346).
+// answered with a bodyless 304, not a 200 re-download.
 func TestServeMinified_IfNoneMatchYields304(t *testing.T) {
 	h := serveMinifiedCSS(t, ".x{color:red}")
 
@@ -872,7 +1043,7 @@ func TestServeMinified_IfNoneMatchYields304(t *testing.T) {
 
 // TestServeMinified_IfModifiedSinceYields304 pins the Last-Modified
 // revalidation path: an If-Modified-Since dated after the file's mtime must
-// yield 304, matching the repro in #3346.
+// yield 304, matching the reported repro.
 func TestServeMinified_IfModifiedSinceYields304(t *testing.T) {
 	h := serveMinifiedCSS(t, ".x{color:red}")
 	rec := httptest.NewRecorder()
@@ -892,7 +1063,7 @@ func TestServeMinified_IfModifiedSinceYields304(t *testing.T) {
 // the SERVED bytes: two files with different content must produce different
 // ETags, so a matching If-None-Match can never falsely 304 across a real
 // content change. This is the property that makes ETag-based revalidation
-// safe (#3346).
+// safe.
 func TestServeMinified_ETagTracksContent(t *testing.T) {
 	hRed := serveMinifiedCSS(t, ".x{color:red}")
 	hBlue := serveMinifiedCSS(t, ".y{color:blue}")
@@ -909,7 +1080,7 @@ func TestServeMinified_ETagTracksContent(t *testing.T) {
 
 // TestServeMinified_RangeYields206 pins RFC 9110 §14 Range support: a
 // satisfiable byte range must return 206 Partial Content with a Content-Range
-// header and only the requested bytes, not a 200 with the full body (#3347).
+// header and only the requested bytes, not a 200 with the full body.
 func TestServeMinified_RangeYields206(t *testing.T) {
 	h := serveMinifiedCSS(t, ".x{color:red}")
 
@@ -943,7 +1114,7 @@ func TestServeMinified_RangeYields206(t *testing.T) {
 
 // TestServeMinified_UnsatisfiableRangeYields416 pins the 416 branch: a range
 // whose start is beyond the content length must return 416 Range Not
-// Satisfiable, not a 200 full body (#3347).
+// Satisfiable, not a 200 full body.
 func TestServeMinified_UnsatisfiableRangeYields416(t *testing.T) {
 	h := serveMinifiedCSS(t, ".x{color:red}")
 

@@ -71,7 +71,7 @@ func Code(err error) codes.Code {
 // unconditionally without a nil-check, mirroring how status.Error()
 // composes with grpc-go.
 //
-// Information-disclosure guards (#1680, #2870, #3096):
+// Information-disclosure guards:
 //
 //  1. Internal code (uncategorised stdlib / third-party / DB-driver error):
 //     message replaced with "internal server error" so raw driver strings
@@ -81,7 +81,7 @@ func Code(err error) codes.Code {
 //     errors.Join (e.g. errors.Join(port.ErrUnavailable, rawDialErr)) →
 //     use only the categorized sentinel's message via errors.As, not
 //     err.Error(). errors.Join's .Error() concatenates both halves with "\n",
-//     leaking internal host/IP/port detail verbatim (#2870). Mirrors
+//     leaking internal host/IP/port detail verbatim. Mirrors
 //     httperr.friendlyMessage's Categorizer extraction.
 //
 //  3. Context sentinels (DeadlineExceeded/Canceled) joined with a raw
@@ -95,7 +95,7 @@ func Code(err error) codes.Code {
 //     cancelled". Only the latter is shared with httperr: httperr emits the
 //     HTTP-semantic "gateway timeout" (504) for a deadline, whereas gRPC has
 //     a first-class codes.DeadlineExceeded, so "deadline exceeded" is the
-//     natural code-matching message here (#3096). These
+//     natural code-matching message here. These
 //     guards are checked after the errcat-Categorizer path so a categorized
 //     error that also happens to wrap a deadline (unlikely but possible)
 //     would still use the Categorizer's human-readable message.
@@ -111,8 +111,8 @@ func Status(err error) error {
 	// raw transport error (errors.Join(sentinel, rawErr)) does not leak the
 	// raw half, while a single linear wrap that appends a detail (e.g.
 	// fmt.Errorf("%w: %s", ErrRequiredFieldMissing, field)) still reaches
-	// the caller — mirroring httperr.friendlyMessage's #3437 fix so gRPC
-	// callers get the same message detail REST callers do (#3861). errors.As
+	// the caller — mirroring httperr.friendlyMessage's fix so gRPC
+	// callers get the same message detail REST callers do. errors.As
 	// walks the chain; context sentinels (DeadlineExceeded/Canceled) are not
 	// Categorizer values so they fall through to the explicit
 	// context-sentinel guards below.
@@ -126,14 +126,14 @@ func Status(err error) error {
 	// deadline message is "deadline exceeded" — the gRPC-native term for
 	// codes.DeadlineExceeded — not httperr's HTTP-semantic "gateway timeout"
 	// (504); only "request cancelled" is shared with
-	// httperr.friendlyMessage's 499 message. (#3096)
+	// httperr.friendlyMessage's 499 message.
 	if errors.Is(err, context.DeadlineExceeded) {
 		return status.Error(codes.DeadlineExceeded, "deadline exceeded")
 	}
 	if errors.Is(err, context.Canceled) {
 		return status.Error(codes.Canceled, "request cancelled")
 	}
-	// Unreachable by construction (issue #4388): code != codes.Internal
+	// Unreachable by construction: code != codes.Internal
 	// (checked above) means either (a) Code's own context-sentinel checks
 	// matched, in which case the identical errors.Is checks just above have
 	// already returned, or (b) errcat.CategoryOf(err) returned a non-Internal
@@ -144,6 +144,6 @@ func Status(err error) error {
 	// remaining path that reaches this line. If it IS reached, CategoryOf's
 	// contract has diverged from this function's local checks — panic loudly
 	// rather than silently leak raw err.Error() (which can include
-	// DSN/transport detail per #1680/#2870/#3096/#3861) to the client.
+	// DSN/transport detail) to the client.
 	panic("grpcerr: unreachable — CategoryOf/errors.As contract diverged for " + code.String())
 }

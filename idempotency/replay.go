@@ -13,19 +13,19 @@ import (
 // HTTPReplayedHeader is the response header [HTTPMiddleware] sets to
 // "true" when it answers a same-key retry with the recorded response of
 // the completed first request instead of running the handler again
-// (#5430). A client can read it to tell a replay from a fresh execution.
+// A client can read it to tell a replay from a fresh execution.
 const HTTPReplayedHeader = "Idempotent-Replayed"
 
 // GRPCReplayedMetadataKey is the response header metadata key
 // [UnaryServerInterceptor] sets to "true" when it answers a same-key
 // retry with the recorded outcome (reply or status) of the completed
-// first call instead of running the handler again (#5430).
+// first call instead of running the handler again.
 const GRPCReplayedMetadataKey = "idempotent-replayed"
 
 // MaxReplayBodyBytes caps the response the idempotency transports record
 // for replay: an HTTP body (or a gRPC reply's encoding) larger than this
 // is not recorded, and a same-key retry of that request gets the
-// pre-#5430 duplicate answer (409 Conflict / codes.AlreadyExists)
+// earlier duplicate answer (409 Conflict / codes.AlreadyExists)
 // instead of a replay. It bounds the memory a [MemoryStore] (or the
 // Redis space a redisstore.Store) holds per recorded key. What a process
 // records in total is bounded separately by the replay budget: by default
@@ -51,7 +51,7 @@ const (
 
 // replayRecord is the result payload [HTTPMiddleware] and
 // [UnaryServerInterceptor] hand to [TwoPhaseStore.Complete], encoded as
-// JSON, for a principal-bound request (#5559). An unbound request
+// JSON, for a principal-bound request. An unbound request
 // completes its key with no payload at all, so its response is never
 // stored. Field names are kept short because every recorded key carries
 // one for its TTL.
@@ -61,9 +61,9 @@ type replayRecord struct {
 	// K is the writing transport: replayKindHTTP or replayKindGRPC.
 	K string `json:"k"`
 	// P binds the record to the principal whose request wrote it (see
-	// principalBinding; #5559). The record is replayed only to a request
+	// principalBinding). The record is replayed only to a request
 	// presenting the same non-empty binding. Empty — a record written
-	// before #5559 — means unbound: never replayed.
+	// before the binding existed — means unbound: never replayed.
 	P string `json:"p,omitempty"`
 	// FP fingerprints the request the record answers (see
 	// httpFingerprint / grpcFingerprint). A same-key request with a
@@ -123,7 +123,7 @@ func fingerprint(identity string) string {
 }
 
 // principalBinding returns the binding a replay record carries for a
-// request whose store key is scoped to an end-user principal (#5559): 32
+// request whose store key is scoped to an end-user principal: 32
 // hex characters of the SHA-256 of the length-framed parts. Each part is
 // prefixed with its 8-byte big-endian length, so no two distinct part
 // lists hash the same input — unlike the "\x00"-joined store key, whose
@@ -134,10 +134,10 @@ func fingerprint(identity string) string {
 // calling service plus the forwarded end-user scope token
 // ([grpcPrincipal]), or, on a server built with
 // [WithGRPCUserReplayBinding], plus a server-authenticated end user and
-// any scope token ([grpcUserPrincipal], #5563). A request with no end-user
+// any scope token ([grpcUserPrincipal]). A request with no end-user
 // principal has no binding ("") and is never answered with a replay,
 // unless an opt-in [WithReplayPrincipal] extractor declares one
-// ([httpDeclaredPrincipal], [grpcDeclaredPrincipal], #5562).
+// ([httpDeclaredPrincipal], [grpcDeclaredPrincipal]).
 func principalBinding(parts ...string) string {
 	h := sha256.New()
 	var lp [8]byte
@@ -164,7 +164,7 @@ func grpcPrincipal(caller, scope string) string {
 
 // bindGRPCUser is the first part of the binding of a gRPC call whose
 // server context carries an authenticated end user, on a server that
-// opted in with [WithGRPCUserReplayBinding] (#5563). Every binding
+// opted in with [WithGRPCUserReplayBinding]. Every binding
 // source has its own first part (the transport kind for the original
 // sources), so two sources never produce the same binding, even when
 // their other parts are equal: a scope token is client-controlled
@@ -173,8 +173,8 @@ const bindGRPCUser = "grpc+user"
 
 // grpcUserPrincipal is the [principalBinding] of a gRPC call from caller
 // (the intersvcauth calling service, "" when none) whose server context
-// carries the authenticated end user uid ([authn.UserIDFromContext],
-// #5563), plus the end-user scope token scope ("" when none): when a call
+// carries the authenticated end user uid ([authn.UserIDFromContext]),
+// plus the end-user scope token scope ("" when none): when a call
 // carries both, both bind it.
 func grpcUserPrincipal(caller, scope, uid string) string {
 	return principalBinding(bindGRPCUser, caller, scope, uid)
@@ -187,7 +187,7 @@ func grpcUserShare(caller, uid string) string {
 	return principalBinding(bindGRPCUser, caller, uid)
 }
 
-// First parts of the bindings [WithReplayPrincipal] declares (#5562), one
+// First parts of the bindings [WithReplayPrincipal] declares, one
 // per transport, apart from every other binding source (see
 // bindGRPCUser): a declared principal that spells a user ID or a scope
 // token never matches that user's or token's record.
@@ -213,7 +213,7 @@ func grpcDeclaredPrincipal(caller, p string) string {
 // boundTo reports whether rec may be replayed to a request whose
 // principal binding is principal: both must be non-empty and equal. An
 // unbound request (principal == "") or an unbound record (a record
-// written before #5559, or by an unbound request) never matches.
+// written before principal binding, or by an unbound request) never matches.
 func (rec replayRecord) boundTo(principal string) bool {
 	if principal == "" || rec.P == "" {
 		return false

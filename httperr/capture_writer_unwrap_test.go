@@ -1,7 +1,7 @@
 package httperr
 
 // Direct unit tooth for captureWriter.Unwrap — the http.ResponseController
-// traversal hook (#2198): it must return the exact embedded
+// traversal hook: it must return the exact embedded
 // http.ResponseWriter, never a copy or a differently-wrapped value.
 
 import (

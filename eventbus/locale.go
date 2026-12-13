@@ -24,7 +24,7 @@ import (
 // backend-dependent: the tenant ID and the deadline already survive
 // the NATS hop ([TenantIDHeader] / [DeadlineHeader]); before this
 // header the locale did NOT, so switching the bus backend Local→NATS
-// silently changed which locale [i18n.TC] resolved (issue #3407).
+// silently changed which locale [i18n.TC] resolved.
 //
 // Wire format: the raw locale string. Absent header = no locale was
 // explicitly attached to the publisher's ctx. The process default is
@@ -66,20 +66,20 @@ func injectLocale(ctx context.Context, headers nats.Header) {
 // arbitrary header value — none of which went through LocaleResolver's
 // validation. Without this check, an unvalidated string reaches
 // [i18n.WithLocale] and from there the consumer's rendering pipeline and
-// `<html lang>` (#4018).
+// `<html lang>`.
 func extractLocale(parent context.Context, headers nats.Header) context.Context {
 	return localeFromRaw(parent, headers.Get(LocaleHeader))
 }
 
 // WithLocaleHeader returns ctx carrying the request locale a stored message
 // recorded under [LocaleHeader] in headers — the map form the outbox keeps
-// (outbox.EnqueueBus captures the publisher's locale there, #5438) — when it
+// (outbox.EnqueueBus captures the publisher's locale there) — when it
 // is a syntactically valid BCP-47 tag, and ctx unchanged otherwise. It
 // applies the same check as the NATS consumer and [LocalRawBus.PublishRaw].
 //
 // Use it in a relay publisher that decodes a stored record and publishes
 // it through a transport with no raw-publish path, as the generated
-// outboxRelayPublisher's interim branch does (#5566), so consumers render
+// outboxRelayPublisher's interim branch does, so consumers render
 // in the locale of the request that enqueued the event.
 func WithLocaleHeader(ctx context.Context, headers map[string]string) context.Context {
 	return localeFromRaw(ctx, headers[LocaleHeader])
@@ -88,8 +88,8 @@ func WithLocaleHeader(ctx context.Context, headers map[string]string) context.Co
 // localeFromRaw stamps raw (a [LocaleHeader] value) onto parent via
 // [i18n.WithLocale] when it is a syntactically valid BCP-47 tag, and
 // returns parent unchanged otherwise. Shared by the NATS consumer
-// ([extractLocale]) and the in-process raw path ([LocalRawBus.PublishRaw],
-// #5438), so both validate identically.
+// ([extractLocale]) and the in-process raw path ([LocalRawBus.PublishRaw]),
+// so both validate identically.
 func localeFromRaw(parent context.Context, raw string) context.Context {
 	if raw == "" || !isBCP47Tag(raw) {
 		return parent

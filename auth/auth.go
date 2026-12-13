@@ -215,7 +215,6 @@ func VerifyPassword(plaintext, phc string) error {
 // MUST be non-empty — an empty userID returns ErrMissingSubject rather
 // than minting a signed token that deterministically fails every future
 // ParseToken (which rejects an empty `sub` claim with the same sentinel)
-// (#1794, #3864).
 //
 // ttl == 0 falls back to DefaultJWTTTL.
 func SignToken(userID string, secret []byte, ttl time.Duration) (string, error) {
@@ -253,14 +252,14 @@ func ParseToken(tokenStr string, secret []byte) (string, error) {
 		return "", ErrInsecureSecret
 	}
 	tok, err := jwt.Parse(tokenStr, func(t *jwt.Token) (any, error) {
-		// Algorithm pinning (issue #3274): pointer-identity check against
+		// Algorithm pinning: pointer-identity check against
 		// jwt.SigningMethodHS256, NOT a family-type assertion
 		// (*jwt.SigningMethodHMAC). The family type is shared by HS256,
 		// HS384, and HS512 — a type assertion matches all three, letting an
 		// HS384/HS512 token signed with the same symmetric key pass even
 		// though SignToken only ever mints HS256, violating the HS256-only
 		// contract this package documents. Pointer-identity accepts ONLY the
-		// singleton HS256 instance. (Mirrors intersvcauth's #2449 fix.)
+		// singleton HS256 instance. (Mirrors intersvcauth's fix.)
 		if t.Method != jwt.SigningMethodHS256 {
 			return nil, ErrInvalidToken
 		}

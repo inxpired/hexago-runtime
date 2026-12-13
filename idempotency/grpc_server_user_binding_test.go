@@ -1,6 +1,6 @@
 package idempotency
 
-// grpc_server_user_binding_test.go — #5563: a gRPC server that
+// grpc_server_user_binding_test.go — a gRPC server that
 // authenticates end users itself (a server interceptor stamps
 // authn.WithUserID before UnaryServerInterceptor runs) and opts in with
 // WithGRPCUserReplayBinding binds a completed call's replay record to that
@@ -8,7 +8,7 @@ package idempotency
 // unchanged (the user is NOT folded into it), so two users presenting one
 // key still share an entry: the second gets codes.AlreadyExists, never the
 // first user's reply. The default (no option) is pinned in
-// grpc_server_user_optin_test.go.
+// grpc_test.go.
 
 import (
 	"context"
@@ -59,13 +59,13 @@ func assertGRPCNoLeak(t *testing.T, resp any, err error) {
 	}
 }
 
-// TestUnaryServerInterceptor_ServerUserBindsReplay_5563: a call whose
+// TestUnaryServerInterceptor_ServerUserBindsReplay: a call whose
 // server context carries an authenticated end user, and no scope token,
 // is principal-bound on a server that opted in: the same user's same-key
 // retry gets the recorded reply and the handler runs once. Without the
 // option the retry gets AlreadyExists, because only a scope token counts
 // as a binding.
-func TestUnaryServerInterceptor_ServerUserBindsReplay_5563(t *testing.T) {
+func TestUnaryServerInterceptor_ServerUserBindsReplay(t *testing.T) {
 	for _, caller := range []string{"", "svc-a"} {
 		t.Run("caller="+caller, func(t *testing.T) {
 			calls := map[string]int{}
@@ -88,12 +88,12 @@ func TestUnaryServerInterceptor_ServerUserBindsReplay_5563(t *testing.T) {
 	}
 }
 
-// TestUnaryServerInterceptor_ServerUserReplayNeverCrossesUsers_5563 is the
+// TestUnaryServerInterceptor_ServerUserReplayNeverCrossesUsers is the
 // cross-principal negative: the user is not part of the store key, so bob
 // presenting alice's key meets alice's completed record. He must get
 // AlreadyExists with no reply, his handler must not run, and alice's own
 // retry is still replayed.
-func TestUnaryServerInterceptor_ServerUserReplayNeverCrossesUsers_5563(t *testing.T) {
+func TestUnaryServerInterceptor_ServerUserReplayNeverCrossesUsers(t *testing.T) {
 	for _, caller := range []string{"", "svc-a"} {
 		t.Run("caller="+caller, func(t *testing.T) {
 			calls := map[string]int{}
@@ -117,12 +117,12 @@ func TestUnaryServerInterceptor_ServerUserReplayNeverCrossesUsers_5563(t *testin
 	}
 }
 
-// TestUnaryServerInterceptor_ServerUserAndScopeTokenBothBind_5563: when a
+// TestUnaryServerInterceptor_ServerUserAndScopeTokenBothBind: when a
 // call carries a scope token AND a server-authenticated user, the binding
 // folds both. The token is part of the store key and the user is not, so
 // bob sending alice's token meets her record: no replay. A token-only call
 // (no server user) is a different binding too.
-func TestUnaryServerInterceptor_ServerUserAndScopeTokenBothBind_5563(t *testing.T) {
+func TestUnaryServerInterceptor_ServerUserAndScopeTokenBothBind(t *testing.T) {
 	calls := map[string]int{}
 	server := serverUserOptIn(NewMemoryStore())
 	if _, err := serverUserCall(server, "svc-a", "alice", "tok-T", "k-1", "alice", replyEcho(calls)); err != nil {
@@ -141,13 +141,13 @@ func TestUnaryServerInterceptor_ServerUserAndScopeTokenBothBind_5563(t *testing.
 	}
 }
 
-// TestUnaryServerInterceptor_ServerUserBindingIsDistinctFromScopeToken_5563
+// TestUnaryServerInterceptor_ServerUserBindingIsDistinctFromScopeToken
 // checks the bindings themselves, with seeded records under the IDENTICAL
 // store key a live request uses (a live-only test would pass on store-key
 // separation alone). A scope token is client-controlled metadata, so a
 // token that spells a user ID must never match that user's binding, and
 // the other way round.
-func TestUnaryServerInterceptor_ServerUserBindingIsDistinctFromScopeToken_5563(t *testing.T) {
+func TestUnaryServerInterceptor_ServerUserBindingIsDistinctFromScopeToken(t *testing.T) {
 	reply, err := proto.Marshal(wrapperspb.String("secret-of-alice"))
 	if err != nil {
 		t.Fatal(err)
@@ -214,13 +214,13 @@ func TestUnaryServerInterceptor_ServerUserBindingIsDistinctFromScopeToken_5563(t
 	}
 }
 
-// TestUnaryServerInterceptor_ServerUserReplayIsChargedPerUser_5563: a
+// TestUnaryServerInterceptor_ServerUserReplayIsChargedPerUser: a
 // record bound to a server-authenticated user is charged to that user's
 // share of the replay budget (with the calling service), not to the
 // calling service alone. Directly authenticated calls usually have no
 // calling service, so a caller-only share would put every user in one
 // bucket and let one user's records stop every other user's replay.
-func TestUnaryServerInterceptor_ServerUserReplayIsChargedPerUser_5563(t *testing.T) {
+func TestUnaryServerInterceptor_ServerUserReplayIsChargedPerUser(t *testing.T) {
 	probe := replayRecord{V: replayRecordVersion, K: replayKindGRPC, P: grpcUserPrincipal("", "", "alice"), FP: grpcFingerprint(protoUpperMethod), T: "google.protobuf.StringValue", R: []byte("0123456789abcdefghij")}
 	one := int64(len(probe.encode())) + replayChargeOverhead
 	withReplayBudget(t, newReplayBudget(64*one, one+one/2, time.Now)) // one record per principal
@@ -244,11 +244,11 @@ func TestUnaryServerInterceptor_ServerUserReplayIsChargedPerUser_5563(t *testing
 	}
 }
 
-// TestUnaryServerInterceptor_ServerUserReplayOverTheWire_5563 runs the
+// TestUnaryServerInterceptor_ServerUserReplayOverTheWire runs the
 // binding through a real gRPC server whose own auth interceptor stamps the
 // end user before the idempotency interceptor: alice's retry carries the
 // replay header, bob's same-key call gets AlreadyExists.
-func TestUnaryServerInterceptor_ServerUserReplayOverTheWire_5563(t *testing.T) {
+func TestUnaryServerInterceptor_ServerUserReplayOverTheWire(t *testing.T) {
 	const userMD = "x-test-user"
 	idem := serverUserOptIn(NewMemoryStore())
 	authThenIdem := func(ctx context.Context, req any, info *grpc.UnaryServerInfo, h grpc.UnaryHandler) (any, error) {

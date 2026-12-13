@@ -9,7 +9,7 @@
 // entity handlers, only the field set differing. Pulling that into a
 // generic runtime helper lets the handlers shrink to a single call
 // and gives Hexago a stable home for future filter-bar primitives
-// (date-range, enum-equals, numeric-range — see issue #444).
+// (date-range, enum-equals, numeric-range).
 //
 // Hexagonal-architecture note: this package is a substrate primitive
 // (utility, not abstraction). Handlers and presenters are free to

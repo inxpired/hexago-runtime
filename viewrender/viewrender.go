@@ -59,9 +59,9 @@ const EmptyDisplay = "—"
 // number is never "null" (0 is a real value → "0"), while a *T can be
 // unset (nil → "—") or present-and-zero (&0 → "0"). So a genuine 0 (a
 // 0-bps tax rate, a 0 amount) renders "0", never the "—" that means
-// "unset" (#3711: 0-vs-null). A []string is joined with ", "; a nil or
+// "unset" (0-vs-null). A []string is joined with ", "; a nil or
 // empty []string collapses to EmptyDisplay. A non-nil numeric pointer
-// also never leaks a raw pointer address (#1837). Callers that need
+// also never leaks a raw pointer address. Callers that need
 // type-specific formatting should use the matching Render* helper instead
 // (RenderDateShort, RenderBoolYesNo, RenderMoney).
 //
@@ -106,7 +106,7 @@ func RenderText(v any) string {
 		}
 		return "true"
 	case int:
-		// #3711: a non-pointer number is PRESENT — 0 renders "0", not "—".
+		// a non-pointer number is PRESENT — 0 renders "0", not "—".
 		return renderInt64(int64(x))
 	case int8, int16, int32, int64:
 		return renderInt64(toInt64(x))
@@ -131,7 +131,7 @@ func RenderText(v any) string {
 	// non-nil pointer must render the pointed-to value — without these
 	// cases the value fell through to the Stringer fallback below and
 	// collapsed to EmptyDisplay ("—"), while pre-RenderText scaffolds emit
-	// fmt.Sprint of the pointer → a hex address (#1837). Nil and
+	// fmt.Sprint of the pointer → a hex address. Nil and
 	// pointed-to zero collapse to EmptyDisplay, matching the value-numeric
 	// cases via the shared renderInt64 / renderUint64 helpers + float guards.
 	case *int:
@@ -185,7 +185,7 @@ func RenderText(v any) string {
 		}
 		return renderUint64(*x)
 	case *float32:
-		// #3711: a nil *T is unset ("—"); a non-nil pointer at 0 is present ("0").
+		// a nil *T is unset ("—"); a non-nil pointer at 0 is present ("0").
 		if x == nil {
 			return EmptyDisplay
 		}
@@ -240,7 +240,7 @@ func toUint64(v any) uint64 {
 }
 
 // renderInt64 / renderUint64 render a PRESENT integer, including 0 as
-// "0" (#3711). RenderText's value-int cases pass the value directly and
+// "0". RenderText's value-int cases pass the value directly and
 // its pointer-int cases nil-guard BEFORE calling these, so a nil *T still
 // collapses to "—" while a non-pointer 0 or a non-nil &0 renders "0".
 func renderInt64(v int64) string {
@@ -254,7 +254,7 @@ func renderUint64(v uint64) string {
 // RenderInt64 formats a signed 64-bit integer as a decimal string.
 // Unlike RenderText (which collapses the typed zero to EmptyDisplay),
 // RenderInt64 renders 0 as "0" — zero is a meaningful value for
-// count and money-amount fields (#1923). Negative values are rendered
+// count and money-amount fields. Negative values are rendered
 // with a leading "-".
 //
 // This is the renderer the generated views.go uses for int64 fields
@@ -273,8 +273,7 @@ func RenderInt64(v int64) string {
 // RenderDateShort renders a *time.Time as a short calendar date in
 // YYYY-MM-DD form (ISO-8601 calendar date). Nil pointer and zero
 // time both collapse to EmptyDisplay so the user never sees Go's
-// `<nil>` or `0001-01-01 …` defaults. Closes the display half of
-// #1482.
+// `<nil>` or `0001-01-01 …` defaults.
 //
 // Examples:
 //
@@ -329,7 +328,7 @@ func RenderDateTime(v *time.Time) string {
 // today (see the per-renderer fallback in RenderDateShortCtx /
 // RenderDateLongCtx), so en / the default locale / any unconfigured locale
 // keep byte-identical output. Indonesian (`id` / `id-ID`) renders the
-// little-endian dd/mm/yyyy form Indonesian readers expect (#10).
+// little-endian dd/mm/yyyy form Indonesian readers expect.
 var localeDateLayouts = map[i18n.Locale]string{
 	"id":    "02/01/2006",
 	"id-ID": "02/01/2006",
@@ -344,7 +343,7 @@ var localeDateTimeLayouts = map[i18n.Locale]string{
 }
 
 // englishDateLayouts / englishDateTimeLayouts are localeDateLayouts /
-// localeDateTimeLayouts' English-locale siblings (#4173): a numeric
+// localeDateTimeLayouts' English-locale siblings: a numeric
 // MM/DD/YYYY short form (mirroring the numeric convention localeDateLayouts
 // already gives Indonesian, rather than the wordier US long form) applied
 // when the request locale is genuinely, actively English.
@@ -364,7 +363,7 @@ var localeDateTimeLayouts = map[i18n.Locale]string{
 // auth-page locale links self-suppress below. Only a project that DECLARED a
 // real multi-locale set (English one of >= 2 active locales, not a silent
 // fallback) gets this table; every unwired / single-locale project keeps the
-// pre-#4173 ISO output unchanged.
+// old ISO output unchanged.
 var englishDateLayouts = map[i18n.Locale]string{
 	"en":    "01/02/2006",
 	"en-us": "01/02/2006",
@@ -414,10 +413,10 @@ func localeLayout(loc i18n.Locale, table map[i18n.Locale]string, fallback string
 
 // dateLayoutForLocale resolves the Go reference layout for ctx's request
 // locale, consulting idTable (localeDateLayouts / localeDateTimeLayouts)
-// UNCONDITIONALLY — matching #10, even an Accept-Language-only resolution to
+// UNCONDITIONALLY — even an Accept-Language-only resolution to
 // "id" on a project with no declared `locales:` gets the Indonesian layout —
 // then enTable (englishDateLayouts / englishDateTimeLayouts) ONLY when the
-// request carries a genuinely-declared multi-locale switch (#4173; see
+// request carries a genuinely-declared multi-locale switch (see
 // englishDateLayouts' doc for why English needs this extra gate and
 // Indonesian does not: i18n.DefaultLocale IS "en", so an ungated English
 // entry would reformat every unwired project's dates too). fallback applies
@@ -440,9 +439,9 @@ func dateLayoutForLocale(ctx context.Context, idTable, enTable map[i18n.Locale]s
 
 // RenderDateShortCtx is the locale-aware sibling of RenderDateShort. It reads
 // the request locale via i18n.FromContext(ctx) and formats v with that
-// locale's short-date layout: Indonesian → dd/mm/yyyy always (#10); English →
+// locale's short-date layout: Indonesian → dd/mm/yyyy always; English →
 // mm/dd/yyyy ONLY when the request is part of a genuinely-declared
-// multi-locale deployment (#4173 — see dateLayoutForLocale). Every unwired /
+// multi-locale deployment (see dateLayoutForLocale). Every unwired /
 // single-locale project keeps the ISO YYYY-MM-DD layout RenderDateShort uses,
 // so its output stays byte-identical. Nil pointer and zero time both collapse
 // to EmptyDisplay, matching RenderDateShort. Pass the htmx request context so
@@ -456,8 +455,8 @@ func RenderDateShortCtx(ctx context.Context, v *time.Time) string {
 }
 
 // RenderDateLongCtx is the locale-aware sibling of RenderDateLong. Indonesian
-// renders the numeric dd/mm/yyyy form (unconditionally, #10); English renders
-// the numeric mm/dd/yyyy form (ONLY when genuinely multi-locale, #4173) —
+// renders the numeric dd/mm/yyyy form (unconditionally); English renders
+// the numeric mm/dd/yyyy form (ONLY when genuinely multi-locale) —
 // both siblings deliberately reuse the SAME short-numeric layout tables as
 // RenderDateShortCtx rather than a distinct worded long form, mirroring
 // Indonesian's existing "long" == "short" convention. Every unwired /
@@ -472,8 +471,8 @@ func RenderDateLongCtx(ctx context.Context, v *time.Time) string {
 }
 
 // RenderDateTimeCtx is the locale-aware sibling of RenderDateTime. Indonesian
-// renders dd/mm/yyyy HH:MM (unconditionally, #10); English renders mm/dd/yyyy
-// HH:MM (ONLY when genuinely multi-locale, #4173). Every unwired /
+// renders dd/mm/yyyy HH:MM (unconditionally); English renders mm/dd/yyyy
+// HH:MM (ONLY when genuinely multi-locale). Every unwired /
 // single-locale project falls back to the ISO "2006-01-02 15:04" layout
 // RenderDateTime uses, so its output stays byte-identical. Nil and zero
 // collapse to EmptyDisplay. A nil ctx is treated as the default locale.
@@ -618,8 +617,7 @@ func RenderOptionDateLabel(date, id string) string {
 // false does NOT collapse to EmptyDisplay — for a bool field, false
 // is a meaningful value (the row IS not-active), not a missing one.
 // Picked the English Yes/No pair as the substrate default; non-English
-// projects override in a hand-edited views.go. Closes the display
-// half of #1485.
+// projects override in a hand-edited views.go.
 //
 // Examples:
 //
@@ -642,7 +640,7 @@ func RenderBoolYesNo(v bool) string {
 // The TCF guard fixes a latent raw-key bug: the earlier bare
 // i18n.TC(ctx, "common.yes") call rendered the literal string
 // "common.yes" under the default identity translator — a raw i18n key
-// on screen (#2695 regression class).
+// on screen (regression class).
 func RenderBoolYesNoCtx(ctx context.Context, v bool) string {
 	if v {
 		return i18n.TCF(ctx, "common.yes", "Yes")
@@ -760,7 +758,7 @@ func isOpaqueID(id string) bool {
 	case n >= 16 && isAllHex(id) && hasHexLetter(id):
 		// A purely numeric run (16-digit NIK, snowflake id) is a natural key
 		// a person reads and compares, never an opaque hash: truncating it
-		// makes ids sharing a prefix indistinguishable (#5468).
+		// makes ids sharing a prefix indistinguishable.
 		return true
 	case n == 36 && id[8] == '-' && id[13] == '-' && id[18] == '-' && id[23] == '-':
 		return isHexUUID(id)
@@ -847,7 +845,7 @@ func isAllCrockfordBase32(s string) bool {
 // of each underscore-delimited segment is decoded with utf8.DecodeRuneInString
 // before upper-casing, so a segment that starts with a multi-byte UTF-8 rune
 // (e.g. "ünique_city") upper-cases the whole leading rune correctly instead
-// of splitting its first byte and corrupting the encoding (#4246). Enum /
+// of splitting its first byte and corrupting the encoding. Enum /
 // status fields are ASCII-safe by spec-validation, but this function is also
 // reached by free-text "badge"-rendered report columns, which are not.
 //
@@ -957,7 +955,7 @@ func badgeTone(v string) string {
 	})
 	// A negation word ("not_completed", "non_active", "no_errors") flips the
 	// meaning of whatever status word it qualifies, so a negated value reads
-	// neutral rather than being tinted by the word it negates (#5469).
+	// neutral rather than being tinted by the word it negates.
 	for _, w := range words {
 		if badgeNegation[w] {
 			return ""
@@ -1000,7 +998,7 @@ var (
 		"scheduled": true, "warning": true, "trial": true, "waiting": true,
 		"unverified": true,
 	}
-	// badgeNegation words make a status neutral (see badgeTone, #5469).
+	// badgeNegation words make a status neutral (see badgeTone).
 	badgeNegation = map[string]bool{
 		"not": true, "non": true, "no": true, "never": true, "without": true,
 	}

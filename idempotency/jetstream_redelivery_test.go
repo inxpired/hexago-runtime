@@ -1,13 +1,13 @@
 package idempotency
 
-// jetstream_redelivery_test.go — the #4562 idempotency-posture
+// jetstream_redelivery_test.go — the idempotency-posture
 // acceptance: broker-level redelivery (now real, via the JetStream
 // durable-consumer subscribe path) is collapsed by [ConsumerWrap] to a
 // single inner-handler invocation, exactly as it collapses
 // application-level re-publishes. The redelivery is forced honestly: a
 // tiny consumer AckWait plus a first dispatch that outlives both it and
 // the bus HandlerTimeout (ignoring its cancelled ctx, so the in-progress
-// heartbeat stops at the timeout, #5553) makes the broker redeliver a
+// heartbeat stops at the timeout) makes the broker redeliver a
 // message whose handler DID succeed — the
 // crash-between-processing-and-ack shape — and the wrap's marked key
 // suppresses the duplicate dispatch.
@@ -51,7 +51,7 @@ func TestConsumerWrap_CollapsesJetStreamRedelivery(t *testing.T) {
 		URL:        srv.ClientURL(),
 		QueueGroup: "settler",
 		// The in-progress heartbeat keeps a running handler's message
-		// only up to HandlerTimeout (#5553); the first dispatch below
+		// only up to HandlerTimeout; the first dispatch below
 		// ignores its ctx and outlives it, so the heartbeat stops.
 		HandlerTimeout: 100 * time.Millisecond,
 		JetStream: &eventbus.JetStreamConfig{
@@ -116,9 +116,9 @@ func TestConsumerWrap_CollapsesJetStreamRedelivery(t *testing.T) {
 }
 
 // TestConsumerWrap_JetStream_CrashedHolderLeaseIsRetriedNotAcked is the
-// #5116 acceptance on a real durable consumer: a previous attempt died
+// acceptance on a real durable consumer: a previous attempt died
 // mid-handler and left its in-flight lease in the shared store. Before
-// #5116 the wrap answered every redelivery with nil — the bus Acked it
+// that change the wrap answered every redelivery with nil — the bus Acked it
 // and the event was lost for good. Now the redelivery is deferred with
 // eventbus.RetryLater (a delayed nak), and once the dead holder's lease
 // expires the next redelivery runs the handler exactly once.
@@ -143,7 +143,7 @@ func TestConsumerWrap_JetStream_CrashedHolderLeaseIsRetriedNotAcked(t *testing.T
 			Stream:   "wrap_crashed_holder",
 			Subjects: []string{"payment.settled"},
 			// A short AckWait: the retry-later nak carries the remaining
-			// lease (#5419), so the wait costs one delivery regardless.
+			// lease, so the wait costs one delivery regardless.
 			AckWait: 300 * time.Millisecond,
 		},
 	}, registry)
@@ -196,7 +196,7 @@ func TestConsumerWrap_JetStream_CrashedHolderLeaseIsRetriedNotAcked(t *testing.T
 }
 
 // TestConsumerWrap_JetStream_CrashedHolderOutlastsASmallDeliveryBudget is
-// the #5419 follow-up from the B14 security review: a retry-later nak used
+// the follow-up from the B14 security review: a retry-later nak used
 // to be clamped to AckWait, so waiting out a crashed holder's lease cost
 // lease/AckWait deliveries. With a short AckWait those naks exhausted
 // MaxDeliver before the lease expired; the broker then stopped

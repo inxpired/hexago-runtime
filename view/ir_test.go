@@ -8,10 +8,10 @@ package view
 
 import "testing"
 
-// TestScriptNonceField_Issue2646 asserts that Script carries a Nonce field
-// (closes #2646). The field must be a string and round-trip through a struct
+// TestScriptNonceField asserts that Script carries a Nonce field
+// The field must be a string and round-trip through a struct
 // literal without error.
-func TestScriptNonceField_Issue2646(t *testing.T) {
+func TestScriptNonceField(t *testing.T) {
 	s := Script{
 		Body:  "init();",
 		Nonce: "abc123==",
@@ -26,10 +26,10 @@ func TestScriptNonceField_Issue2646(t *testing.T) {
 	}
 }
 
-// TestModalAriaLabelFields_Issue2669 asserts that Modal carries AriaLabel and
-// AriaLabelledBy string fields (closes #2669). Both fields must round-trip
+// TestModalAriaLabelFields asserts that Modal carries AriaLabel and
+// AriaLabelledBy string fields. Both fields must round-trip
 // through struct literals.
-func TestModalAriaLabelFields_Issue2669(t *testing.T) {
+func TestModalAriaLabelFields(t *testing.T) {
 	m := Modal{
 		ID:        "dialog",
 		AriaLabel: "Confirm deletion",
@@ -56,10 +56,10 @@ func TestModalAriaLabelFields_Issue2669(t *testing.T) {
 	}
 }
 
-// TestFieldAcceptField_Issue2698 asserts that Field carries an Accept field
-// (closes #2698). The field must be a string and round-trip through a struct
+// TestFieldAcceptField asserts that Field carries an Accept field
+// The field must be a string and round-trip through a struct
 // literal without error.
-func TestFieldAcceptField_Issue2698(t *testing.T) {
+func TestFieldAcceptField(t *testing.T) {
 	f := Field{
 		Name:   "photo",
 		Label:  "Photo",

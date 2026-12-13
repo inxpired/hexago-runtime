@@ -1,7 +1,7 @@
 package htmx
 
 // embed_origin_test.go — unit teeth for the E1 embed-origin render stash
-// (issue #4146). The by-parent handler records "this fragment was requested BY
+// The by-parent handler records "this fragment was requested BY
 // a parent document"; the row controls rendered into it read the flag back so
 // their own mutation requests can be answered inline instead of retargeting a
 // #<entity>-form-errors slot the parent document never renders.

@@ -1,6 +1,6 @@
 package intersvcauth
 
-// verify_at_test.go — JWTVerifier.VerifyFullAt (#5113): the temporal
+// verify_at_test.go — JWTVerifier.VerifyFullAt: the temporal
 // claims are judged at a supplied instant (the broker's stored timestamp
 // for a durable message), everything else exactly as VerifyFull.
 

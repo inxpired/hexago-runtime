@@ -34,7 +34,7 @@ const maxDeadlineRelative = 24 * time.Hour
 // Unix epoch. Absent header = no propagated deadline. Unparseable header
 // = log warning, treat as absent (the publish proceeds unsynchronized
 // rather than fail). Either way the consumer still bounds the dispatch
-// with its own [NATSConfig.HandlerTimeout] (#5420): the handler ctx
+// with its own [NATSConfig.HandlerTimeout]: the handler ctx
 // expires at the earlier of the two.
 //
 // Trust assumption: publisher + consumer system clocks are NTP-synced

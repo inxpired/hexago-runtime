@@ -2,7 +2,7 @@ package idempotency
 
 // grpc_replay_test.go — UnaryServerInterceptor over a TwoPhaseStore
 // replays the recorded outcome of a COMPLETED call (the protobuf reply,
-// or a non-transient status) to a same-key retry (#5430), with the
+// or a non-transient status) to a same-key retry, with the
 // idempotent-replayed response header. AlreadyExists stays for an
 // in-flight duplicate, another method's record, a reply that cannot be
 // replayed, a legacy store, and every stream duplicate.
@@ -76,7 +76,7 @@ func dialProtoUpper(t *testing.T, srv *protoUpperServer, interceptor grpc.UnaryS
 
 // testScopeToken is the end-user scope token the replay tests forward so
 // that their store keys are principal-bound and a completed duplicate can
-// be replayed (#5559). The server does not verify it; any valid value
+// be replayed. The server does not verify it; any valid value
 // binds the record to that token.
 const testScopeToken = "scope-token-of-u-test"
 
@@ -98,7 +98,7 @@ func callUpper(t *testing.T, conn *grpc.ClientConn, key, in string) (*wrapperspb
 	return reply, header, err
 }
 
-// TestUnaryServerInterceptor_CompletedDuplicateReplaysReply is the #5430
+// TestUnaryServerInterceptor_CompletedDuplicateReplaysReply is the
 // gRPC regression: the retry of a completed call gets the recorded reply
 // (and the replay header) and the handler runs once. Before the fix the
 // retry got codes.AlreadyExists, which a client treats as final.
@@ -152,7 +152,7 @@ func TestUnaryServerInterceptor_CompletedInvalidArgumentReplaysStatus(t *testing
 
 // unaryDirect drives the interceptor without a server: method names the
 // RPC, handler counts its calls. Every call carries the test end-user
-// scope token, so its record is principal-bound (#5559).
+// scope token, so its record is principal-bound.
 func unaryDirect(store Store, method string, handler grpc.UnaryHandler) func(key string) (any, error) {
 	interceptor := UnaryServerInterceptor(store, time.Hour)
 	return func(key string) (any, error) {
@@ -185,7 +185,7 @@ func TestUnaryServerInterceptor_MethodMismatchAlreadyExists(t *testing.T) {
 // TestUnaryServerInterceptor_UnreplayableReplyAlreadyExists: a reply that
 // is not a protobuf message, one over MaxReplayBodyBytes, or a recorded
 // type the registry does not know still completes the key but answers
-// the retry with AlreadyExists (the pre-#5430 answer).
+// the retry with AlreadyExists (the earlier answer).
 func TestUnaryServerInterceptor_UnreplayableReplyAlreadyExists(t *testing.T) {
 	big := wrapperspb.Bytes(make([]byte, MaxReplayBodyBytes+1))
 	cases := map[string]any{
@@ -326,7 +326,7 @@ func TestUnaryServerInterceptor_TwoPhaseBeginErrorIsInternal(t *testing.T) {
 }
 
 // TestUnaryServerInterceptor_LegacyStoreKeepsAlreadyExists pins the
-// pre-#5430 contract for a custom store without TwoPhaseStore: no replay,
+// earlier contract for a custom store without TwoPhaseStore: no replay,
 // AlreadyExists for every duplicate; transient codes and panics release.
 func TestUnaryServerInterceptor_LegacyStoreKeepsAlreadyExists(t *testing.T) {
 	store := newLegacyMarkStore()
@@ -359,7 +359,7 @@ func TestUnaryServerInterceptor_LegacyStoreKeepsAlreadyExists(t *testing.T) {
 
 // TestStreamServerInterceptor_CompletedDuplicateStillAlreadyExists:
 // streams cannot be replayed, so on a TwoPhaseStore every duplicate stream
-// open — in flight or completed, even of a principal-bound key (#5559) —
+// open — in flight or completed, even of a principal-bound key —
 // is AlreadyExists; a transient close or a panic aborts the lease.
 func TestStreamServerInterceptor_CompletedDuplicateStillAlreadyExists(t *testing.T) {
 	for label, store := range map[string]lenStore{"two-phase": NewMemoryStore(), "legacy": newLegacyMarkStore()} {
@@ -431,7 +431,7 @@ func TestStreamServerInterceptor_TwoPhaseInFlightAndErrors(t *testing.T) {
 }
 
 // TestUnaryServerInterceptor_ReplayedStatusDropsDetails pins a documented
-// replay limit (#5430): a completed non-transient error is replayed with
+// replay limit: a completed non-transient error is replayed with
 // its recorded code and message only. The original status details are
 // not part of the record, so the replayed status carries none.
 func TestUnaryServerInterceptor_ReplayedStatusDropsDetails(t *testing.T) {

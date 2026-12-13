@@ -1,9 +1,9 @@
 package redisstore_test
 
-// redisstore_client_namespace_test.go — #5586 on the production store: a
+// redisstore_client_namespace_test.go — the client namespace on the production store: a
 // client's Idempotency-Key equal to an event consumer's dedup key must not
 // complete that key in the shared Redis, and a record written under the
-// pre-#5586 key still dedupes after the upgrade (#5588: unless the request
+// old key still dedupes after the upgrade (unless the request
 // is anonymous, or its principal is named like a ConsumerWrapNamed handler
 // built in this process).
 
@@ -47,12 +47,12 @@ func TestStore_ClientKeyCannotCompleteAConsumerKey(t *testing.T) {
 	}
 }
 
-// TestStore_PrePartitionClientRecords_5588: a user-scoped record under the
-// pre-#5586 key shape still answers the duplicate: a bound client replay
+// TestStore_PrePartitionClientRecords: a user-scoped record under the
+// old key shape still answers the duplicate: a bound client replay
 // record is replayed to its user, and a payload-less completion (what
-// every pre-#5430 build recorded a client key as) gets the 409. An
-// anonymous key is not probed at all (#5588), so that request runs once.
-func TestStore_PrePartitionClientRecords_5588(t *testing.T) {
+// every earlier build recorded a client key as) gets the 409. An
+// anonymous key is not probed at all, so that request runs once.
+func TestStore_PrePartitionClientRecords(t *testing.T) {
 	s, mr, _ := newTestStore(t)
 	calls := 0
 	h := idempotency.HTTPMiddleware(s, time.Hour)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -73,7 +73,7 @@ func TestStore_PrePartitionClientRecords_5588(t *testing.T) {
 
 	// A bound client replay record under the old shape: write one through
 	// the middleware, then move it from its partitioned key to the legacy
-	// key, as a pre-#5586 build would have stored it.
+	// key, as an earlier build would have stored it.
 	if rec := send("k-bound", "alice"); rec.Code != http.StatusCreated || calls != 1 {
 		t.Fatalf("seed request = %d (calls %d)", rec.Code, calls)
 	}
@@ -111,13 +111,13 @@ func TestStore_PrePartitionClientRecords_5588(t *testing.T) {
 	}
 }
 
-// TestStore_PrincipalNamedLikeAConsumerIsNotProbed_5588: on the production
+// TestStore_PrincipalNamedLikeAConsumerIsNotProbed: on the production
 // store, a user whose ID equals a ConsumerWrapNamed handler name built in
 // this process, sending a processed event's dedup key, spells that
-// consumer's record in the pre-#5586 shape. The probe is skipped for that
+// consumer's record in the old shape. The probe is skipped for that
 // principal, so the request runs (no 409 oracle) and the consumer's record
 // is left exactly as it was.
-func TestStore_PrincipalNamedLikeAConsumerIsNotProbed_5588(t *testing.T) {
+func TestStore_PrincipalNamedLikeAConsumerIsNotProbed(t *testing.T) {
 	s, mr, _ := newTestStore(t)
 	ran := 0
 	keyFn := idempotency.EventNamePlusFn(func(e eventbus.DomainEvent) string { return e.(settledEvent).ID })

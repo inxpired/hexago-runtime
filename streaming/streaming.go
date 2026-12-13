@@ -116,7 +116,7 @@ type ShellOption func(*shellConfig)
 // executes the streaming runtime while the policy can drop the broad
 // 'unsafe-inline' directive. Without a nonce on the injected scripts, a
 // nonce-based CSP silently blocks the __streamSlot runtime and every
-// chunk script, so skeletons never get replaced (issue #3348).
+// chunk script, so skeletons never get replaced.
 //
 // Supply a cryptographically random, base64-encoded value generated
 // fresh per request (never a static string, which negates the CSP
@@ -134,7 +134,7 @@ func WithNonce(nonce string) ShellOption {
 // non-empty. The nonce is HTML-escaped for the double-quoted attribute
 // context (the same encoding view.Script uses), so a malformed value
 // cannot terminate the attribute early. An empty nonce yields the bare
-// "<script>" for byte-identical back-compat with pre-#3348 output.
+// "<script>" for byte-identical back-compat with output from before nonce support.
 func scriptOpen(nonce string) string {
 	if nonce == "" {
 		return "<script>"
@@ -156,7 +156,7 @@ func scriptOpen(nonce string) string {
 //
 // Pass WithNonce to emit a CSP nonce on the injected runtime script (and
 // on the chunk scripts written by the returned Streamer) so streaming
-// works under a nonce-based Content-Security-Policy (issue #3348).
+// works under a nonce-based Content-Security-Policy.
 func Shell(ctx context.Context, w http.ResponseWriter, renderer view.Renderer, page view.Node, opts ...ShellOption) (*Streamer, error) {
 	var cfg shellConfig
 	for _, opt := range opts {
@@ -175,9 +175,9 @@ func Shell(ctx context.Context, w http.ResponseWriter, renderer view.Renderer, p
 	// </head>. Anchoring the search to the post-</head> suffix avoids BOTH
 	// failure modes: a stray "<body" inside the <head> (an HTML comment, a
 	// data-* attribute, or any raw node in Page.Head) — which a plain Index
-	// from 0 would hit (#2044 original) — AND a literal "<body" in body TEXT
+	// from 0 would hit — AND a literal "<body" in body TEXT
 	// content later in the document (e.g. "<p>The <body> tag…</p>") — which a
-	// LastIndex would hit (#2044 regression). If there is no </head> (unusual
+	// LastIndex would hit. If there is no </head> (unusual
 	// for a streamed shell), fall back to searching from the start.
 	searchFrom := 0
 	if headClose := bytes.Index(full, []byte("</head>")); headClose >= 0 {
@@ -260,7 +260,7 @@ func withWriteDeadline(rc *http.ResponseController, fn func() error) error {
 //
 // The chunk <script> carries the CSP nonce supplied to Shell via
 // WithNonce (if any), matching the injected runtime script so the whole
-// stream executes under a nonce-based Content-Security-Policy (#3348).
+// stream executes under a nonce-based Content-Security-Policy.
 func (s *Streamer) Chunk(ctx context.Context, slot string, body view.Node) error {
 	if s.closed {
 		return errors.New("streaming: Chunk called after Close")
@@ -299,7 +299,7 @@ func (s *Streamer) Close() error {
 		return nil
 	}
 	// Only set s.closed = true AFTER the write succeeds. Setting it before the
-	// write (the original bug, issue #2045) permanently prevents the suffix
+	// write (the original bug) permanently prevents the suffix
 	// from being written if the write fails — any subsequent Close() call
 	// sees s.closed=true and returns nil without attempting the write, leaving
 	// the document without </body></html>. By setting s.closed only on success,
@@ -334,7 +334,7 @@ func Skeleton(slot string, minHeight int) view.Node {
 	if slot == "" {
 		return view.RawHTML{}
 	}
-	// #2283: use html/template.HTMLEscapeString for the id HTML attribute value.
+	// use html/template.HTMLEscapeString for the id HTML attribute value.
 	// Splicing a JSON literal (json.Marshal) into a double-quoted HTML attribute
 	// is unsafe: json.Marshal encodes `"` as `\"` (backslash-quote), but HTML
 	// has no backslash escape — the parser treats the `"` as the attribute
@@ -347,11 +347,11 @@ func Skeleton(slot string, minHeight int) view.Node {
 	// back to the original slot string, which matches what Chunk passes to
 	// document.getElementById: Chunk uses json.Marshal(slot) as a JS literal
 	// whose JS evaluation also yields the original slot string — both sides
-	// resolve to the same DOM id (#2283, supersedes the #2197 json.Marshal claim).
+	// resolve to the same DOM id (this supersedes the json.Marshal claim).
 	//
-	// Control-character mismatch (#2197): HTMLEscapeString does not modify
+	// Control-character mismatch: HTMLEscapeString does not modify
 	// control characters so they appear verbatim in the attribute and also
-	// in the JS-decoded slot — the #2197 invariant holds without json.Marshal.
+	// in the JS-decoded slot — the invariant holds without json.Marshal.
 	safeID := template.HTMLEscapeString(slot)
 	if minHeight <= 0 {
 		return view.RawHTML{HTML: fmt.Sprintf(`<div id="%s" class="hexago-stream-skeleton"></div>`, safeID)}

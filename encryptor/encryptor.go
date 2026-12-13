@@ -264,7 +264,7 @@ func newAEAD(key []byte) (cipher.AEAD, error) {
 
 // containsSubslice reports whether b contains sub as a contiguous subsequence
 // at any byte offset. This is used to detect key overlap at all positions, not
-// just the prefix (fixing #2432 which only checked prefix overlap).
+// just the prefix (an earlier check only covered prefix overlap).
 func containsSubslice(b, sub []byte) bool {
 	if len(sub) == 0 || len(sub) > len(b) {
 		return false
@@ -472,7 +472,7 @@ const TrigramInputMaxRunes = 200
 // strings.ToLower + rune-decode preprocessing pass, not after, so an
 // oversized plaintext (bounded only by the caller's own body-size limit,
 // not by this cap) cannot force unbounded preprocessing work ahead of the
-// cap taking effect (#4255).
+// cap taking effect.
 func (e *Encryptor) Trigrams(domain, plaintext string) []string {
 	// TrigramInputMaxRunes*utf8.UTFMax bytes is guaranteed to hold the first
 	// TrigramInputMaxRunes runes intact (utf8.UTFMax is the max byte-length

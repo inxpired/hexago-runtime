@@ -86,10 +86,10 @@ func TestActionHierarchy_DeleteClassSuppressesPrimaryDefault(t *testing.T) {
 			t.Errorf("the Delete button must carry row-action-delete's own color %q so the danger red wins regardless of which layer TailwindMergeClass resolves; got:\n%s", want, got)
 		}
 	}
-	// The Nocturne (#4943) outlined submit default: every token in a
+	// The Nocturne outlined submit default: every token in a
 	// conflict group the suppression override restates must be displaced.
-	// (The override restates no border colour, so a frozen pre-#4145
-	// submit-shaped Delete keeps the 1px outline until `hexago gen`'s
+	// (The override restates no border colour, so a frozen older submit-shaped
+	// Delete keeps the 1px outline until `hexago gen`'s
 	// delete-control migrator rewrites it to the current link shape.)
 	for _, gone := range []string{"text-primary-700", "dark:text-primary-400", "hover:bg-primary-500/[.12]", "px-4", "py-2", "rounded-lg", "inline-flex"} {
 		if strings.Contains(got, gone) {

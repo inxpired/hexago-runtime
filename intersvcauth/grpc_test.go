@@ -371,7 +371,7 @@ func TestUnaryServerInterceptor_RejectsWrongAudience(t *testing.T) {
 }
 
 // TestUnaryServerInterceptor_RejectsFutureNbf_Unauthenticated guards
-// #3867 at the gRPC layer: isAuthSentinel previously omitted
+// the gRPC layer: isAuthSentinel previously omitted
 // ErrNotYetValid, so a future-`nbf` token fell through to the
 // Unavailable branch instead of Unauthenticated — misreporting a
 // deterministically-denied client-auth condition as a retryable
@@ -423,10 +423,10 @@ func TestUnaryServerInterceptor_RejectsEmptyAuthHeader(t *testing.T) {
 }
 
 // TestUnaryServerInterceptor_AcceptsValidTokenAfterEmptyLeadingValue is the
-// regression test for issue #2823: when a proxy/gateway prepends an empty
+// regression test: when a proxy/gateway prepends an empty
 // placeholder to the authorization metadata (["","Bearer valid"]), the
 // interceptor must accept the request rather than short-circuiting on the
-// empty values[0]. Mirrored from the idempotency fix (#2457).
+// empty values[0]. Mirrored from the idempotency fix.
 func TestUnaryServerInterceptor_AcceptsValidTokenAfterEmptyLeadingValue(t *testing.T) {
 	signer, _ := NewJWTSigner(validKey)
 	verifier, _ := NewJWTVerifier(validKey)
@@ -907,8 +907,8 @@ func TestGRPCRoundTrip_PropagatesTenantIDFromContext(t *testing.T) {
 	}
 }
 
-// TestFirstNonEmptyAuthValue unit-tests the multi-value helper added for
-// issue #2823. Exercises nil/empty/all-empty/mixed/all-non-empty inputs.
+// TestFirstNonEmptyAuthValue unit-tests the multi-value helper.
+// Exercises nil/empty/all-empty/mixed/all-non-empty inputs.
 func TestFirstNonEmptyAuthValue(t *testing.T) {
 	cases := []struct {
 		name   string

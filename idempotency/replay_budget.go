@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// Replay budget (#5430 follow-up from the B14 security review).
+// Replay budget (follow-up from the B14 security review).
 //
 // A recorded response costs the store up to ~1.4 MiB (a body of
 // [MaxReplayBodyBytes], JSON- and base64-encoded) for the whole TTL, where
@@ -19,10 +19,10 @@ import (
 //   - replayBudgetTotal across every caller, and
 //   - replayBudgetPerPrincipal per principal (an HTTP end user; a gRPC
 //     calling service, or, with [WithGRPCUserReplayBinding], a calling
-//     service and the end user a server interceptor authenticated, #5563).
+//     service and the end user a server interceptor authenticated).
 //
 // One perPrincipal share of the total is held back for principals that
-// have no live record (#5614): principals that already hold records can
+// have no live record: principals that already hold records can
 // use the total only up to total - perPrincipal, so a new principal's
 // first response is recorded even when the busy ones have used all they
 // may. The held-back share is a single pool, not one per newcomer: a new
@@ -30,7 +30,7 @@ import (
 //
 // A response that does not fit is NOT dropped from the completion: the
 // key is still completed, with a payload-less "not replayable" record, so
-// a same-key retry gets the pre-#5430 duplicate answer (409 /
+// a same-key retry gets the earlier duplicate answer (409 /
 // codes.AlreadyExists) and the handler never runs twice. Charges are
 // released when the record's TTL ends, or at once when the Complete that
 // was to write the record fails (B14a second security review, F3): no
@@ -48,7 +48,7 @@ const (
 
 // defaultReplayBudget is the process-wide budget every [HTTPMiddleware]
 // and [UnaryServerInterceptor] built without [WithReplayBudget] draws
-// from (#5590: the option gives a transport its own budget instead). Each
+// from (the option gives a transport its own budget instead). Each
 // captures it when it is built; tests swap it before building one.
 var defaultReplayBudget = newReplayBudget(replayBudgetTotal, replayBudgetPerPrincipal, time.Now)
 
@@ -129,7 +129,7 @@ func (b *replayBudget) reserve(principal string, size int, ttl time.Duration) *r
 }
 
 // limitFor is the total a principal holding have live bytes may draw the
-// process total up to (#5614). A principal with live records ("established")
+// process total up to. A principal with live records ("established")
 // may not use the last perPrincipal share of the total, which stays free
 // for a principal with none: otherwise total / perPrincipal busy
 // principals filled the budget and every other principal's first response

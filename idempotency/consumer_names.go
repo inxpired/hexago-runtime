@@ -6,8 +6,8 @@ import (
 )
 
 // consumerNames is the set of handler names [ConsumerWrapNamed] has been
-// called with in this process (#5588). [beginClientKey] reads it to skip
-// the pre-#5586 legacy probe for a principal named like one of them: a
+// called with in this process. [beginClientKey] reads it to skip
+// the pre-partition legacy probe for a principal named like one of them: a
 // ConsumerWrapNamed record is name\x00eventKey, which is exactly the legacy
 // shape of that principal's client key, so probing it would answer the
 // request from the consumer's record (an existence oracle on event IDs)
@@ -25,7 +25,7 @@ func registerConsumerName(name string) {
 	consumerNames.Store(name, struct{}{})
 }
 
-// principalShadowsConsumer reports whether the pre-#5586 legacy shape of a
+// principalShadowsConsumer reports whether the pre-partition legacy shape of a
 // client key scoped to principal can be a [ConsumerWrapNamed] record of a
 // handler built in this process. The legacy key starts with the principal
 // followed by a NUL, and a handler name is non-empty and NUL-free, so a

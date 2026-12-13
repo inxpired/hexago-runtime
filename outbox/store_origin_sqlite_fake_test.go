@@ -1,6 +1,6 @@
 package outbox_test
 
-// store_origin_sqlite_fake_test.go — origin scoping (#5734) on the SQLite
+// store_origin_sqlite_fake_test.go — origin scoping on the SQLite
 // store over its semantic fake: the in-place upgrade of a table created
 // before the origin column existed (idempotent, concurrent-replica safe,
 // untouched by an unscoped store), the scoped statements' error paths, the
@@ -243,7 +243,7 @@ func waitUntil(t *testing.T, what string, cond func() bool) {
 	}
 }
 
-// TestSQLiteStore_RelayOriginIsolation is the #5734 proof through the REAL
+// TestSQLiteStore_RelayOriginIsolation is the proof through the REAL
 // SQLite store: two relays over one table, each publishing into its OWN
 // LocalBus, a subscriber only on the writer's bus. The subscriber-less
 // binary's relay runs first and has polled the store several times; the

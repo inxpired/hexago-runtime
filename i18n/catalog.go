@@ -4,7 +4,7 @@ import "strings"
 
 // MapTranslator builds a [Translator] over static per-locale message
 // maps with a deterministic fallback chain — the shipped form of the
-// long-deferred #445 Part 2. Install it at boot:
+// long-deferred second part. Install it at boot:
 //
 //	i18n.SetTranslator(i18n.MapTranslator(map[i18n.Locale]map[string]string{
 //		"id": messagesID,
@@ -23,7 +23,7 @@ import "strings"
 // Returning "" (NEVER the key) at the end of the chain is deliberate:
 // it hands control back to the [TCF] guard, so the worst case on
 // screen is the call site's English fallback literal — never a raw
-// key like "invoice.field.issue_date" (#2695 regression class).
+// key like "invoice.field.issue_date" (the raw-key regression class).
 //
 // Locale tags are matched case-insensitively: both the catalog map
 // keys and the lookup locale are lowercased, matching the

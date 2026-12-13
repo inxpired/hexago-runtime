@@ -1,6 +1,6 @@
 package outbox_test
 
-// store_origin_mongo_fake_test.go — origin scoping (#5734) on the MongoDB
+// store_origin_mongo_fake_test.go — origin scoping on the MongoDB
 // store: the exact filter and update shapes the store sends through the
 // driver-free seam (the generated outboxMongoColl passes the filter map
 // through unchanged, so these shapes ARE what a real server evaluates), the

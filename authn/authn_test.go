@@ -101,7 +101,7 @@ func TestUserIDFromContextWrongValueType(t *testing.T) {
 }
 
 // TestFunctionValueKeyIsNotContextKey is a regression pinning test for issue
-// #1981: documents the hazard that motivated fixing the godoc example in the
+// documents the hazard that motivated fixing the godoc example in the
 // generated auth handler templates.
 //
 // In the generated auth package, UserIDKey is a FUNCTION: `func UserIDKey()

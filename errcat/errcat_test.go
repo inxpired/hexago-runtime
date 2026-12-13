@@ -8,6 +8,34 @@ import (
 	"github.com/inxpired/hexago-runtime/errcat"
 )
 
+// DetailedMessage's result is what clients read. This pins which wrap shapes
+// publish the text around a sentinel, as its documentation warns.
+func TestDetailedMessage_ClientVisibleShapes(t *testing.T) {
+	sentinel := errcat.New("peer unavailable", errcat.Unavailable)
+	var cat errcat.Categorizer
+	if !errors.As(sentinel, &cat) {
+		t.Fatal("errcat.New returned no Categorizer")
+	}
+	raw := errors.New("dial tcp 10.0.0.7:5432: refused")
+	base := sentinel.Error()
+
+	for _, tc := range []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"suffix after the sentinel is public", fmt.Errorf("%w: %s", sentinel, raw.Error()), base + ": " + raw.Error()},
+		{"wrapped join is public", fmt.Errorf("%w", errors.Join(sentinel, raw)), base + "\n" + raw.Error()},
+		{"bare join stays private", errors.Join(sentinel, raw), base},
+		{"two %w verbs stay private", fmt.Errorf("%w: %w", sentinel, raw), base},
+		{"context in front stays private", fmt.Errorf("dialing %s: %w", raw.Error(), sentinel), base},
+	} {
+		if got := errcat.DetailedMessage(tc.err, cat); got != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
 func TestNew_CarriesCategory(t *testing.T) {
 	err := errcat.New("not found", errcat.NotFound)
 	if got := errcat.CategoryOf(err); got != errcat.NotFound {
@@ -81,8 +109,8 @@ func TestCustomCategorizer(t *testing.T) {
 	}
 }
 
-// TestDetailedMessage_SingleWrapSuffixSurfaces guards #3861: the shared
-// helper extracted for httperr's #3437 fix must surface a single linear
+// TestDetailedMessage_SingleWrapSuffixSurfaces guards the rule that the shared
+// helper extracted for httperr's fix must surface a single linear
 // wrap's appended detail (e.g. a missing field name) rather than the bare
 // sentinel message, and both httperr and grpcerr consume this same helper.
 func TestDetailedMessage_SingleWrapSuffixSurfaces(t *testing.T) {
@@ -103,7 +131,7 @@ func TestDetailedMessage_SingleWrapSuffixSurfaces(t *testing.T) {
 }
 
 // TestDetailedMessage_ExcludesJoinAndPrefixWraps guards the safety half of
-// #3861/#3437/#2870: errors.Join (multi-error Unwrap() []error) and a wrap
+// errors.Join (multi-error Unwrap() []error) and a wrap
 // that PREFIXES the sentinel (not a suffix-preserving extension) must both
 // fall back to the bare sentinel message, never leaking a raw joined half.
 func TestDetailedMessage_ExcludesJoinAndPrefixWraps(t *testing.T) {

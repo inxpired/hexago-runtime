@@ -90,7 +90,7 @@ func assertUnchanged(t *testing.T, label string, got, cause error) {
 	}
 }
 
-// TestPostgres_ClassifiesEveryMappedSQLSTATE pins the #4972 table for
+// TestPostgres_ClassifiesEveryMappedSQLSTATE pins the table for
 // Postgres: every data / constraint SQLSTATE a client value can provoke maps
 // to its 4xx kind, naming the column when the driver reported one.
 func TestPostgres_ClassifiesEveryMappedSQLSTATE(t *testing.T) {
@@ -137,8 +137,8 @@ func TestPostgres_UnmappedStaysInternal(t *testing.T) {
 	}
 }
 
-// TestPgxEncode_ClassifiesClientSideRangeRefusal pins the shape #4972's
-// consumer actually hit: under pgx's default statement-cache mode the
+// TestPgxEncode_ClassifiesClientSideRangeRefusal pins the shape the consumer
+// actually hit: under pgx's default statement-cache mode the
 // out-of-range value never reaches the server — pgx refuses to encode it
 // against the prepared statement's int4 parameter. The failing args[N]
 // index names the column through argColumns.
@@ -334,7 +334,7 @@ func TestSQLite_UnmappedStaysInternal(t *testing.T) {
 }
 
 // TestClassified_RoutesThroughEveryTransport is the end-to-end contract
-// #4972 exists for: a classified error answers 400 (409 for a still-
+// this classification exists for: a classified error answers 400 (409 for a still-
 // referenced delete) on REST and InvalidArgument / AlreadyExists on gRPC,
 // with the client-safe message as the body — also after the service layer
 // wraps it — where the unclassified driver error answered 500 / Internal

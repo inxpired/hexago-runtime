@@ -16,7 +16,7 @@ func TestMergeSemantic_Ordering(t *testing.T) {
 	}{
 		{"semantic leads default", "field-input", "block w-full", "", "field-input block w-full"},
 		{"semantic leads default+caller", "form", "space-y-4", "my-x", "form space-y-4 my-x"},
-		// #4086: a caller Class carrying space-y-0 (deleteControlForm's shape)
+		// a caller Class carrying space-y-0 (deleteControlForm's shape)
 		// is the SAME TailwindMergeClass conflict group ("space-y") as the
 		// space-y-4 default, so it displaces rather than appends — the
 		// mechanism deleteControlForm's fix depends on.

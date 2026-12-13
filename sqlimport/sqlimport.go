@@ -30,7 +30,7 @@
 // use unquoted, lowercase identifiers AND the package currently does
 // not provide a way to suppress identifier quoting — Postgres support
 // would require a quoting hook or a separate dialect-aware buildQuery.
-// Until that is added this package is MySQL-only. Fixes #2228.
+// Until that is added this package is MySQL-only.
 //
 // Out of scope (defer):
 //
@@ -263,7 +263,7 @@ func Run[T any](ctx context.Context, db *sql.DB, m Mapping[T]) (Stats, error) {
 // convention — embedded backticks are doubled.
 //
 // This package is MySQL-only: the backtick quoting is not accepted by
-// Postgres or MSSQL. See the package-level comment and issue #2228.
+// Postgres or MSSQL. See the package-level comment.
 func buildQuery(table string, cols []string, where string) string {
 	var b strings.Builder
 	b.WriteString("SELECT ")

@@ -87,7 +87,7 @@ func sortStrings(s []string) {
 // added, renamed, or removed field does NOT produce an error here:
 // unknown JSON keys are silently dropped and unmatched struct fields
 // stay at their zero value. This is deliberate — see doc.go's Encoding
-// section for the rolling-deploy rationale (#4261).
+// section for the rolling-deploy rationale.
 func (r *LocalRegistry) Decode(name string, data []byte) (DomainEvent, error) {
 	r.mu.RLock()
 	factory, ok := r.factories[name]

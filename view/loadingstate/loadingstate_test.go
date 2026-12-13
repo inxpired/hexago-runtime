@@ -11,7 +11,7 @@ package loadingstate_test
 //
 //  2. CSS-injection / legitimate-length tests (ported from
 //     renderer_security_sinks_test.go): the Width/Height CSS-length
-//     validation guard (issue #1085) must behave identically.
+//     validation guard must behave identically.
 //
 // All tests use the htmltmpl renderer via a fragment render, matching the
 // shape of the historical conformance golden fixtures.
@@ -191,9 +191,9 @@ func TestLoadingState_ShapeClassEmission(t *testing.T) {
 	}
 }
 
-// ─────────────────────────── CSS-injection / length guard (issue #1085) ───────────
+// ─────────────────────────── CSS-injection / length guard ───────────
 
-// TestLoadingState_WidthHeightRejectCSSInjection is the #1085 backstop for
+// TestLoadingState_WidthHeightRejectCSSInjection is the backstop for
 // the builder package: every CSS-injection payload in Width/Height must be
 // dropped, while a legitimate length token survives.
 // Ported from view/htmltmpl/renderer_security_sinks_test.go.
@@ -245,7 +245,7 @@ func TestLoadingState_LegitimateLengthsPassThrough(t *testing.T) {
 }
 
 // TestLoadingState_CSSLengthGrammarEdgeCases pins the CSS-length grammar edges
-// of safeCSSLength (issue #1085): signed lengths pass, a trailing-dot value is
+// of safeCSSLength: signed lengths pass, a trailing-dot value is
 // rejected, a unitless non-zero value is rejected, and a bare "0" is accepted.
 // Ported from the historical renderer_coverage_gap_test.go TestSafeCSSLength_*
 // suite when LoadingState was demoted to a Tier-2 builder.
@@ -288,9 +288,9 @@ func TestLoadingState_CSSLengthGrammarEdgeCases(t *testing.T) {
 	})
 }
 
-// ───────────────── Class XSS regression (#2999) ───────────────────────────
+// ───────────────── Class XSS regression ───────────────────────────
 
-// TestLoadingState_ClassXSSEscaped is the regression backstop for issue #2999:
+// TestLoadingState_ClassXSSEscaped is the regression backstop for the Class sink:
 // the user-controlled Class field must be HTML-escaped at the sink so that an
 // attacker cannot inject additional HTML attributes (e.g. event handlers) by
 // embedding quote characters in the Class string.
@@ -363,7 +363,7 @@ func TestLoadingState_ClassXSSEscaped(t *testing.T) {
 	}
 }
 
-// TestLoadingState_ClassXSSEscaped_MultiCount verifies the XSS fix (#2999)
+// TestLoadingState_ClassXSSEscaped_MultiCount verifies the XSS fix
 // also holds for the multi-element (Count > 1) rendering path where the class
 // is written on each inner <div>.
 func TestLoadingState_ClassXSSEscaped_MultiCount(t *testing.T) {
@@ -420,10 +420,10 @@ func TestLoadingState_ScopedCSSContainsReducedMotionAndDark(t *testing.T) {
 	}
 }
 
-// ─────────────────────── LoadingLabel accessible name (#2680) ─────────────────────
+// ─────────────────────── LoadingLabel accessible name ─────────────────────
 
 // TestLoadingState_LoadingLabel_SingleElement is the regression backstop for
-// issue #2680: when LoadingLabel is non-empty it must be emitted as
+// when LoadingLabel is non-empty it must be emitted as
 // aria-label="..." on the role=status element so screen readers can announce
 // what is loading. This covers the single-element (Count ≤ 1) path.
 func TestLoadingState_LoadingLabel_SingleElement(t *testing.T) {

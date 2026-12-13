@@ -55,7 +55,7 @@ func TestWriterFailurePropagation_RemainingRenderers(t *testing.T) {
 		{"Accordion", view.Accordion{Class: "c", Attrs: map[string]string{"data-a": "1"}, Items: []view.AccordionItem{{Title: "T1", Body: []view.Node{view.Text{Value: "b1"}}, OpenByDefault: true}, {Title: "T2", Body: []view.Node{view.Text{Value: "b2"}}}}}, 50},
 		{"FieldTextValidation", view.Field{Name: "u", Label: "U", Type: view.FieldText, Pattern: "[a-z]+", MinLength: 2, MaxLength: 9, ListID: "ul", Errors: []string{"bad", "again"}}, 50},
 		{"FieldNumericRange", view.Field{Name: "qty", Label: "Qty", Type: view.FieldNumber, Min: "1", Max: "99", Step: "2"}, 40},
-		// #1839: radio / range / search render branches. Each internal
+		// radio / range / search render branches. Each internal
 		// write point must propagate a writer failure as an error.
 		{"FieldSearch", view.Field{Name: "q", Label: "Q", Type: view.FieldSearch, Value: "v", Placeholder: "p", Required: true, Errors: []string{"e"}}, 50},
 		{"FieldRange", view.Field{Name: "sz", Label: "Size", Type: view.FieldRange, Value: "5", Min: "0", Max: "10", Step: "1", Required: true, Errors: []string{"e"}}, 50},

@@ -1,6 +1,6 @@
 package idempotency
 
-// grpc_key_validation_test.go — regression tests for issue #2753 (gRPC path).
+// grpc_key_validation_test.go — regression tests for the gRPC path.
 //
 // The HTTP middleware fix (http.go) added isValidKey to reject oversized /
 // control-char / invalid-UTF8 keys before store.Mark. The gRPC interceptors
@@ -26,11 +26,11 @@ import (
 )
 
 // ---------------------------------------------------------------------------
-// UnaryServerInterceptor key-validation (issue #2753)
+// UnaryServerInterceptor key-validation
 // ---------------------------------------------------------------------------
 
 // TestUnaryServerInterceptor_OversizedKeyRejected is the RED-before-fix /
-// GREEN-after-fix regression test for the gRPC unary path of issue #2753.
+// GREEN-after-fix regression test for the gRPC unary path.
 //
 // Before the fix, UnaryServerInterceptor called store.Mark with any non-empty
 // key including a 256+ byte key, allowing store-fill DoS. After the fix the
@@ -186,11 +186,11 @@ func TestUnaryServerInterceptor_InvalidUTF8KeyRejected(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// StreamServerInterceptor key-validation (issue #2753)
+// StreamServerInterceptor key-validation
 // ---------------------------------------------------------------------------
 
 // TestStreamServerInterceptor_OversizedKeyRejected is the RED-before-fix /
-// GREEN-after-fix regression test for the gRPC stream path of issue #2753.
+// GREEN-after-fix regression test for the gRPC stream path.
 //
 // Before the fix, StreamServerInterceptor called store.Mark with any non-empty
 // key including a 256+ byte key. After the fix the interceptor must return

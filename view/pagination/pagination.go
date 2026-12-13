@@ -21,7 +21,7 @@
 //
 //   - [StyleFlat] (zero value) emits a flat strip: `1 2 3 … N` anchors. Above
 //     [FlatMaxPages] pages it renders the windowed shape instead so the strip
-//     stays bounded (#5466).
+//     stays bounded.
 //   - [StyleWindowed] emits a DataTables-style strip:
 //     `Prev | 1 | … | active | … | N | Next`.
 //
@@ -35,7 +35,7 @@
 // [PaginationOpts.BaseHref] is routed through the protocol allow-list before
 // being emitted into each page's href attribute. A `javascript:` BaseHref is
 // neutralised to `#` rather than emitted as a clickable JS link. This mirrors
-// the safeHref guard in the htmltmpl renderer (issue #1086) and is required to
+// the safeHref guard in the htmltmpl renderer and is required to
 // maintain byte-identical output.
 //
 // # Zero-output contract
@@ -92,7 +92,7 @@ type PaginationOpts struct {
 	// BaseHref is the URL prefix the builder appends each page number to.
 	// For example, "/projects?page=" produces "/projects?page=2", etc.
 	// Routed through the protocol allow-list — a javascript: BaseHref is
-	// neutralised to "#" (issue #1086).
+	// neutralised to "#".
 	BaseHref string
 
 	// Class is an optional CSS class on the wrapping <nav>. For both
@@ -101,7 +101,7 @@ type PaginationOpts struct {
 	// Class utility that targets the same Tailwind group as a Tier-2
 	// default class (e.g. "gap-4" alongside the default "gap-1") appears in
 	// the output alongside the default, with the visual winner determined
-	// by compiled CSS source order rather than caller intent (issue #4391).
+	// by compiled CSS source order rather than caller intent.
 	Class string
 
 	// Style selects the rendered pagination shape. Defaults to [StyleFlat]
@@ -117,13 +117,13 @@ type PaginationOpts struct {
 	// When empty the builder falls back to "Pagination" (back-compat). On a
 	// page with multiple paginated sections supply a distinct AriaLabel per
 	// instance so AT users navigating by landmark can tell them apart
-	// (WCAG 1.3.1, issue #1036).
+	// (WCAG 1.3.1).
 	AriaLabel string
 
 	// PrevLabel and NextLabel are the visible text of the windowed strip's
 	// Prev / Next controls. They default to "Prev" and "Next" when empty;
 	// supply localized copy (e.g. "Sebelumnya" / "Berikutnya") for non-English
-	// pages (issue #5466). The text is HTML-escaped.
+	// pages. The text is HTML-escaped.
 	PrevLabel string
 	NextLabel string
 }
@@ -131,7 +131,6 @@ type PaginationOpts struct {
 // FlatMaxPages is the largest page count [StyleFlat] renders as one anchor
 // per page. Beyond it the flat style renders the windowed shape instead, so
 // a Total of 50000 emits a bounded strip rather than 50000 anchors
-// (issue #5466).
 const FlatMaxPages = 50
 
 // Tier-2 default class strings — copied verbatim from
@@ -139,9 +138,9 @@ const FlatMaxPages = 50
 // These are literal strings (no concatenation at scan time) so the Tailwind
 // JIT compiler picks them up via the `view/**` content glob.
 const (
-	// flex-wrap allows the strip to wrap on narrow viewports (issue #2643).
+	// flex-wrap allows the strip to wrap on narrow viewports.
 	defaultPaginationFlatNavClass = "inline-flex flex-wrap items-center gap-1"
-	// Dark partners (#4964): without them the light inks rode into dark
+	// Dark partners: without them the light inks rode into dark
 	// mode — the link label at 1.4-1.8:1 on the dark grounds, its hover a
 	// light zinc-100 slab, the ellipsis at 2.2-3.7:1. Measured through the
 	// chrome tokens (Nocturne and the stock-zinc fallback) over the dark
@@ -152,7 +151,7 @@ const (
 	// keeps its zinc-400 label (4.9:1 in dark) and dims its border to
 	// zinc-700 so it still reads as disabled (WCAG exempts inactive
 	// controls from 1.4.11). In light mode the windowed link's border is
-	// zinc-500, the control pair the field inputs use (#4963): zinc-300 sat
+	// zinc-500, the control pair the field inputs use: zinc-300 sat
 	// under 3:1. The code generator's compiled Tailwind class list carries
 	// every token, so a non-vendored app's compiled CSS keeps them.
 	defaultPaginationFlatLinkClass = "px-3 py-1 rounded-lg text-sm text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 transition-colors duration-150"
@@ -167,7 +166,7 @@ const (
 	// the tint for every Tailwind ramp whose primary-700 is itself an AA
 	// text colour on that surface.
 	defaultPaginationFlatActiveClass = "px-3 py-1 rounded-lg text-sm font-semibold bg-primary-300/[.55] text-primary-800 dark:bg-primary-900 dark:text-primary-300"
-	// flex-wrap allows the strip to wrap on narrow viewports (issue #2643).
+	// flex-wrap allows the strip to wrap on narrow viewports.
 	defaultPaginationWindowedNavClass  = "inline-flex flex-wrap items-center gap-1"
 	defaultPaginationWindowedLinkClass = "px-3 py-1 rounded-lg border border-zinc-500 dark:border-zinc-400 text-sm text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 transition-colors duration-150"
 	// Same tint and contrast as the flat style (primary-800 on the 55%
@@ -181,7 +180,7 @@ const (
 
 // safeHref returns href unchanged when its scheme is safe or unknown, and
 // returns [urlsafe.Placeholder] ("#") when the scheme is known-dangerous (or
-// when the input contains an ASCII control character — issue #1793 hardening).
+// when the input contains an ASCII control character).
 // Delegates to [urlsafe.SanitizeHref] — the single hardened sanitiser for
 // all view builder packages.
 func safeHref(href string) string {
@@ -223,7 +222,7 @@ func resolvedLabel(label, def string) string {
 // empty returns base. This is a verbatim append, not conflict-resolved —
 // callers who pass a Class utility targeting the same Tailwind group as a
 // Tier-2 default (e.g. "gap-4" alongside the default "gap-1") get BOTH
-// classes in the output, not a merged/deduped result (issue #4391).
+// classes in the output, not a merged/deduped result.
 //
 // NOTE: viewhelpers.TailwindMergeClass is intentionally not used here even
 // though it is in the same module and has no extra
@@ -258,7 +257,7 @@ func buildFlat(opts PaginationOpts) string {
 		b.WriteString(attr("href", pageHref(opts.BaseHref, n)))
 		if n == opts.Current {
 			b.WriteString(attr("class", defaultPaginationFlatActiveClass))
-			// aria-current="page" on the active link — WCAG 2.4.3 / APG (issue #2642).
+			// aria-current="page" on the active link — WCAG 2.4.3 / APG.
 			b.WriteString(attr("aria-current", "page"))
 		} else {
 			b.WriteString(attr("class", defaultPaginationFlatLinkClass))
@@ -308,7 +307,7 @@ func buildWindowed(opts PaginationOpts) string {
 
 	// Prev — disabled <span> on page 1, otherwise <a> to current-1.
 	// aria-disabled="true" on the disabled span signals the control is
-	// unavailable to assistive technology (issue #2673).
+	// unavailable to assistive technology.
 	if current <= 1 {
 		b.WriteString("<span")
 		b.WriteString(attr("class", defaultPaginationWindowedDisableClass))
@@ -348,7 +347,7 @@ func buildWindowed(opts PaginationOpts) string {
 
 	// Next — disabled <span> on last page, otherwise <a> to current+1.
 	// aria-disabled="true" on the disabled span signals the control is
-	// unavailable to assistive technology (issue #2673).
+	// unavailable to assistive technology.
 	if current >= opts.Total {
 		b.WriteString("<span")
 		b.WriteString(attr("class", defaultPaginationWindowedDisableClass))
@@ -381,7 +380,7 @@ func windowedNumberLink(baseHref string, n int) string {
 
 // windowedEllipsis builds the ellipsis <span> element for the windowed pager.
 // aria-hidden="true" prevents screen readers from announcing U+2026 HORIZONTAL
-// ELLIPSIS verbatim inside the pagination nav (issue #2682).
+// ELLIPSIS verbatim inside the pagination nav.
 func windowedEllipsis() string {
 	return "<span" +
 		attr("class", defaultPaginationWindowedEllipsisClass) +
@@ -405,7 +404,7 @@ func windowedEllipsis() string {
 // [PaginationOpts.BaseHref] is routed through the protocol allow-list before
 // being emitted into href attributes. A `javascript:` / `data:` / `vbscript:`
 // BaseHref is neutralised to "#". This mirrors the safeHref guard in the
-// htmltmpl renderer (issue #1086) and is part of the byte-identity contract.
+// htmltmpl renderer and is part of the byte-identity contract.
 func Pagination(opts PaginationOpts) view.Node {
 	// Total <= 1 means there's nothing to paginate — emit nothing.
 	// This is the documented contract; callers can wire Pagination

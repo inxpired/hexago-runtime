@@ -51,7 +51,7 @@ import (
 // svgOuterTag matches a leading <svg …> opening tag so we can detect and strip
 // full <svg>…</svg> wrappers passed to Register.  The pattern is intentionally
 // simple: it fires only when the string starts with an <svg (case-insensitive)
-// tag, which is the class of mistake the preview gallery made (#825).  It does
+// tag, which is the class of mistake the preview gallery made.  It does
 // NOT attempt to match embedded <svg> elements that are valid inner markup (e.g.
 // a nested symbol definition); those would be unusual but legal in a glyph.
 var svgOuterTagRe = regexp.MustCompile(`(?i)^\s*<svg(\s[^>]*)?>`)
@@ -96,7 +96,7 @@ type GlyphRegistry struct {
 // — the <svg> wrapper itself is emitted by [IconCard]. If markup begins with a
 // full <svg …>…</svg> wrapper, Register automatically strips the outer wrapper
 // and stores only the inner markup, preventing the invalid nested-SVG output
-// that a raw <svg>…</svg> argument would otherwise produce (#825).
+// that a raw <svg>…</svg> argument would otherwise produce.
 //
 // Callers may overwrite an existing registration by calling Register again with
 // the same slug.
@@ -117,7 +117,7 @@ func (r *GlyphRegistry) Register(slug, markup string) {
 	if slug == "" {
 		return
 	}
-	// Strip a full <svg …>…</svg> outer wrapper if present (#825). The <svg>
+	// Strip a full <svg …>…</svg> outer wrapper if present. The <svg>
 	// wrapper is emitted by IconCard; registering one produces invalid nested
 	// <svg class="iconcard-glyph"><svg …>…</svg></svg> output.
 	inner := normaliseGlyphMarkup(markup)

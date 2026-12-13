@@ -157,7 +157,7 @@ func (s *MemStore) pending() []Record {
 // shared pointer whose fields the relay goroutine keeps mutating under
 // s.mu (MarkDelivered's delivered=true, Requeue's Attempts bump) while
 // the test read them unsynchronized — a genuine data race caught by
-// -race in TestRelay_RunDrainsOnKickAndStopsOnCancel (#4599). Value
+// -race in TestRelay_RunDrainsOnKickAndStopsOnCancel. Value
 // semantics at every read boundary (Claim already appends row.rec by
 // value) fix the class, not the test.
 func (s *MemStore) row(id string) (memRow, bool) {
@@ -305,10 +305,10 @@ func TestMemStore_ParkAfterStopsServingPoisonRecord(t *testing.T) {
 	}
 }
 
-// TestMemStore_CommitRechecksConflicts_5930: an ID free when it was
+// TestMemStore_CommitRechecksConflicts: an ID free when it was
 // buffered can be taken before the scope commits; the commit then stores
 // nothing of the buffer.
-func TestMemStore_CommitRechecksConflicts_5930(t *testing.T) {
+func TestMemStore_CommitRechecksConflicts(t *testing.T) {
 	ctx := context.Background()
 	s := NewMemStore()
 	err := s.WithTx(ctx, func(txCtx context.Context) error {
@@ -329,9 +329,9 @@ func TestMemStore_CommitRechecksConflicts_5930(t *testing.T) {
 	}
 }
 
-// TestMemStore_KeepsItsOwnCopy_5930: a caller that reuses its buffers, or a
+// TestMemStore_KeepsItsOwnCopy: a caller that reuses its buffers, or a
 // claimer that edits what it was handed, cannot change a stored record.
-func TestMemStore_KeepsItsOwnCopy_5930(t *testing.T) {
+func TestMemStore_KeepsItsOwnCopy(t *testing.T) {
 	ctx := context.Background()
 	s := NewMemStore()
 	payload, headers := []byte("v1"), map[string]string{"k": "v1"}
@@ -350,9 +350,9 @@ func TestMemStore_KeepsItsOwnCopy_5930(t *testing.T) {
 	}
 }
 
-// TestMemStore_IdenticalRetryLeavesAParkedRecordParked_5930: a retry no
+// TestMemStore_IdenticalRetryLeavesAParkedRecordParked: a retry no
 // longer resets Attempts; Unpark does.
-func TestMemStore_IdenticalRetryLeavesAParkedRecordParked_5930(t *testing.T) {
+func TestMemStore_IdenticalRetryLeavesAParkedRecordParked(t *testing.T) {
 	ctx := context.Background()
 	s := NewMemStore(WithParkAfter(1))
 	if err := s.Enqueue(ctx, Record{ID: "id-1", Subject: "s", Attempts: 1}); err != nil {
@@ -415,7 +415,7 @@ func TestEnqueueBus_PublishEnqueuesByteCompatiblePayload(t *testing.T) {
 }
 
 // The tenant is captured; the request deadline deliberately is not
-// (#5117 — it would expire before an asynchronous drain and Term the event).
+// (it would expire before an asynchronous drain and Term the event).
 func TestEnqueueBus_PublishCapturesTenantNotDeadline(t *testing.T) {
 	store := NewMemStore()
 	bus := NewEnqueueBus(&fakeBus{}, store)
@@ -462,7 +462,7 @@ func TestEnqueueBus_SubscribeForwardsToRealBus(t *testing.T) {
 }
 
 // TestEnqueueBus_SubscribeBroadcastForwardsCapability pins the
-// `awaits.mode: sync` wiring guarantee (#4563): a broadcast (fan-out)
+// `awaits.mode: sync` wiring guarantee: a broadcast (fan-out)
 // subscription request must survive the EnqueueBus wrapper — reaching the
 // wrapped transport's own SubscribeBroadcast when it offers the
 // capability, and degrading to a plain forwarded Subscribe when it does

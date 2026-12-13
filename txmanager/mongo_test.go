@@ -105,7 +105,7 @@ func TestMongoTxManager_PanicAbortsAndRepanics(t *testing.T) {
 	})
 }
 
-// TestMongoTxManager_PreCancelledCtxShortCircuits pins the #986-style
+// TestMongoTxManager_PreCancelledCtxShortCircuits pins the ctx-cancel
 // contract: a pre-cancelled context returns ctx.Err() and the runner
 // (session open) is never invoked.
 func TestMongoTxManager_PreCancelledCtxShortCircuits(t *testing.T) {
@@ -125,7 +125,7 @@ func TestMongoTxManager_PreCancelledCtxShortCircuits(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// Nesting (#1745) — participate-when-nested for Mongo.
+// Nesting — participate-when-nested for Mongo.
 //
 // Property: a nested WithTransaction must NOT open a second session
 // (the runner is invoked exactly once for the outermost call). The
@@ -187,7 +187,7 @@ func TestMongoTxManager_NestedInnerErrorAbortsWholeTx(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// Regression — #2924: inert recover-then-re-panic removed; runner owns
+// Regression: inert recover-then-re-panic removed; runner owns
 // the session-abort guarantee on panic.
 //
 // Contract: when fn panics, the panic propagates through the runner so
@@ -197,14 +197,14 @@ func TestMongoTxManager_NestedInnerErrorAbortsWholeTx(t *testing.T) {
 // — the abort guarantee is the runner's, not the framework's.
 // ---------------------------------------------------------------------------
 
-// TestMongoTxManager_PanicReachesRunner_2924 pins that the runner is the
+// TestMongoTxManager_PanicReachesRunner pins that the runner is the
 // owner of the abort-on-panic guarantee: when fn panics the runner sees
 // the panic (and aborts the session) before the panic reaches the
 // outermost caller.  A recover at the runner layer (as a real
 // session.WithTransaction + deferred EndSession would do) is sufficient
 // to leave the session in an aborted state; no framework-level
-// recover-then-re-panic is needed or present (#2924).
-func TestMongoTxManager_PanicReachesRunner_2924(t *testing.T) {
+// recover-then-re-panic is needed or present.
+func TestMongoTxManager_PanicReachesRunner(t *testing.T) {
 	// runnerSawPanic records whether the runner's own recover fired.
 	var runnerSawPanic bool
 

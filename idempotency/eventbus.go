@@ -24,7 +24,7 @@ import (
 // explicitly wants to allow duplicate delivery on.
 //
 // A key must not start with a NUL byte: that prefix is the client-key
-// namespace the HTTP and gRPC transports store under (#5586), which is
+// namespace the HTTP and gRPC transports store under, which is
 // what keeps a client's Idempotency-Key off every consumer key.
 // [EventNamePlusFn] keys start with the event name and never do.
 type EventKeyFn func(ctx context.Context, e eventbus.DomainEvent) string
@@ -73,13 +73,13 @@ func WithInFlightLease(d time.Duration) ConsumerOption {
 // replaying an event — and BROKER-level redelivery: with
 // [eventbus.NATSConfig].JetStream configured the bus binds durable
 // consumers with explicit ack, so a nak, an ack-wait expiry (a handler
-// that outran its HandlerTimeout and the in-progress heartbeat, #5553)
+// that outran its HandlerTimeout and the in-progress heartbeat)
 // or a consumer that crashed before acking
-// genuinely redelivers the wire message (#4562). On plain core-NATS
+// genuinely redelivers the wire message. On plain core-NATS
 // (no JetStream config) there is no broker redelivery (see
-// [eventbus.NATSBus] and #2438).
+// [eventbus.NATSBus]).
 //
-// # Two-phase stores (crash-safe; #5116)
+// # Two-phase stores (crash-safe)
 //
 // When store implements [TwoPhaseStore] (the built-in [MemoryStore] and
 // redisstore.Store both do), the wrap tells an in-flight key from a
@@ -113,7 +113,7 @@ func WithInFlightLease(d time.Duration) ConsumerOption {
 // key and run h concurrently with a still-live first attempt. On
 // JetStream every retry-later nak spends one delivery of the consumer's
 // MaxDeliver budget; the nak carries the remaining lease, so waiting one
-// out costs one or two deliveries whatever AckWait is (#5419).
+// out costs one or two deliveries whatever AckWait is.
 //
 // A retry-later redelivers the message to EVERY handler bound to the
 // subject, so each sibling handler must be idempotent on its own — wrap
@@ -127,34 +127,31 @@ func WithInFlightLease(d time.Duration) ConsumerOption {
 // [EventNamePlusFn]) therefore share ONE recording: whichever runs first
 // records the key, and the other sees it as already processed (or, over
 // a TwoPhaseStore, as in flight) and is silently skipped — it never runs
-// for that event (#5429). ConsumerWrap is for a single handler per
+// for that event. ConsumerWrap is for a single handler per
 // (store, key). With more than one handler on an event, wrap each with
 // [ConsumerWrapNamed] and a distinct name; each then keeps its own dedup
 // state and runs once per event.
 //
 // # Legacy stores (Stripe-style mark-before-run)
 //
-// Stores that do not implement TwoPhaseStore keep the pre-#5116
+// Stores that do not implement TwoPhaseStore keep the old
 // behaviour byte-for-byte:
 //
 //   - First delivery -> store.Mark records the key, h is called
 //   - Duplicate within TTL -> h is NOT called; ConsumerWrap returns
 //     nil — including for a duplicate of a delivery that is still
-//     running or whose consumer crashed (the gap #5116 closes)
+//     running or whose consumer crashed (the gap the two-phase lease closes).
 //   - h returns nil (success) -> key stays recorded
 //   - h returns non-nil error (transient failure) -> key is RELEASED
-//     (un-marked) so a redelivery or re-publish re-executes h (#975).
+//     (un-marked) so a redelivery or re-publish re-executes h.
 //     Release requires the store to implement [Releaser] (preferring the
-//     fenced [Fencer] compare-and-delete, #3989); stores that implement
+//     fenced [Fencer] compare-and-delete); stores that implement
 //     neither burn the key on error.
 //   - Store.Mark error -> returns the error WITHOUT calling h.
 //
 // Failing closed on a store error is the safer side: a phantom
 // "yes-I-processed-this" recording is far less recoverable than a
 // duplicate dispatch.
-//
-// Transient-failure fix: #975. Doc corrections: #2438, #3882. JetStream
-// redelivery: #4562. Two-phase leases: #5116.
 func ConsumerWrap(store Store, keyFn EventKeyFn, ttl time.Duration, h eventbus.Handler, opts ...ConsumerOption) eventbus.Handler {
 	if store == nil {
 		panic("idempotency.ConsumerWrap: store must not be nil")
@@ -168,7 +165,7 @@ func ConsumerWrap(store Store, keyFn EventKeyFn, ttl time.Duration, h eventbus.H
 // ConsumerWrapNamed is [ConsumerWrap] with handler identity in the dedup
 // key: the store key is name+"\x00"+keyFn(ctx, e). Two handlers on one
 // event that share a store and a key function then each run once per
-// event, instead of the first suppressing the second (#5429):
+// event, instead of the first suppressing the second:
 //
 //	bus.Subscribe("user.registered", idempotency.ConsumerWrapNamed(
 //	    "read-model", store, keyFn, 24*time.Hour, projectUser))
@@ -177,7 +174,7 @@ func ConsumerWrap(store Store, keyFn EventKeyFn, ttl time.Duration, h eventbus.H
 //
 // Every other behaviour is ConsumerWrap's, including the two-phase
 // lease, the eventbus.RetryLater deferral of an in-flight duplicate and
-// the [ConsumerOption]s (#5116). An empty keyFn result still passes the
+// the [ConsumerOption]s. An empty keyFn result still passes the
 // event through unconditionally; it is never namespaced.
 //
 // Use it for every handler of an event that has more than one: a
@@ -196,9 +193,9 @@ func ConsumerWrap(store Store, keyFn EventKeyFn, ttl time.Duration, h eventbus.H
 // the switch. ConsumerWrap's own keys are unchanged (no prefix), so
 // handlers that stay on it keep deduping across the upgrade.
 //
-// ConsumerWrapNamed also records name in a process-wide set (#5588).
+// ConsumerWrapNamed also records name in a process-wide set.
 // name\x00eventKey is the shape a client key scoped to a user or calling
-// service called name had before #5586, and the transports
+// service called name had before the namespace was partitioned, and the transports
 // ([HTTPMiddleware], [UnaryServerInterceptor], [StreamServerInterceptor])
 // still check that shape once per fresh key so a request recorded before
 // the upgrade dedupes its retry. They skip that check for a principal
@@ -254,8 +251,8 @@ func consumerLease(cfg consumerConfig, ttl time.Duration) time.Duration {
 // wrapConsumer is the shared body of the consumer wraps. name, when
 // non-empty ([ConsumerWrapNamed]), namespaces the store key as
 // name+"\x00"+key so sibling handlers on one subject keep independent
-// dedup state (#5429); ConsumerWrap passes "" so its keys stay
-// byte-identical to the pre-#5116 shape.
+// dedup state; ConsumerWrap passes "" so its keys stay
+// byte-identical to the old shape.
 func wrapConsumer(store Store, keyFn EventKeyFn, ttl time.Duration, h eventbus.Handler, name string, cfg consumerConfig) eventbus.Handler {
 	lease := consumerLease(cfg, ttl)
 	tp, twoPhase := store.(TwoPhaseStore)
@@ -270,7 +267,7 @@ func wrapConsumer(store Store, keyFn EventKeyFn, ttl time.Duration, h eventbus.H
 		if twoPhase {
 			return runTwoPhase(ctx, tp, key, lease, ttl, h, e)
 		}
-		// markKey prefers the fenced Mark/Unmark contract (issue #3989) when
+		// markKey prefers the fenced Mark/Unmark contract when
 		// the configured store implements it: token is presented back to
 		// releaseKey below so a stale/late release can never clobber a
 		// different holder's active mark. Stores that only implement the
@@ -285,7 +282,7 @@ func wrapConsumer(store Store, keyFn EventKeyFn, ttl time.Duration, h eventbus.H
 			// internal to this wrap.
 			return nil
 		}
-		// Panic-safe key release (issue #2869) — ConsumerWrap analogue of the
+		// Panic-safe key release — ConsumerWrap analogue of the
 		// gRPC fix. Without this defer, a handler PANIC leaves the key marked
 		// for the full TTL; same-key redelivery from the bus gets silently
 		// skipped (deduped as already-processed). Re-panic so the bus's own
@@ -305,7 +302,7 @@ func wrapConsumer(store Store, keyFn EventKeyFn, ttl time.Duration, h eventbus.H
 		if handlerErr != nil {
 			// Transient handler failure -- release the key so the bus can
 			// redeliver and h will re-execute. releaseKey prefers the
-			// fenced compare-and-delete (issue #3989) when the store
+			// fenced compare-and-delete when the store
 			// supports it, falling back to the plain Releaser blind delete
 			// otherwise. Best-effort: ignore release error (key expires at
 			// TTL as a fallback).
@@ -315,7 +312,7 @@ func wrapConsumer(store Store, keyFn EventKeyFn, ttl time.Duration, h eventbus.H
 	}
 }
 
-// runTwoPhase is the [TwoPhaseStore] path of the consumer wraps (#5116):
+// runTwoPhase is the [TwoPhaseStore] path of the consumer wraps:
 // Begin, then run h only on an acquired lease, Complete on success and
 // Abort on failure or panic. An in-flight duplicate returns
 // eventbus.RetryLater so an acking transport naks it with a delay
@@ -333,7 +330,7 @@ func runTwoPhase(ctx context.Context, tp TwoPhaseStore, key string, lease, ttl t
 		// tell (RetryAfter 0) gets this wrap's lease, its upper bound, so
 		// the JetStream nak still waits the lease out in one delivery
 		// instead of re-checking every few seconds and spending the
-		// MaxDeliver budget (#5419).
+		// MaxDeliver budget.
 		retryAfter := res.RetryAfter
 		if retryAfter <= 0 {
 			retryAfter = lease
@@ -381,7 +378,7 @@ func runTwoPhase(ctx context.Context, tp TwoPhaseStore, key string, lease, ttl t
 // SAME domain event (application retry, operator replay).
 //
 // The field must identify the event OCCURRENCE, not just the entity
-// (#5146). An entity id alone suits an event that happens once per
+// An entity id alone suits an event that happens once per
 // entity (user.registered); for one that recurs (book.updated) it makes
 // every later update of the same entity a duplicate for the whole ttl,
 // and genuine updates are dropped. Return a version, an updated-at
